@@ -69,7 +69,7 @@
     if (rootHost) return;
     var manifest = document.head.querySelector('link[rel="manifest"]');
     if (manifest && manifest.getAttribute("href") === "manifest.json") {
-      manifest.setAttribute("href", "data:application/octet-stream;base64,eyJiYWNrZ3JvdW5kX2NvbG9yIjoiIzBiM2QyYSIsImNhdGVnb3JpZXMiOlsic3BvcnRzIl0sImRlc2NyaXB0aW9uIjoiQmFsbC1ieS1iYWxsIGNyaWNrZXQgc2NvcmluZyB3aXRoIElDQyBydWxlcyDigJQgc2NvcmUgdGhlIG1hdGNoIGFuZCBoYW5kIGl0IG92ZXIgYW55dGltZSB3aXRoIGEgdHJhbnNmZXIgbGluay4gV29ya3Mgb2ZmbGluZSBhZnRlciB0aGUgZmlyc3QgbG9hZC4iLCJkaXIiOiJsdHIiLCJkaXNwbGF5Ijoic3RhbmRhbG9uZSIsImRpc3BsYXlfb3ZlcnJpZGUiOlsic3RhbmRhbG9uZSIsIm1pbmltYWwtdWkiXSwiaWNvbnMiOlt7InB1cnBvc2UiOiJhbnkiLCJzaXplcyI6IjE5MngxOTIiLCJzcmMiOiJpY29uLTE5Mi5wbmciLCJ0eXBlIjoiaW1hZ2UvcG5nIn0seyJwdXJwb3NlIjoiYW55Iiwic2l6ZXMiOiI1MTJ4NTEyIiwic3JjIjoiaWNvbi01MTIucG5nIiwidHlwZSI6ImltYWdlL3BuZyJ9LHsicHVycG9zZSI6Im1hc2thYmxlIiwic2l6ZXMiOiI1MTJ4NTEyIiwic3JjIjoibWFza2FibGUtNTEyLnBuZyIsInR5cGUiOiJpbWFnZS9wbmcifV0sImlkIjoiLi4vIiwibGFuZyI6ImVuIiwibGF1bmNoX2hhbmRsZXIiOnsiY2xpZW50X21vZGUiOiJmb2N1cy1leGlzdGluZyJ9LCJuYW1lIjoiQ3JpY2tldCBTY29yZSBLZWVwZXIiLCJvcmllbnRhdGlvbiI6InBvcnRyYWl0Iiwic2NvcGUiOiIuLi8iLCJzaG9ydF9uYW1lIjoiQ3JpY2tldCBTY29yZXIiLCJzaG9ydGN1dHMiOlt7ImRlc2NyaXB0aW9uIjoiU2V0IHVwIGFuZCBzdGFydCBzY29yaW5nIGEgbmV3IG1hdGNoIiwiaWNvbnMiOlt7InB1cnBvc2UiOiJhbnkiLCJzaXplcyI6IjE5MngxOTIiLCJzcmMiOiJpY29uLTE5Mi5wbmciLCJ0eXBlIjoiaW1hZ2UvcG5nIn1dLCJuYW1lIjoiTmV3IG1hdGNoIiwic2hvcnRfbmFtZSI6Ik5ldyBtYXRjaCIsInVybCI6Ii4uLz9hY3Rpb249bmV3LW1hdGNoIn1dLCJzdGFydF91cmwiOiIuLi8iLCJ0aGVtZV9jb2xvciI6IiMwYjNkMmEifQ==");
+      manifest.setAttribute("href", "data:application/octet-stream;base64,eyJiYWNrZ3JvdW5kX2NvbG9yIjoiIzBiM2QyYSIsImNhdGVnb3JpZXMiOlsic3BvcnRzIl0sImRlc2NyaXB0aW9uIjoiQmFsbC1ieS1iYWxsIGNyaWNrZXQgc2NvcmluZyB3aXRoIElDQyBydWxlcyDigJQgc2NvcmUgdGhlIG1hdGNoIGFuZCBoYW5kIGl0IG92ZXIgYW55dGltZSB3aXRoIGEgdHJhbnNmZXIgbGluay4gV29ya3Mgb2ZmbGluZSBhZnRlciB0aGUgZmlyc3QgbG9hZC4iLCJkaXIiOiJsdHIiLCJkaXNwbGF5Ijoic3RhbmRhbG9uZSIsImRpc3BsYXlfb3ZlcnJpZGUiOlsic3RhbmRhbG9uZSIsIm1pbmltYWwtdWkiXSwiaWNvbnMiOlt7InB1cnBvc2UiOiJhbnkiLCJzaXplcyI6IjE5MngxOTIiLCJzcmMiOiJpY29uLTE5Mi5wbmciLCJ0eXBlIjoiaW1hZ2UvcG5nIn0seyJwdXJwb3NlIjoiYW55Iiwic2l6ZXMiOiI1MTJ4NTEyIiwic3JjIjoiaWNvbi01MTIucG5nIiwidHlwZSI6ImltYWdlL3BuZyJ9LHsicHVycG9zZSI6Im1hc2thYmxlIiwic2l6ZXMiOiI1MTJ4NTEyIiwic3JjIjoibWFza2FibGUtNTEyLnBuZyIsInR5cGUiOiJpbWFnZS9wbmcifV0sImlkIjoiLi4vIiwibGFuZyI6ImVuIiwibGF1bmNoX2hhbmRsZXIiOnsiY2xpZW50X21vZGUiOiJmb2N1cy1leGlzdGluZyJ9LCJuYW1lIjoiQ3JpY2tldCBTY29yZSBLZWVwZXIiLCJvcmllbnRhdGlvbiI6ImFueSIsInNjb3BlIjoiLi4vIiwic2hvcnRfbmFtZSI6IkNyaWNrZXQgU2NvcmVyIiwic2hvcnRjdXRzIjpbeyJkZXNjcmlwdGlvbiI6IlNldCB1cCBhbmQgc3RhcnQgc2NvcmluZyBhIG5ldyBtYXRjaCIsImljb25zIjpbeyJwdXJwb3NlIjoiYW55Iiwic2l6ZXMiOiIxOTJ4MTkyIiwic3JjIjoiaWNvbi0xOTIucG5nIiwidHlwZSI6ImltYWdlL3BuZyJ9XSwibmFtZSI6Ik5ldyBtYXRjaCIsInNob3J0X25hbWUiOiJOZXcgbWF0Y2giLCJ1cmwiOiIuLi8/YWN0aW9uPW5ldy1tYXRjaCJ9XSwic3RhcnRfdXJsIjoiLi4vIiwidGhlbWVfY29sb3IiOiIjMGIzZDJhIn0=");
     }
     Array.prototype.slice.call(
       document.head.querySelectorAll('link[rel="apple-touch-startup-image"]')
@@ -262,15 +262,17 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
 .pitch .opt{border-radius:var(--radius);padding:12px;font-family:var(--font-display);font-weight:800;
   background:var(--pitch-2);color:var(--chalk);min-height:48px}
 .pitch .opt.on{background:var(--gold);color:#231a04}
-.coin-scene{perspective:900px;width:128px;height:128px;margin:24px auto}
+.coin-scene{perspective:900px;-webkit-perspective:900px;width:128px;height:128px;margin:24px auto}
 .coin{position:relative;width:100%;height:100%;transform-style:preserve-3d;
-  transition:transform 2.1s cubic-bezier(.15,.6,.25,1)}
+  -webkit-transform-style:preserve-3d;will-change:transform;
+  transition:transform 2.1s cubic-bezier(.15,.6,.25,1);
+  -webkit-transition:-webkit-transform 2.1s cubic-bezier(.15,.6,.25,1)}
 .coin-face{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
   border-radius:999px;backface-visibility:hidden;-webkit-backface-visibility:hidden;
   font-family:var(--font-display);color:#231a04;background:var(--gold);border:4px solid #b8860b}
 .coin-face .big{font-size:30px;font-weight:900;line-height:1}
 .coin-face .cap{font-size:11px;font-weight:800;letter-spacing:.15em}
-.coin-face.tails{transform:rotateX(180deg);background:#cfd4cf;border-color:#8a8f8a;color:#2c332c}
+.coin-face.tails{transform:rotateX(180deg);-webkit-transform:rotateX(180deg);background:#cfd4cf;border-color:#8a8f8a;color:#2c332c}
 .scorebug{margin-top:12px}
 .scorebug .line1{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
 .scorebug .team{font-family:var(--font-display);font-size:18px;font-weight:800}
@@ -422,6 +424,215 @@ td .dismissal{display:block;font-size:12px;color:var(--dim)}
 @media (prefers-reduced-motion:reduce){
   .coin{transition-duration:.3s}
   .safari-cue .cue-arrow{animation:none}
+}
+
+/* ================================================================
+   Responsive + foldable layout
+   320px cover screens → phones → unfolded foldables (iPhone Duo,
+   Samsung Fold) → tablets → desktop. Narrow = one column, keypad
+   thumb-reachable; wide/unfolded = two panes split at the hinge
+   (score header + keypad | batting & bowling cards); tabletop
+   posture = score header on the top segment, keypad below it.
+   ================================================================ */
+:root{--gutter:clamp(10px,4vw,20px)}
+html,body{overflow-x:clip}
+body{font-size:clamp(15px,0.6vw + 14px,17px)}
+img,svg{max-width:100%}
+h1,h2,h3,p,button,.bowler-chip,.chip{overflow-wrap:break-word}
+.wrap{width:100%;max-width:720px;
+  padding-left:max(var(--gutter),env(safe-area-inset-left,0px));
+  padding-right:max(var(--gutter),env(safe-area-inset-right,0px))}
+.pane{min-width:0}
+.card-stack,.stats-stack{display:flex;flex-direction:column;gap:16px;margin-top:16px}
+.action-row .btn{flex:1 1 140px;min-width:0}
+.text-input{min-height:48px}
+.toggle-row{min-height:56px}
+.toggle-row input{width:28px;height:28px}
+.chip-wrap{max-width:100%}
+.bowler-chip{max-width:100%}
+.table-scroll{overflow-x:visible}
+.table-scroll table{min-width:0}
+td,th{overflow-wrap:anywhere}
+.link-box{flex-wrap:wrap}
+.link-box .url{flex:1 1 160px}
+
+/* Fluid type tied to the pane, not the viewport, so two-pane
+   layouts size like the column they sit in. */
+.scorebug{container-type:inline-size}
+.scorebug .score{font-size:clamp(30px,10cqw,46px)}
+.scorebug .team{font-size:clamp(16px,4.5cqw,20px)}
+.hero{container-type:inline-size}
+.hero h1{font-size:clamp(23px,6.5cqw,36px);text-wrap:balance}
+.pad{container-type:inline-size}
+@container (max-width:340px){
+  .pad .runs,.pad .extras,.pad .row3{gap:6px}
+  .run-btn{min-height:58px;padding:14px 0;font-size:22px}
+  .pad .extras button{min-height:48px;font-size:13px;padding:10px 0}
+  .pad .row3 button{min-height:52px;font-size:14px;padding:12px 2px}
+}
+@container (min-width:500px){
+  .pad .runs{grid-template-columns:repeat(6,1fr)}
+  .run-btn{min-height:60px;padding:14px 0}
+}
+
+/* Narrow: tabs choose the visible pane. */
+.match-wrap[data-tab="card"] .pane-controls,
+.match-wrap[data-tab="stats"] .pane-controls{display:none}
+.match-wrap[data-tab="score"] .pane-side{display:none}
+.match-wrap[data-tab="card"] .stats-stack{display:none}
+.match-wrap[data-tab="stats"] .card-stack{display:none}
+
+/* Compact: Samsung Fold cover screen (~344px) and 320px phones. */
+@media (max-width:380px){
+  :root{--gutter:10px}
+  .card{padding-left:12px;padding-right:12px}
+  .pitch{padding:14px 12px}
+  .hero{padding:18px 14px}
+  .topbar h1{font-size:17px}
+  .tabs button{font-size:14px;padding-left:2px;padding-right:2px}
+  .btn{padding-left:14px;padding-right:14px}
+  .stepper{gap:8px}
+  .stepper .lbl{min-width:0}
+  .stepper .ctl{gap:6px}
+  .stepper .val{width:34px}
+  .text-input.pill{width:84px}
+  .preset{padding-left:13px;padding-right:13px}
+  .install-card{gap:10px}
+  .install-card img{width:44px;height:44px}
+  .opt-grid{gap:6px}
+  .opt-btn{padding-left:6px;padding-right:6px;font-size:15px}
+  table{font-size:13px}
+  th,td{padding-right:6px}
+  .coin-scene{width:112px;height:112px}
+  .swap-btn{width:100%;justify-content:center}
+  .scorebug .pair{font-size:14px}
+}
+
+/* Wide: unfolded foldables (~768–884px), tablets, desktop.
+   Score header + keypad left, scorecard + stats right; the tab
+   bar is redundant when everything is on screen. */
+@media (min-width:700px){
+  .wrap{max-width:820px}
+  .match-wrap{max-width:1180px;display:grid;align-items:start;
+    grid-template-columns:minmax(330px,5fr) minmax(330px,6fr);
+    grid-template-areas:"head side" "controls side";
+    column-gap:clamp(18px,3vw,32px)}
+  .pane-head{grid-area:head}
+  .pane-controls{grid-area:controls}
+  .pane-side{grid-area:side;position:sticky;top:16px;
+    max-height:calc(100dvh - 32px);overflow-y:auto;
+    overscroll-behavior:contain;padding-bottom:4px}
+  .match-wrap .tabs{display:none}
+  .match-wrap[data-tab] .pane-controls,
+  .match-wrap[data-tab] .pane-side{display:block}
+  .match-wrap[data-tab] .card-stack,
+  .match-wrap[data-tab] .stats-stack{display:flex}
+  .pane-side .card-stack{margin-top:12px}
+  .home-wrap{max-width:1120px;display:grid;grid-template-columns:1fr 1fr;
+    gap:16px;padding-top:16px;align-items:start}
+  .home-wrap>*{margin-top:0 !important}
+  .home-wrap .hero,.home-wrap .install-card,
+  .home-wrap .notice,.home-wrap>p:last-child{grid-column:1/-1}
+  .wiz-wrap{max-width:840px}
+  .wiz-wrap .card:has(>.name-field){display:grid;
+    grid-template-columns:1fr 1fr;column-gap:18px}
+  .wiz-wrap .card:has(>.name-field)>p{grid-column:1/-1}
+  .sheet{max-width:560px}
+  .opt-grid{grid-template-columns:repeat(3,1fr)}
+}
+
+/* Desktop: roomier side panels, team stats side by side. */
+@media (min-width:1024px){
+  .match-wrap{max-width:1260px;
+    grid-template-columns:minmax(380px,5fr) minmax(440px,7fr)}
+  .home-wrap{max-width:1180px}
+  .wiz-wrap{max-width:880px}
+  .stats-stack{display:grid;grid-template-columns:1fr 1fr;align-items:start}
+  .match-wrap[data-tab] .stats-stack{display:grid}
+}
+@media (min-width:1440px){
+  .match-wrap{max-width:1360px}
+}
+
+/* Landscape phones: short viewport, keep the whole keypad in reach. */
+@media (max-height:540px) and (min-width:640px){
+  .topbar{padding-top:8px}
+  .hero{margin-top:8px;padding:14px 16px}
+  .scorebug{margin-top:8px;padding:10px 14px}
+  .scorebug .pair{margin-top:6px}
+  .swap-btn{margin-top:8px}
+  .this-over{margin-top:6px}
+  .pad{margin-top:10px}
+  .run-btn{min-height:52px;padding:10px 0}
+  .pad .extras button{min-height:44px;padding:9px 2px}
+  .pad .row3 button{min-height:48px;padding:10px 4px}
+  .retire-btn{min-height:44px;padding:9px}
+  .local-note{font-size:12px;margin-top:6px}
+  .coin-scene{width:96px;height:96px;margin:12px auto}
+  .sheet{max-height:94dvh}
+}
+
+/* Foldable, book posture: two horizontal segments. Columns are
+   sized from the real segment geometry so nothing sits under the
+   hinge; plain 1fr/1fr + gap is the fallback where env() segment
+   values are unsupported. */
+@media (horizontal-viewport-segments:2){
+  :root{
+    --seg0w:env(viewport-segment-width 0 0);
+    --seg1l:env(viewport-segment-left 1 0);
+    --hinge:calc(var(--seg1l) - var(--seg0w));
+  }
+  .match-wrap{max-width:none;display:grid;align-items:start;
+    grid-template-columns:1fr 1fr;column-gap:24px;
+    grid-template-columns:calc(var(--seg0w) - var(--gutter)) 1fr;
+    column-gap:calc(max(var(--hinge),0px) + var(--gutter));
+    grid-template-areas:"head side" "controls side"}
+  .pane-head{grid-area:head}
+  .pane-controls{grid-area:controls}
+  .pane-side{grid-area:side;position:sticky;top:16px;
+    max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain}
+  .match-wrap .tabs{display:none}
+  .match-wrap[data-tab] .pane-controls,
+  .match-wrap[data-tab] .pane-side{display:block}
+  .match-wrap[data-tab] .card-stack,
+  .match-wrap[data-tab] .stats-stack{display:flex}
+  .pane-side .card-stack{margin-top:12px}
+  .home-wrap{max-width:none;display:grid;align-items:start;gap:16px;
+    grid-template-columns:1fr 1fr;
+    grid-template-columns:calc(var(--seg0w) - var(--gutter)) 1fr;
+    column-gap:calc(max(var(--hinge),0px) + var(--gutter))}
+  .home-wrap .hero,.home-wrap .install-card,
+  .home-wrap .notice,.home-wrap>p:last-child{grid-column:auto}
+  .wiz-wrap{max-width:var(--seg0w);margin-left:0;margin-right:auto}
+  .sheet-back{right:auto;width:50vw;width:var(--seg0w)}
+}
+
+/* Foldable, tabletop posture: two vertical segments. Score header
+   on the top segment, keypad on the bottom one (thumb side);
+   scorecard/stats take the bottom segment when their tab is on. */
+@media (vertical-viewport-segments:2){
+  :root{
+    --seg0h:env(viewport-segment-height 0 0);
+    --seg1t:env(viewport-segment-top 1 0);
+    --vhinge:calc(var(--seg1t) - var(--seg0h));
+  }
+  .match-wrap{max-width:720px;display:grid;grid-template-columns:1fr;
+    grid-template-areas:"head" "controls";
+    grid-template-rows:auto auto;row-gap:24px;
+    grid-template-rows:minmax(0,calc(var(--seg0h) - env(safe-area-inset-top,0px))) auto;
+    row-gap:calc(max(var(--vhinge),0px) + 12px)}
+  .pane-head{grid-area:head;overflow-y:auto;overscroll-behavior:contain}
+  .pane-controls{grid-area:controls}
+  .pane-side{grid-area:controls;position:static;max-height:none;overflow:visible}
+  .match-wrap .tabs{display:grid}
+  .match-wrap[data-tab="score"] .pane-side{display:none}
+  .match-wrap[data-tab="card"] .pane-controls,
+  .match-wrap[data-tab="stats"] .pane-controls{display:none}
+  .match-wrap[data-tab="card"] .pane-side,
+  .match-wrap[data-tab="stats"] .pane-side{display:block}
+  .match-wrap[data-tab="card"] .stats-stack{display:none}
+  .match-wrap[data-tab="stats"] .card-stack{display:none}
+  .sheet{max-height:60dvh;max-height:env(viewport-segment-height 0 1)}
 }
 </style>
 </head>
@@ -2560,7 +2771,7 @@ function matchSummaryLine(state) {
 }
 
 function homeHtml() {
-  var h = '<main class="wrap">';
+  var h = '<main class="wrap home-wrap">';
   h += '<section class="pitch hero"><h1>Score the match, hand it over anytime</h1>' +
     "<p>Ball-by-ball cricket scoring with ICC rules. Every match gets its own " +
     "<strong>live link</strong> — share it and friends follow along ball by ball. " +
@@ -2642,7 +2853,7 @@ function wizardHtml() {
     : w.decision === "bat" ? tossWinner : otherTeam(tossWinner);
   var titles = ["Format", "Teams", "Toss", "Openers"];
 
-  var h = '<main class="wrap"><div class="topbar">' +
+  var h = '<main class="wrap wiz-wrap"><div class="topbar">' +
     '<button type="button" class="icon-btn" data-act="wiz-back" aria-label="' +
     (w.step === 0 ? "Cancel new match" : "Back a step") + '">←</button>' +
     "<div><h1 style=\"font-size:20px\">New match — " + titles[w.step] + "</h1>" +
@@ -2758,18 +2969,35 @@ function wizFlip() {
   var w = ui.wiz;
   if (w.flipping) return;
   var result = Math.random() < 0.5 ? "heads" : "tails";
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   w.flipping = true;
   w.tossResult = null;
   w.decision = null;
-  var base = Math.ceil(w.coinTurns / 360) * 360 + 360 * 5;
-  w.coinTurns = base + (result === "tails" ? 180 : 0);
+  /* Render first with the coin at its CURRENT rotation, then set the
+     target rotation on the mounted element in the next frame. Setting
+     it before render mounts the coin already landed, so no transition
+     ever runs (the old bug — the coin just snapped to the result). */
+  var from = w.coinTurns;
+  var spins = reduced ? 360 : 360 * 5;
+  var base = Math.ceil(from / 360) * 360 + spins;
+  var target = base + (result === "tails" ? 180 : 0);
   render();
-  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var coin = document.querySelector(".coin");
+  if (coin) {
+    void coin.offsetWidth; // commit the starting rotation
+    window.requestAnimationFrame(function () {
+      window.requestAnimationFrame(function () {
+        coin.style.webkitTransform = "rotateX(" + target + "deg)";
+        coin.style.transform = "rotateX(" + target + "deg)";
+      });
+    });
+  }
+  w.coinTurns = target;
   window.setTimeout(function () {
     w.tossResult = result;
     w.flipping = false;
     render();
-  }, reduced ? 350 : 2150);
+  }, reduced ? 400 : 2200);
 }
 function wizStartMatch() {
   var w = ui.wiz;
@@ -3469,7 +3697,7 @@ function finishedHtml(d) {
 
 function scorecardHtml(d) {
   var state = match;
-  var h = '<div style="margin-top:16px;display:flex;flex-direction:column;gap:20px">';
+  var h = '<div class="card-stack">';
   d.innings.forEach(function (inn) {
     h += '<section class="card" style="padding-top:12px;padding-bottom:12px">' +
       '<h2 style="font-size:18px">' + esc(teamName(state, inn.battingTeam)) + " innings " +
@@ -3549,7 +3777,7 @@ function playerStatsHtml(d) {
       r.catches += f.catches; r.runOuts += f.runOuts; r.stumpings += f.stumpings;
     });
   });
-  var h = '<div style="margin-top:16px;display:flex;flex-direction:column;gap:20px">';
+  var h = '<div class="stats-stack">';
   ["A", "B"].forEach(function (team) {
     var teamRows = rows.filter(function (r) { return r.team === team; });
     h += '<section class="card" style="padding-top:12px;padding-bottom:8px">' +
@@ -3586,7 +3814,12 @@ function matchHtml() {
   var needBowler = state.phase === "live" && !current.complete && state.currentBowler === null;
   var totalEvents = state.innings.reduce(function (n, i) { return n + i.events.length; }, 0);
 
-  var h = '<main class="wrap"><div class="topbar">' +
+  /* Three panes so wide / unfolded screens can split across the hinge:
+     head (score header) + controls (keypad) on one side, batting &
+     bowling cards on the other. Narrow screens stack them and the
+     tabs pick which pane shows (see the responsive CSS). */
+  var h = '<main class="wrap match-wrap" data-tab="' + ui.tab + '">' +
+    '<div class="pane pane-head"><div class="topbar">' +
     '<button type="button" class="icon-btn" data-act="go-home" aria-label="Back to home">←</button>' +
     "<h1>" + esc(state.teamA) + " vs " + esc(state.teamB) + "</h1></div>" +
     '<p class="small dim" style="margin:4px 0 0">' + state.playersPerTeam + " a side · " +
@@ -3609,31 +3842,31 @@ function matchHtml() {
       return '<button type="button" role="tab" aria-selected="' + (ui.tab === t[0]) +
         '" class="' + (ui.tab === t[0] ? "on" : "") + '" data-act="tab" data-tab="' + t[0] +
         '">' + t[1] + "</button>";
-    }).join("") + "</div>";
+    }).join("") + "</div></div>";
 
-  if (ui.tab === "score" && state.phase === "live" && !needBowler) {
+  h += '<div class="pane pane-controls">';
+  if (state.phase === "live" && !needBowler) {
     h += scoringPadHtml(current, totalEvents);
   }
-  if (ui.tab === "score" && needBowler) h += nextBowlerHtml(d, current);
-  if (ui.tab === "score" && state.phase === "inningsBreak") h += secondInningsHtml(current);
-  if (ui.tab === "score" && state.phase === "finished") h += finishedHtml(d);
-  if (ui.tab === "score" && state.phase === "live") {
+  if (needBowler) h += nextBowlerHtml(d, current);
+  if (state.phase === "inningsBreak") h += secondInningsHtml(current);
+  if (state.phase === "finished") h += finishedHtml(d);
+  if (state.phase === "live") {
     h += '<button type="button" class="declare-btn" data-act="open-declare" ' +
       'aria-label="Declare innings — close this innings at the current score">' +
       "📣 Declare innings…</button>" +
       '<p class="small dim" style="text-align:center;margin:6px 0 0">The batting captain ' +
       "closes the innings now at " + current.runs + "/" + current.wickets + ".</p>";
   }
-  if (ui.tab === "score" && state.phase !== "finished") {
+  if (state.phase !== "finished") {
     h += '<button type="button" class="end-match-btn" data-act="open-end" ' +
       'aria-label="End match early — bad weather, bad light, time up and other reasons">' +
       "🏁 End match early…</button>" +
       '<p class="small dim" style="text-align:center;margin:6px 0 0">Bad weather, bad light, ' +
       "time up — finish now with a result. You can resume if it's a mistake.</p>";
   }
-  if (ui.tab === "card") h += scorecardHtml(d);
-  if (ui.tab === "stats") h += playerStatsHtml(d);
-  h += "</main>";
+  h += '</div><aside class="pane pane-side" aria-label="Scorecard and player stats">' +
+    scorecardHtml(d) + playerStatsHtml(d) + "</aside></main>";
   return h;
 }
 
