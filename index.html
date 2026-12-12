@@ -384,6 +384,32 @@ td .dismissal{display:block;font-size:12px;color:var(--dim)}
 .hero h1{font-size:26px;line-height:1.15}
 .hero p{margin:8px 0 0;opacity:.9;font-size:15px}
 .resume-score{font-family:var(--font-display);font-size:22px;font-weight:900;margin:6px 0 0}
+.saved-list{list-style:none;margin:6px 0 0;padding:0}
+.saved-item{padding:14px 0;border-top:1px solid var(--border)}
+.saved-item:first-child{border-top:none}
+.saved-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.saved-head h3{font-family:var(--font-display);font-size:17px;font-weight:800;margin:0;flex:1;min-width:160px}
+.status-pill{border-radius:999px;padding:3px 10px;font-size:12px;font-weight:900;letter-spacing:.02em;background:var(--surface-2);color:var(--dim)}
+.status-pill.live{background:var(--accent);color:var(--on-accent)}
+.status-pill.break{background:var(--gold);color:#231a04}
+.saved-score{font-family:var(--font-display);font-size:18px;font-weight:900;margin:4px 0 0}
+.saved-meta{font-size:13px;color:var(--dim);margin:2px 0 0;overflow-wrap:anywhere}
+.saved-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.saved-actions .btn{flex:1 1 130px;min-width:0}
+.btn-danger-ghost{border:1px solid var(--wicket);background:var(--surface);color:var(--wicket)}
+.delete-confirm{border-radius:var(--radius);background:var(--surface-2);padding:12px;margin-top:10px}
+.delete-confirm p{margin:0;font-weight:700}
+.backup-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.backup-actions .btn{flex:1 1 150px;min-width:0}
+.import-file{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.import-label{cursor:pointer}
+textarea.text-input{font-family:inherit;resize:vertical;min-height:76px}
+.restored-toast{position:fixed;left:50%;transform:translateX(-50%);z-index:60;
+  bottom:calc(18px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  max-width:min(92vw,480px);background:var(--pitch);color:var(--chalk);
+  border:2px solid var(--gold);border-radius:999px;padding:12px 20px;
+  font-family:var(--font-display);font-weight:800;font-size:15px;text-align:center;
+  box-shadow:0 8px 28px rgba(0,0,0,.35);pointer-events:none}
 .install-card{margin-top:16px;display:flex;gap:14px;align-items:flex-start}
 .install-card img{width:52px;height:52px;border-radius:12px;flex-shrink:0}
 .install-card .body{flex:1;min-width:0}
@@ -531,7 +557,8 @@ td,th{overflow-wrap:anywhere}
   .home-wrap{max-width:1120px;display:grid;grid-template-columns:1fr 1fr;
     gap:16px;padding-top:16px;align-items:start}
   .home-wrap>*{margin-top:0 !important}
-  .home-wrap .hero,.home-wrap .install-card,
+  .home-wrap .hero,.home-wrap .install-card,.home-wrap .saved-card,
+  .home-wrap .backup-card,
   .home-wrap .notice,.home-wrap>p:last-child{grid-column:1/-1}
   .wiz-wrap{max-width:840px}
   .wiz-wrap .card:has(>.name-field){display:grid;
@@ -1086,9 +1113,12 @@ function computeManOfTheMatch(state) {
         team,
         batRuns: 0,
         batBalls: 0,
+        fours: 0,
+        sixes: 0,
         out: false,
         batted: false,
         bowlBalls: 0,
+        maidens: 0,
         bowlRuns: 0,
         wickets: 0,
         catches: 0,
@@ -1105,11 +1135,14 @@ function computeManOfTheMatch(state) {
       a.batted = true;
       a.batRuns += b.runs;
       a.batBalls += b.balls;
+      a.fours += b.fours;
+      a.sixes += b.sixes;
       a.out = a.out || b.out;
     }
     for (const b of inn.bowlers) {
       const a = ensure(b.name, inn.bowlingTeam);
       a.bowlBalls += b.balls;
+      a.maidens += b.maidens;
       a.bowlRuns += b.runs;
       a.wickets += b.wickets;
     }
@@ -1122,28 +1155,51 @@ function computeManOfTheMatch(state) {
   }
   let best = null;
   for (const a of map.values()) {
-    let points = a.batRuns;
+    // Points breakdown: every component that makes the total, so the
+    // PDF trophy banner can show exactly how the award was earned.
+    const breakdown = [];
+    let points = 0;
+    const add = (label, value) => {
+      const roundedValue = Math.round(value * 10) / 10;
+      if (roundedValue !== 0)
+        breakdown.push({ label, points: roundedValue });
+      points += value;
+    };
+    if (a.batted)
+      add("Batting (" + a.batRuns + " runs)", a.batRuns);
+    let milestone = 0;
     if (a.batRuns >= 30)
-      points += 10;
+      milestone += 10;
     if (a.batRuns >= 50)
-      points += 25;
+      milestone += 25;
     if (a.batRuns >= 100)
-      points += 50;
-    points += a.wickets * 25;
+      milestone += 50;
+    if (milestone)
+      add(a.batRuns >= 100 ? "Century milestone"
+        : a.batRuns >= 50 ? "Fifty milestone" : "30+ milestone", milestone);
+    if (a.wickets)
+      add("Wickets (" + a.wickets + " x 25)", a.wickets * 25);
+    let haul = 0;
     if (a.wickets >= 3)
-      points += 15;
+      haul += 15;
     if (a.wickets >= 5)
-      points += 40;
-    points += (a.catches + a.stumpings + a.runOuts) * 10;
+      haul += 40;
+    if (haul)
+      add(a.wickets >= 5 ? "Five-wicket haul" : "Three-wicket haul", haul);
+    const fieldingCount = a.catches + a.stumpings + a.runOuts;
+    if (fieldingCount)
+      add("Fielding (" + fieldingCount + " x 10)", fieldingCount * 10);
     if (winner !== null && a.team === winner)
-      points += 10;
+      add("Winning team", 10);
     if (a.batBalls >= 10) {
       const sr = a.batRuns / a.batBalls * 100;
-      points += Math.max(-5, Math.min(10, (sr - 120) / 10));
+      add("Strike-rate adjustment",
+        Math.max(-5, Math.min(10, (sr - 120) / 10)));
     }
     if (a.bowlBalls >= 12) {
       const econ = a.bowlRuns / a.bowlBalls * 6;
-      points += Math.max(-5, Math.min(10, (8 - econ) * 2));
+      add("Economy adjustment",
+        Math.max(-5, Math.min(10, (8 - econ) * 2)));
     }
     const rounded = Math.round(points);
     const parts = [];
@@ -1158,7 +1214,28 @@ function computeManOfTheMatch(state) {
       name: a.name,
       team: a.team,
       summary: parts.join(" & ") || "—",
-      points: rounded
+      points: rounded,
+      breakdown,
+      stats: {
+        batted: a.batted,
+        batRuns: a.batRuns,
+        batBalls: a.batBalls,
+        fours: a.fours,
+        sixes: a.sixes,
+        out: a.out,
+        strikeRate: a.batBalls > 0
+          ? Math.round(a.batRuns / a.batBalls * 1000) / 10 : null,
+        bowlBalls: a.bowlBalls,
+        bowlOvers: oversText(a.bowlBalls),
+        maidens: a.maidens,
+        bowlRuns: a.bowlRuns,
+        wickets: a.wickets,
+        economy: a.bowlBalls > 0
+          ? Math.round(a.bowlRuns / a.bowlBalls * 600) / 100 : null,
+        catches: a.catches,
+        runOuts: a.runOuts,
+        stumpings: a.stumpings
+      }
     };
     if (!best || candidate.points > best.points)
       best = candidate;
@@ -1630,16 +1707,81 @@ function liveStateJson(state) {
   });
 }
 
+function isPlainObject(v) {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+function numOr(v, fallback, min, max) {
+  const n = Number(v);
+  if (!isFinite(n))
+    return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+/** Validate + normalize a MatchState from storage, a transfer link or
+ *  an imported backup. Older/partial states are migrated in place with
+ *  safe defaults; only a state with no usable innings is rejected. */
+function normalizeMatchState(value) {
+  if (!isPlainObject(value) || value.version !== 1 ||
+      !Array.isArray(value.innings) || value.innings.length === 0) {
+    return null;
+  }
+  const innings = [];
+  for (let i = 0; i < value.innings.length; i++) {
+    const inn = value.innings[i];
+    if (!isPlainObject(inn) || !Array.isArray(inn.events))
+      return null;
+    const battingTeam = inn.battingTeam === "B" ? "B" : "A";
+    inn.number = i + 1;
+    inn.battingTeam = battingTeam;
+    inn.bowlingTeam = battingTeam === "A" ? "B" : "A";
+    inn.openers = [
+      Array.isArray(inn.openers) && typeof inn.openers[0] === "string"
+        ? inn.openers[0] : "",
+      Array.isArray(inn.openers) && typeof inn.openers[1] === "string"
+        ? inn.openers[1] : ""
+    ];
+    inn.openingBowler = typeof inn.openingBowler === "string"
+      ? inn.openingBowler : "";
+    inn.events = inn.events.filter(isPlainObject);
+    innings.push(inn);
+  }
+  value.innings = innings.slice(0, 2);
+  value.teamA = typeof value.teamA === "string" && value.teamA.trim()
+    ? value.teamA : "Team A";
+  value.teamB = typeof value.teamB === "string" && value.teamB.trim()
+    ? value.teamB : "Team B";
+  value.playersPerTeam = numOr(value.playersPerTeam, 11, 2, 30);
+  value.oversPerInnings = numOr(value.oversPerInnings, 20, 1, 200);
+  value.maxOversPerBowler = numOr(value.maxOversPerBowler,
+    suggestedMaxOvers(value.oversPerInnings), 1, value.oversPerInnings);
+  value.strictBowlingLimits = value.strictBowlingLimits !== false;
+  if (!isPlainObject(value.players))
+    value.players = { A: [], B: [] };
+  ["A", "B"].forEach((team) => {
+    value.players[team] = Array.isArray(value.players[team])
+      ? value.players[team].filter((n) => typeof n === "string" && n.trim())
+      : [];
+  });
+  if (!isPlainObject(value.toss))
+    value.toss = null;
+  if (["live", "inningsBreak", "finished"].indexOf(value.phase) === -1)
+    value.phase = value.result ? "finished" : "live";
+  if (typeof value.currentBowler !== "string")
+    value.currentBowler = value.phase === "live"
+      ? value.innings[value.innings.length - 1].openingBowler || null
+      : null;
+  if (typeof value.result !== "string")
+    value.result = null;
+  if (!isPlainObject(value.ended))
+    value.ended = null;
+  // Per-match live ID: keep only the canonical 6-char form; anything
+  // else is dropped and a fresh ID is minted when the match loads.
+  if (!/^[a-z0-9]{6}$/.test(value.matchId || ""))
+    delete value.matchId;
+  return value;
+}
 function parseMatchState(json) {
   try {
-    const value = JSON.parse(json);
-    if (typeof value !== "object" || value === null || value.version !== 1 || !Array.isArray(value.innings)) {
-      return null;
-    }
-    // Per-match live ID: keep only the canonical 6-char form; anything
-    // else is dropped and a fresh ID is minted when the match loads.
-    if (!/^[a-z0-9]{6}$/.test(value.matchId || "")) delete value.matchId;
-    return value;
+    return normalizeMatchState(JSON.parse(json));
   } catch {
     return null;
   }
@@ -1706,7 +1848,16 @@ var BRIDGE_TOKEN = "cricket-bridge-9x4k7m2p";
  *  URL is derived from this page's own location instead. */
 var GITHUB_LIVE_BASE =
   "https://prashanthc169.github.io/cricket-score-keeper/live.html";
-var STORAGE_KEY = "cricket-scorer-shared-match-v1";
+var STORAGE_KEY = "cricket-scorer-shared-match-v1"; // legacy single match
+/* Refresh-proof storage (v2 envelope): every saved match on this
+   device + the exact screen (view/tab/sheet/wizard draft) in one
+   versioned record, mirrored to a backup key and to the legacy
+   single-match key above. Corrupt data is preserved under the
+   corrupt key and recovered from the backup / legacy copy. */
+var STATE_KEY = "cricket-scorer-shared-state-v2";
+var STATE_BACKUP_KEY = "cricket-scorer-shared-state-backup-v2";
+var STATE_CORRUPT_KEY = "cricket-scorer-shared-state-corrupt-v2";
+var STATE_VERSION = 2;
 
 /* ---------------------------------------------------------- utilities */
 
@@ -1824,26 +1975,401 @@ var ui = {
   si: null,               // second-innings fields
   end: null,              // end-match sheet {reason,note,outcome,error}
   pdfStatus: "",          // feedback after Share/Download PDF
+  confirmDeleteId: "",    // saved match awaiting delete confirmation
+  confirmDiscardSetup: false,
+  importText: "",         // pasted backup JSON (not autosaved)
+  backupStatus: "",       // export/import feedback (not autosaved)
 };
-var match = null;         // MatchState | null
+var match = null;         // active MatchState | null
+var savedMatches = [];    // every match kept on this device
+var matchMeta = {};       // matchId -> {createdAt, updatedAt, finishedAt}
+var quarantinedMatches = []; // unreadable entries, kept, never dropped
+var persistenceReady = false; // true once the saved state is loaded
+var saveTimer = 0;
+var blockEmptySave = false;   // corrupt data found, nothing recovered yet
+var storageWarningShown = false;
+var restoreTransferSheet = false;
 
+/* ------------------------------------------------ refresh-proof saving
+   Accidental refresh / close / tab-kill must never lose a match:
+   - every scoring change saves synchronously (update -> saveLocal);
+   - every other change (typing, tab, sheet, wizard step) saves
+     debounced within 200ms via render/input/click hooks;
+   - visibilitychange(hidden), pagehide, beforeunload and freeze
+     flush synchronously before the page can be killed.
+   On load the exact screen is restored: scoring view, tab, open
+   sheet with its half-filled fields, or the wizard step + draft. */
+
+function totalEvents(state) {
+  return (state.innings || []).reduce(function (n, inn) {
+    return n + (inn.events ? inn.events.length : 0);
+  }, 0);
+}
+function metaFor(id) {
+  if (!matchMeta[id]) {
+    var now = new Date().toISOString();
+    matchMeta[id] = { createdAt: now, updatedAt: now, finishedAt: null };
+  }
+  return matchMeta[id];
+}
+function touchMatchMeta(state) {
+  var meta = metaFor(ensureMatchId(state));
+  meta.updatedAt = new Date().toISOString();
+  if (state.phase === "finished") {
+    if (!meta.finishedAt) meta.finishedAt = meta.updatedAt;
+  } else {
+    meta.finishedAt = null;
+  }
+  return meta;
+}
+function findSavedMatch(id) {
+  for (var i = 0; i < savedMatches.length; i++) {
+    if (savedMatches[i].matchId === id) return savedMatches[i];
+  }
+  return null;
+}
+/** Insert/replace a match in the on-device library (by matchId). */
+function upsertSavedMatch(state, touch) {
+  if (!state) return null;
+  ensureMatchId(state);
+  metaFor(state.matchId);
+  var existing = findSavedMatch(state.matchId);
+  if (existing && existing !== state) {
+    savedMatches[savedMatches.indexOf(existing)] = state;
+  } else if (!existing) {
+    savedMatches.push(state);
+  }
+  if (touch) touchMatchMeta(state);
+  return state;
+}
+/** In-progress first, then most recently updated. */
+function sortedSavedMatches() {
+  return savedMatches.slice().sort(function (a, b) {
+    var af = a.phase === "finished" ? 1 : 0;
+    var bf = b.phase === "finished" ? 1 : 0;
+    if (af !== bf) return af - bf;
+    var au = (matchMeta[a.matchId] || {}).updatedAt || "";
+    var bu = (matchMeta[b.matchId] || {}).updatedAt || "";
+    return bu < au ? -1 : bu > au ? 1 : 0;
+  });
+}
+
+function sanitizeWizard(w) {
+  if (!isPlainObject(w)) return null;
+  var base = freshWizard();
+  var out = {};
+  Object.keys(base).forEach(function (k) { out[k] = base[k]; });
+  out.step = numOr(w.step, 0, 0, 3);
+  out.playersPerTeam = numOr(w.playersPerTeam, 11, 2, 11);
+  out.overs = numOr(w.overs, 20, 1, 200);
+  out.customOvers = typeof w.customOvers === "string" ? w.customOvers : "";
+  out.maxOvers = numOr(w.maxOvers, suggestedMaxOvers(out.overs), 1, out.overs);
+  out.maxTouched = !!w.maxTouched;
+  out.strict = w.strict !== false;
+  ["teamA", "teamB", "striker", "nonStriker", "bowler", "error"]
+    .forEach(function (k) {
+      out[k] = typeof w[k] === "string" ? w[k] : "";
+    });
+  out.caller = w.caller === "B" ? "B" : "A";
+  out.call = w.call === "tails" ? "tails" : "heads";
+  out.flipping = false; // a refresh mid-flip lands back on the button
+  out.tossResult = w.tossResult === "heads" || w.tossResult === "tails"
+    ? w.tossResult : null;
+  out.coinTurns = isFinite(Number(w.coinTurns)) ? Number(w.coinTurns) : 0;
+  out.decision = w.decision === "bat" || w.decision === "field"
+    ? w.decision : null;
+  if (out.step === 3 && !(out.tossResult && out.decision)) out.step = 2;
+  return out;
+}
+function wizIsPristine(w) {
+  if (!w) return true;
+  var f = freshWizard();
+  return w.step === 0 && w.playersPerTeam === f.playersPerTeam &&
+    w.overs === f.overs && !w.customOvers && !w.teamA && !w.teamB &&
+    !w.tossResult && !w.decision && !w.striker && !w.nonStriker && !w.bowler;
+}
+function sheetFieldsOrNull(v) {
+  return isPlainObject(v) ? cloneState(v) : null;
+}
+/** The exact-screen snapshot stored alongside the matches. */
+function snapshotUi() {
+  var wiz = ui.wiz ? cloneState(ui.wiz) : null;
+  if (wiz) wiz.flipping = false;
+  return {
+    view: ui.view,
+    tab: ui.tab,
+    sheet: { kind: ui.sheet && ui.sheet.kind ? ui.sheet.kind : "none" },
+    confirmNew: !!ui.confirmNew,
+    confirmDeleteId: ui.confirmDeleteId || "",
+    confirmDiscardSetup: !!ui.confirmDiscardSetup,
+    pasteLink: ui.pasteLink || "",
+    wiz: wiz,
+    wk: sheetFieldsOrNull(ui.wk),
+    extrasSel: ui.extrasSel,
+    customRuns: ui.customRuns,
+    ret: sheetFieldsOrNull(ui.ret),
+    nb: sheetFieldsOrNull(ui.nb),
+    si: sheetFieldsOrNull(ui.si),
+    end: sheetFieldsOrNull(ui.end),
+  };
+}
+function restoreUiSnapshot(snap) {
+  if (!isPlainObject(snap)) return;
+  ui.view = ["home", "wizard", "match"].indexOf(snap.view) !== -1
+    ? snap.view : "home";
+  ui.tab = ["score", "card", "stats"].indexOf(snap.tab) !== -1
+    ? snap.tab : "score";
+  var kind = isPlainObject(snap.sheet) ? snap.sheet.kind : "none";
+  var kinds = ["none", "wide", "noball", "bye", "legbye", "custom",
+    "wicket", "retire", "declare", "end", "transfer"];
+  ui.sheet = { kind: kinds.indexOf(kind) !== -1 ? kind : "none" };
+  restoreTransferSheet = ui.sheet.kind === "transfer";
+  ui.confirmNew = !!snap.confirmNew;
+  ui.confirmDeleteId = typeof snap.confirmDeleteId === "string"
+    ? snap.confirmDeleteId : "";
+  ui.confirmDiscardSetup = !!snap.confirmDiscardSetup;
+  ui.pasteLink = typeof snap.pasteLink === "string" ? snap.pasteLink : "";
+  ui.wiz = sanitizeWizard(snap.wiz);
+  ui.wk = sheetFieldsOrNull(snap.wk);
+  ui.extrasSel = isFinite(Number(snap.extrasSel)) ? Number(snap.extrasSel) : 0;
+  ui.customRuns = typeof snap.customRuns === "string" ? snap.customRuns : "5";
+  ui.ret = sheetFieldsOrNull(snap.ret);
+  ui.nb = sheetFieldsOrNull(snap.nb);
+  ui.si = sheetFieldsOrNull(snap.si);
+  ui.end = sheetFieldsOrNull(snap.end);
+  if (ui.sheet.kind === "wicket" && !ui.wk) ui.sheet = { kind: "none" };
+  if (ui.view === "wizard" && !ui.wiz) ui.view = "home";
+  if (ui.view === "match" && !match) ui.view = "home";
+  if (ui.view !== "match") ui.sheet = { kind: "none" };
+}
+
+function stateEnvelope() {
+  if (match) upsertSavedMatch(match, false);
+  return {
+    app: "cricket-score-keeper",
+    version: STATE_VERSION,
+    savedAt: new Date().toISOString(),
+    activeMatchId: match ? match.matchId : null,
+    matches: savedMatches,
+    meta: matchMeta,
+    quarantined: quarantinedMatches,
+    ui: snapshotUi(),
+  };
+}
+function warnStorageOnce() {
+  if (storageWarningShown) return;
+  storageWarningShown = true;
+  showToast("⚠️ This browser could not save — export a backup from Home.");
+}
+function showToast(text) {
+  try {
+    var old = document.querySelector(".restored-toast");
+    if (old) old.remove();
+    var el = document.createElement("div");
+    el.className = "restored-toast";
+    el.setAttribute("role", "status");
+    el.textContent = text;
+    document.body.appendChild(el);
+    setTimeout(function () { el.remove(); }, 4200);
+  } catch (e) { /* toast is a nicety */ }
+}
+/** Synchronous save of the full state. Safe to call on pagehide. */
 function saveLocal() {
+  if (!persistenceReady) return;
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
+  var hasContent = savedMatches.length > 0 || !!match ||
+    (ui.wiz && !wizIsPristine(ui.wiz)) || quarantinedMatches.length > 0;
+  if (blockEmptySave && !hasContent) return; // keep corrupt copies intact
+  if (hasContent) blockEmptySave = false;
+  var raw;
+  try {
+    raw = JSON.stringify(stateEnvelope());
+  } catch (e) { warnStorageOnce(); return; }
+  try {
+    localStorage.setItem(STATE_KEY, raw);
+  } catch (e) {
+    /* Quota: the primary copy matters most — drop the mirrors and
+       retry once before giving up. */
+    try {
+      localStorage.removeItem(STATE_BACKUP_KEY);
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.setItem(STATE_KEY, raw);
+    } catch (e2) { warnStorageOnce(); return; }
+  }
+  try { localStorage.setItem(STATE_BACKUP_KEY, raw); }
+  catch (e) { /* primary saved; backup is best-effort under quota */ }
   try {
     if (match) localStorage.setItem(STORAGE_KEY, JSON.stringify(match));
     else localStorage.removeItem(STORAGE_KEY);
-  } catch (e) { /* private mode etc. — scoring still works in-memory */ }
+  } catch (e) { /* legacy mirror is best-effort */ }
 }
-function loadLocal() {
+/** Debounced autosave for typing / navigation (<=300ms). */
+function scheduleSave() {
+  if (!persistenceReady || saveTimer) return;
+  saveTimer = setTimeout(function () {
+    saveTimer = 0;
+    saveLocal();
+  }, 200);
+}
+function flushSave() { saveLocal(); }
+
+/* Flush before the page can be killed. No beforeunload prompt —
+   saving is silent; the scorer is never asked "leave site?". */
+document.addEventListener("visibilitychange", function () {
+  if (document.visibilityState === "hidden") {
+    flushSave();
+    if (typeof livePub !== "undefined" && livePub.pending &&
+        BRIDGE_URL && !livePub.inFlight) flushPublish();
+  }
+});
+window.addEventListener("pagehide", flushSave);
+window.addEventListener("beforeunload", flushSave);
+window.addEventListener("freeze", flushSave);
+
+/** Parse a v2 envelope (or a v1 single match, migrated). Returns
+ *  {matches, meta, quarantined, activeMatchId, ui} or null. */
+function parseStateEnvelope(raw) {
+  var value;
+  try { value = JSON.parse(raw); } catch (e) { return null; }
+  if (!isPlainObject(value)) return null;
+  if (value.version === 1 && Array.isArray(value.innings)) {
+    var single = normalizeMatchState(value);
+    return single ? {
+      matches: [single], meta: {}, quarantined: [],
+      activeMatchId: null, ui: null, migrated: true,
+    } : null;
+  }
+  if (value.version !== STATE_VERSION || !Array.isArray(value.matches)) {
+    return null;
+  }
+  var matches = [];
+  var quarantined = Array.isArray(value.quarantined)
+    ? value.quarantined.slice() : [];
+  var seen = {};
+  value.matches.forEach(function (entry) {
+    var normalized = isPlainObject(entry)
+      ? normalizeMatchState(cloneState(entry)) : null;
+    if (!normalized) { quarantined.push(entry); return; }
+    if (!normalized.matchId) {
+      /* Older match without a live ID: mint one, but keep it stable
+         by writing it back on the next save. */
+      normalized.matchId = newMatchId();
+    }
+    if (seen[normalized.matchId]) { quarantined.push(entry); return; }
+    seen[normalized.matchId] = true;
+    matches.push(normalized);
+  });
+  var meta = {};
+  if (isPlainObject(value.meta)) {
+    Object.keys(value.meta).forEach(function (id) {
+      var m = value.meta[id];
+      if (isPlainObject(m)) {
+        meta[id] = {
+          createdAt: typeof m.createdAt === "string" ? m.createdAt : null,
+          updatedAt: typeof m.updatedAt === "string" ? m.updatedAt : null,
+          finishedAt: typeof m.finishedAt === "string" ? m.finishedAt : null,
+        };
+      }
+    });
+  }
+  matches.forEach(function (m) {
+    if (!meta[m.matchId]) {
+      var now = new Date().toISOString();
+      meta[m.matchId] = {
+        createdAt: now, updatedAt: now,
+        finishedAt: m.phase === "finished" ? now : null,
+      };
+    }
+  });
+  return {
+    matches: matches,
+    meta: meta,
+    quarantined: quarantined,
+    activeMatchId: typeof value.activeMatchId === "string"
+      ? value.activeMatchId : null,
+    ui: isPlainObject(value.ui) ? value.ui : null,
+    migrated: false,
+  };
+}
+function preserveCorrupt(raw, label) {
+  if (!raw) return;
   try {
-    var raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? parseMatchState(raw) : null;
-  } catch (e) { return null; }
+    var existing = localStorage.getItem(STATE_CORRUPT_KEY);
+    var record = {};
+    if (existing) {
+      try { record = JSON.parse(existing) || {}; } catch (e) { record = {}; }
+    }
+    if (record[label] !== raw) {
+      record[label] = raw;
+      record[label + "At"] = new Date().toISOString();
+      localStorage.setItem(STATE_CORRUPT_KEY, JSON.stringify(record));
+    }
+  } catch (e) { /* preservation is best-effort under quota */ }
+}
+/** Load the library + exact screen. Primary -> backup -> legacy,
+ *  preserving any corrupt copy before falling back. */
+function loadLocalState() {
+  var recoveredFrom = "";
+  var parsed = null;
+  var primaryRaw = null, backupRaw = null, legacyRaw = null;
+  try { primaryRaw = localStorage.getItem(STATE_KEY); } catch (e) {}
+  try { backupRaw = localStorage.getItem(STATE_BACKUP_KEY); } catch (e) {}
+  try { legacyRaw = localStorage.getItem(STORAGE_KEY); } catch (e) {}
+
+  if (primaryRaw) {
+    parsed = parseStateEnvelope(primaryRaw);
+    if (!parsed) preserveCorrupt(primaryRaw, "primary");
+  }
+  if (!parsed && backupRaw) {
+    parsed = parseStateEnvelope(backupRaw);
+    if (parsed) recoveredFrom = "backup";
+    else preserveCorrupt(backupRaw, "backup");
+  }
+  if (!parsed && legacyRaw) {
+    var legacy = parseMatchState(legacyRaw);
+    if (legacy) {
+      if (!legacy.matchId) legacy.matchId = newMatchId();
+      parsed = {
+        matches: [legacy], meta: {}, quarantined: [],
+        activeMatchId: legacy.matchId, ui: null, migrated: true,
+      };
+      recoveredFrom = primaryRaw || backupRaw ? "legacy" : "";
+    } else {
+      preserveCorrupt(legacyRaw, "legacy");
+    }
+  }
+  if (!parsed) {
+    if (primaryRaw || backupRaw || legacyRaw) {
+      blockEmptySave = true;
+      return { restored: false, corrupt: true };
+    }
+    return { restored: false, corrupt: false };
+  }
+  savedMatches = parsed.matches;
+  matchMeta = parsed.meta;
+  quarantinedMatches = parsed.quarantined;
+  savedMatches.forEach(function (m) { metaFor(m.matchId); });
+  match = (parsed.activeMatchId && findSavedMatch(parsed.activeMatchId)) ||
+    sortedSavedMatches()[0] || null;
+  restoreUiSnapshot(parsed.ui);
+  if (!parsed.ui && match) {
+    /* Migrated v1 save: land straight back on the match screen. */
+    ui.view = "match";
+    ui.tab = "score";
+  }
+  return {
+    restored: savedMatches.length > 0 || !!(ui.wiz && !wizIsPristine(ui.wiz)),
+    recoveredFrom: recoveredFrom,
+    migrated: !!parsed.migrated,
+    corrupt: false,
+  };
 }
 
-/** Apply a state change: autosave on this phone, then re-render. */
+/** Apply a state change: autosave synchronously, then re-render. */
 function update(next) {
   match = next;
   ensureMatchId(match);
+  upsertSavedMatch(match, true);
   saveLocal();
   schedulePublish(); // every scoring change publishes (debounced)
   render();
@@ -2770,6 +3296,299 @@ function matchSummaryLine(state) {
   return line;
 }
 
+/* ------------------------------------- saved matches, backup, delete
+   Every match stays on this device until the scorer deletes it.
+   Home lists them all (in-progress + finished) with Resume/Reopen;
+   Export downloads the whole library as JSON and Import merges a
+   backup back in (newer copy of a match wins), so matches survive
+   a browser-data clear or a new phone. */
+
+function fmtSavedDate(state) {
+  var meta = matchMeta[state.matchId] || {};
+  var iso = meta.updatedAt || meta.createdAt;
+  if (!iso) return "";
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) +
+    " · " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+function matchStatusPill(state) {
+  if (state.phase === "finished")
+    return '<span class="status-pill">Finished</span>';
+  if (state.phase === "inningsBreak")
+    return '<span class="status-pill break">Innings break</span>';
+  return '<span class="status-pill live">In progress</span>';
+}
+function savedMatchesHtml() {
+  var list = sortedSavedMatches();
+  if (!list.length) return "";
+  var h = '<section class="card saved-card" style="margin-top:16px;padding-top:14px;padding-bottom:8px">' +
+    '<h2 style="font-size:18px">Saved matches on this device (' + list.length + ')</h2>' +
+    '<p class="small dim" style="margin:4px 0 0">Kept here until you delete them — ' +
+    'refresh, close the tab, or come back tomorrow and resume any match.</p>' +
+    '<ul class="saved-list">';
+  list.forEach(function (state) {
+    var isActive = match && state.matchId === match.matchId;
+    var finished = state.phase === "finished";
+    h += '<li class="saved-item"><div class="saved-head">' +
+      '<h3>' + esc(state.teamA) + ' vs ' + esc(state.teamB) + '</h3>' +
+      matchStatusPill(state) +
+      (isActive ? '<span class="status-pill">' +
+        (finished ? "Last opened" : "Active · live link publishing") +
+        '</span>' : "") +
+      '</div>' +
+      '<p class="saved-score tnum">' + esc(matchSummaryLine(state)) + '</p>' +
+      '<p class="saved-meta">' + esc(fmtSavedDate(state)) +
+      ' · ' + state.playersPerTeam + ' a side · ' + state.oversPerInnings +
+      ' overs · live link <strong>' + esc(liveUrlFor(state)) + '</strong></p>' +
+      '<div class="saved-actions">' +
+      '<button type="button" class="btn btn-accent" data-act="open-saved" data-id="' +
+      esc(state.matchId) + '">' + (finished ? "Reopen match" : "Resume scoring") +
+      '</button>' +
+      '<button type="button" class="btn btn-ghost" data-act="copy-live" data-id="' +
+      esc(state.matchId) + '">' +
+      (ui.liveCopied && ui.liveCopiedId === state.matchId ? "Live link copied!" : "📡 Share live") +
+      '</button>' +
+      '<button type="button" class="btn btn-danger-ghost" data-act="delete-match" data-id="' +
+      esc(state.matchId) + '">Delete</button></div>';
+    if (ui.confirmDeleteId === state.matchId) {
+      h += '<div class="delete-confirm" role="alert">' +
+        '<p>Delete ' + esc(state.teamA) + ' vs ' + esc(state.teamB) +
+        ' permanently from this device?</p>' +
+        '<p class="small dim" style="margin:4px 0 0;font-weight:400">' +
+        esc(matchSummaryLine(state)) +
+        '. Export a backup first if you might want it back.</p>' +
+        '<div class="saved-actions">' +
+        '<button type="button" class="btn btn-wicket" data-act="delete-confirm" data-id="' +
+        esc(state.matchId) + '">Yes, delete this match</button>' +
+        '<button type="button" class="btn btn-ghost" data-act="delete-cancel">' +
+        'Keep match</button></div></div>';
+    }
+    h += '</li>';
+  });
+  h += '</ul>' + liveStatusHtml() + '</section>';
+  return h;
+}
+function setupDraftHtml() {
+  if (!ui.wiz || wizIsPristine(ui.wiz)) return "";
+  var w = ui.wiz;
+  var names = (w.teamA.trim() || w.teamB.trim())
+    ? (w.teamA.trim() || "Team A") + " vs " + (w.teamB.trim() || "Team B")
+    : "Teams not named yet";
+  var h = '<section class="card" style="margin-top:16px;padding-top:14px;padding-bottom:16px">' +
+    '<p class="small dim" style="margin:0">New match setup in progress</p>' +
+    '<h2 style="font-size:19px;margin-top:2px">' + esc(names) + '</h2>' +
+    '<p class="small dim">Step ' + (w.step + 1) + ' of 4 · ' +
+    w.playersPerTeam + ' a side · ' + w.overs + ' overs — saved on this device.</p>';
+  if (ui.confirmDiscardSetup) {
+    h += '<div class="delete-confirm" role="alert"><p>Discard this setup?</p>' +
+      '<div class="saved-actions">' +
+      '<button type="button" class="btn btn-wicket" data-act="discard-setup-confirm">' +
+      'Yes, discard setup</button>' +
+      '<button type="button" class="btn btn-ghost" data-act="discard-setup-cancel">' +
+      'Keep setup</button></div></div>';
+  } else {
+    h += '<div class="action-row">' +
+      '<button type="button" class="btn btn-accent" data-act="continue-setup">' +
+      'Continue setup</button>' +
+      '<button type="button" class="btn btn-danger-ghost" data-act="discard-setup">' +
+      'Discard setup</button></div>';
+  }
+  return h + '</section>';
+}
+function backupHtml() {
+  var hasContent = savedMatches.length > 0 ||
+    (ui.wiz && !wizIsPristine(ui.wiz));
+  return '<section class="card backup-card" style="margin-top:16px;padding-top:14px;padding-bottom:16px">' +
+    '<h2 style="font-size:18px">Backup — export &amp; import</h2>' +
+    '<p class="small dim">Export downloads every saved match as a JSON file. ' +
+    'Keep it somewhere safe, then Import it after clearing browser data or ' +
+    'on a new phone. Importing merges: the newer copy of each match wins, ' +
+    'nothing already here is deleted.</p>' +
+    '<div class="backup-actions">' +
+    '<button type="button" class="btn btn-gold" data-act="export-backup"' +
+    (hasContent ? "" : " disabled") + '>⬇ Export backup (JSON)</button>' +
+    '<label class="btn btn-ghost import-label">' +
+    '⬆ Import backup file' +
+    '<input class="import-file" id="import-backup-file" type="file" ' +
+    'accept=".json,application/json,text/plain" data-import-file ' +
+    'aria-label="Import backup file"></label></div>' +
+    '<label class="small" for="import-text" style="font-weight:600;display:block;margin-top:14px">' +
+    'Or paste backup JSON</label>' +
+    '<textarea class="text-input" id="import-text" data-field="importText" ' +
+    'placeholder="Paste the exported backup JSON here" autocomplete="off">' +
+    esc(ui.importText) + '</textarea>' +
+    '<button type="button" class="btn btn-ghost btn-block" data-act="import-pasted" ' +
+    'style="margin-top:10px">Import pasted backup</button>' +
+    (ui.backupStatus
+      ? '<p class="small" role="status" style="margin:10px 0 0;font-weight:700">' +
+        esc(ui.backupStatus) + '</p>'
+      : "") +
+    '</section>';
+}
+
+/** Open any saved match again — in-progress resumes scoring and
+ *  live publishing on its own live link; finished reopens read-only
+ *  (undo / resume-early still work from its screen). */
+function openSavedMatch(id) {
+  var state = findSavedMatch(id);
+  if (!state) return;
+  match = state;
+  ui.view = "match";
+  ui.tab = "score";
+  ui.sheet = { kind: "none" };
+  ui.wk = null; ui.ret = null; ui.end = null;
+  ui.confirmDeleteId = "";
+  ui.notice = "";
+  saveLocal();
+  schedulePublish(); // this match is the live one again
+  render();
+}
+function deleteSavedMatch(id) {
+  var state = findSavedMatch(id);
+  if (!state) return;
+  savedMatches = savedMatches.filter(function (m) { return m.matchId !== id; });
+  delete matchMeta[id];
+  ui.confirmDeleteId = "";
+  if (match && match.matchId === id) {
+    match = sortedSavedMatches()[0] || null;
+    ui.view = "home";
+    ui.sheet = { kind: "none" };
+  }
+  ui.notice = state.teamA + " vs " + state.teamB +
+    " deleted from this device.";
+  saveLocal();
+  if (match) schedulePublish();
+  render();
+}
+
+function exportBackup() {
+  saveLocal(); // file must match what is stored right now
+  var payload = stateEnvelope();
+  payload.exportedAt = new Date().toISOString();
+  var blob = new Blob([JSON.stringify(payload, null, 2)],
+    { type: "application/json" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = "cricket-matches-backup-" +
+    new Date().toISOString().slice(0, 10) + ".json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  ui.backupStatus = "Backup exported — " + savedMatches.length +
+    " match" + (savedMatches.length === 1 ? "" : "es") +
+    " in " + a.download + ". Keep the file somewhere safe.";
+  render();
+}
+/** Accept our backup envelope, a bare {matches:[...]}, an array of
+ *  matches, or a single MatchState. Returns parsed library or null. */
+function parseBackupText(text) {
+  var value;
+  try { value = JSON.parse(String(text || "").trim()); }
+  catch (e) { return null; }
+  if (Array.isArray(value)) {
+    value = { version: STATE_VERSION, matches: value };
+  } else if (isPlainObject(value) && isPlainObject(value.match)) {
+    value = { version: STATE_VERSION, matches: [value.match] };
+  } else if (isPlainObject(value) && Array.isArray(value.matches) &&
+             value.version !== STATE_VERSION) {
+    value = cloneState(value);
+    value.version = STATE_VERSION;
+  }
+  if (!isPlainObject(value)) return null;
+  return parseStateEnvelope(JSON.stringify(value));
+}
+function importBackupText(text, sourceLabel) {
+  var parsed = parseBackupText(text);
+  if (!parsed || (parsed.matches.length === 0 &&
+      parsed.quarantined.length === 0)) {
+    ui.backupStatus = "That " + sourceLabel +
+      " could not be read as a Cricket Score Keeper backup — nothing was changed.";
+    render();
+    return;
+  }
+  var wasEmpty = savedMatches.length === 0 &&
+    !(ui.wiz && !wizIsPristine(ui.wiz));
+  var added = 0, updated = 0, kept = 0;
+  parsed.matches.forEach(function (incoming) {
+    ensureMatchId(incoming);
+    var incomingMeta = parsed.meta[incoming.matchId] || {};
+    var existing = findSavedMatch(incoming.matchId);
+    if (!existing) {
+      savedMatches.push(incoming);
+      matchMeta[incoming.matchId] = {
+        createdAt: incomingMeta.createdAt || new Date().toISOString(),
+        updatedAt: incomingMeta.updatedAt || new Date().toISOString(),
+        finishedAt: incoming.phase === "finished"
+          ? (incomingMeta.finishedAt || incomingMeta.updatedAt ||
+             new Date().toISOString())
+          : null,
+      };
+      added += 1;
+      return;
+    }
+    if (JSON.stringify(existing) === JSON.stringify(incoming)) {
+      kept += 1;
+      return;
+    }
+    var localAt = (matchMeta[incoming.matchId] || {}).updatedAt || "";
+    var incomingAt = incomingMeta.updatedAt || "";
+    var incomingNewer = incomingAt && localAt
+      ? incomingAt > localAt
+      : totalEvents(incoming) > totalEvents(existing) ||
+        (totalEvents(incoming) === totalEvents(existing) &&
+         incoming.phase === "finished" && existing.phase !== "finished");
+    if (incomingNewer) {
+      savedMatches[savedMatches.indexOf(existing)] = incoming;
+      if (match && match.matchId === incoming.matchId) match = incoming;
+      matchMeta[incoming.matchId] = {
+        createdAt: (matchMeta[incoming.matchId] || {}).createdAt ||
+          incomingMeta.createdAt || new Date().toISOString(),
+        updatedAt: incomingAt || new Date().toISOString(),
+        finishedAt: incoming.phase === "finished"
+          ? (incomingMeta.finishedAt || incomingAt ||
+             new Date().toISOString())
+          : null,
+      };
+      updated += 1;
+    } else {
+      kept += 1; // newer/equal copy already on this device wins
+    }
+  });
+  parsed.quarantined.forEach(function (entry) {
+    var raw = JSON.stringify(entry);
+    var dup = quarantinedMatches.some(function (q) {
+      return JSON.stringify(q) === raw;
+    });
+    if (!dup) quarantinedMatches.push(entry);
+  });
+  if (wasEmpty) {
+    /* New phone / cleared browser: restore the backup's exact screen. */
+    match = (parsed.activeMatchId &&
+      findSavedMatch(parsed.activeMatchId)) ||
+      sortedSavedMatches()[0] || null;
+    restoreUiSnapshot(parsed.ui);
+    if (!parsed.ui && match) { ui.view = "match"; ui.tab = "score"; }
+  } else if (!match) {
+    match = sortedSavedMatches()[0] || null;
+  }
+  ui.importText = "";
+  ui.backupStatus = "Import complete: " + added + " added, " + updated +
+    " updated, " + kept + " already up to date on this device. " +
+    savedMatches.length + " match" +
+    (savedMatches.length === 1 ? "" : "es") + " saved here now.";
+  blockEmptySave = false;
+  saveLocal();
+  if (match) schedulePublish();
+  render();
+  if (restoreTransferSheet && match && ui.view === "match") {
+    restoreTransferSheet = false;
+    openTransfer();
+  }
+}
+
 function homeHtml() {
   var h = '<main class="wrap home-wrap">';
   h += '<section class="pitch hero"><h1>Score the match, hand it over anytime</h1>' +
@@ -2782,32 +3601,18 @@ function homeHtml() {
 
   if (ui.notice) h += '<p class="notice" role="status">' + esc(ui.notice) + "</p>";
 
-  if (match) {
-    h += '<section class="card" style="margin-top:16px;padding-top:14px;padding-bottom:16px">' +
-      '<p class="small dim" style="margin:0">' +
-      (match.phase === "finished" ? "Last match" : "Match in progress on this phone") +
-      "</p>" +
-      '<h2 style="font-size:19px;margin-top:2px">' + esc(match.teamA) + " vs " +
-      esc(match.teamB) + "</h2>" +
-      '<p class="resume-score tnum">' + esc(matchSummaryLine(match)) + "</p>" +
-      '<div class="action-row">' +
-      '<button type="button" class="btn btn-accent" data-act="resume">' +
-      (match.phase === "finished" ? "View match" : "Continue scoring") + "</button>" +
-      '<button type="button" class="btn btn-gold" data-act="open-transfer">⇄ Transfer scoring</button>' +
-      '<button type="button" class="btn btn-ghost" data-act="copy-live">' +
-      (ui.liveCopied ? "Live link copied!" : "📡 Share live") + "</button>" +
-      "</div>" + liveStatusHtml() + "</section>";
-  }
+  h += setupDraftHtml();
+  h += savedMatchesHtml();
 
   h += '<section class="card" style="margin-top:16px;padding-top:14px;padding-bottom:16px">' +
     '<h2 style="font-size:18px">Start a new match</h2>' +
-    '<p class="small dim">Players per team, overs, toss with a spinning coin, then score ball by ball.</p>' +
-    (match && ui.confirmNew
-      ? '<p class="err">This replaces the match saved on this phone. Transfer it first if someone else should keep scoring it.</p>' +
-        '<div class="action-row"><button type="button" class="btn btn-wicket" data-act="new-match-confirm">Replace &amp; start new</button>' +
-        '<button type="button" class="btn btn-ghost" data-act="new-match-cancel">Keep current match</button></div>'
-      : '<button type="button" class="btn btn-accent btn-block" data-act="new-match" style="margin-top:8px">New match</button>') +
-    "</section>";
+    '<p class="small dim">Players per team, overs, toss with a spinning coin, then score ball by ball.' +
+    (savedMatches.length
+      ? ' Matches already saved above stay saved — starting a new one never replaces them.'
+      : '') + '</p>' +
+    '<button type="button" class="btn btn-accent btn-block" data-act="new-match" style="margin-top:8px">' +
+    (ui.wiz && !wizIsPristine(ui.wiz) ? 'Continue match setup' : 'New match') +
+    '</button></section>';
 
   h += '<section class="card" style="margin-top:16px;padding-top:14px;padding-bottom:16px">' +
     '<h2 style="font-size:18px">Got a transfer link?</h2>' +
@@ -2818,6 +3623,8 @@ function homeHtml() {
     esc(ui.pasteLink) + '" placeholder="Paste the transfer link" autocomplete="off">' +
     '<button type="button" class="btn btn-ghost btn-block" data-act="load-pasted" style="margin-top:10px">Load transferred match</button>' +
     "</section>";
+
+  h += backupHtml();
 
   h += '<p class="small dim" style="margin-top:16px">Watching instead of scoring? ' +
     (match
@@ -2993,9 +3800,11 @@ function wizFlip() {
     });
   }
   w.coinTurns = target;
+  scheduleSave();
   window.setTimeout(function () {
     w.tossResult = result;
     w.flipping = false;
+    saveLocal(); // toss result survives a refresh on this screen
     render();
   }, reduced ? 400 : 2200);
 }
@@ -3042,6 +3851,8 @@ function wizStartMatch() {
   ui.view = "match";
   ui.tab = "score";
   ui.notice = "";
+  ui.wiz = null; // setup draft becomes the match; other matches stay saved
+  ui.confirmDiscardSetup = false;
   update(state);
 }
 
@@ -3389,6 +4200,11 @@ function buildMatchPdfBlob() {
       g + " g 1 0 0 1 " + x.toFixed(1) + " " + y.toFixed(1) +
       " Tm (" + pdfEscape(value) + ") Tj ET");
   }
+  function textColor(x, value, size, bold, rgb) {
+    ops().push(rgb + " rg BT /" + (bold ? "F2" : "F1") + " " + size +
+      " Tf 1 0 0 1 " + x.toFixed(1) + " " + y.toFixed(1) +
+      " Tm (" + pdfEscape(value) + ") Tj ET");
+  }
   function textRight(xRight, value, size, bold, gray) {
     var width = pdfSafeText(value).length * size * (bold ? 0.56 : 0.52);
     text(xRight - width, value, size, bold, gray);
@@ -3427,11 +4243,103 @@ function buildMatchPdfBlob() {
         ? state.ended.note : state.ended.reason) + ".",
       10, false, 0.4, 96, 14);
   }
+  /* Man of the Match trophy banner — at the TOP of the summary,
+     right after the title/result: name, team, full batting /
+     bowling / fielding figures and the points breakdown. */
   if (motm) {
-    y -= 2;
-    wrapped("Man of the Match: " + motm.name + " (" +
-      teamName(state, motm.team) + ") - " + motm.summary + " - " +
-      motm.points + " pts", 11, true, 0.15, 88, 15);
+    var ms = motm.stats || {};
+    var fmtPts = function (v) {
+      return (v > 0 ? "+" : "") +
+        (Math.round(v * 10) % 10 === 0 ? String(Math.round(v))
+          : v.toFixed(1));
+    };
+    var breakdownText = (motm.breakdown || []).map(function (b) {
+      return b.label + " " + fmtPts(b.points);
+    }).join("  |  ");
+    var breakdownLines = breakdownText
+      ? wrapPdfText(breakdownText, 94) : [];
+    var nameLines = wrapPdfText(motm.name, 34);
+    var bannerH = 178 + Math.max(0, breakdownLines.length - 1) * 12 +
+      Math.max(0, nameLines.length - 1) * 22;
+    ensure(bannerH + 16);
+    y -= 8;
+    var bannerTop = y;
+    var bannerBottom = bannerTop - bannerH;
+    var GOLD = "0.91 0.70 0.24";
+    var CREAM = "0.96 0.97 0.95";
+    /* Dark-green banner with a gold border. */
+    ops().push("0.043 0.239 0.165 rg " + MARGIN + " " +
+      bannerBottom.toFixed(1) + " " + (RIGHT - MARGIN) + " " +
+      bannerH.toFixed(1) + " re f");
+    ops().push(GOLD + " RG 2 w " + MARGIN + " " +
+      bannerBottom.toFixed(1) + " " + (RIGHT - MARGIN) + " " +
+      bannerH.toFixed(1) + " re S");
+    /* Trophy: cup, handles, stem and base in gold. */
+    var tx = MARGIN + 16, ty = bannerTop - 16;
+    ops().push(GOLD + " rg " + tx + " " + ty + " m " + (tx + 30) + " " +
+      ty + " l " + (tx + 24) + " " + (ty - 20) + " l " + (tx + 6) + " " +
+      (ty - 20) + " l h f");
+    ops().push(GOLD + " RG 2.4 w " + tx + " " + (ty - 3) + " m " +
+      (tx - 7) + " " + (ty - 5) + " l " + (tx - 5) + " " + (ty - 14) +
+      " l " + (tx + 5) + " " + (ty - 16) + " S");
+    ops().push(GOLD + " RG 2.4 w " + (tx + 30) + " " + (ty - 3) + " m " +
+      (tx + 37) + " " + (ty - 5) + " l " + (tx + 35) + " " + (ty - 14) +
+      " l " + (tx + 25) + " " + (ty - 16) + " S");
+    ops().push(GOLD + " rg " + (tx + 13) + " " + (ty - 28) + " 4 8 re f");
+    ops().push(GOLD + " rg " + (tx + 7) + " " + (ty - 33) + " 16 5 re f");
+    var nameX = MARGIN + 62;
+    y = bannerTop - 26;
+    textColor(nameX, "MAN OF THE MATCH", 10.5, true, GOLD);
+    var ptsText = motm.points + " PTS";
+    y = bannerTop - 30;
+    textColor(RIGHT - 16 - ptsText.length * 9.5, ptsText, 17, true, GOLD);
+    nameLines.forEach(function (line, i) {
+      y = bannerTop - 52 - i * 22;
+      textColor(nameX, line, 20, true, CREAM);
+    });
+    y = bannerTop - 52 - (nameLines.length - 1) * 22 - 19;
+    textColor(nameX, teamName(state, motm.team) + "  -  " + motm.summary,
+      11, false, GOLD);
+    var dividerY = bannerTop - 84 - (nameLines.length - 1) * 22;
+    ops().push(GOLD + " RG 0.8 w " + (MARGIN + 16) + " " +
+      dividerY.toFixed(1) + " m " + (RIGHT - 16) + " " +
+      dividerY.toFixed(1) + " l S");
+    var colX = [MARGIN + 16, MARGIN + 182, MARGIN + 348];
+    var battingValue = ms.batted
+      ? ms.batRuns + (ms.out ? "" : "*") + " (" + ms.batBalls + " balls)"
+      : "Did not bat";
+    var battingSub = ms.batted
+      ? ms.fours + "x4, " + ms.sixes + "x6, SR " +
+        (ms.strikeRate == null ? "-" : ms.strikeRate.toFixed(1))
+      : "-";
+    var bowlingValue = ms.bowlBalls > 0
+      ? ms.bowlOvers + "-" + ms.maidens + "-" + ms.bowlRuns + "-" +
+        ms.wickets
+      : "Did not bowl";
+    var bowlingSub = ms.bowlBalls > 0
+      ? "Econ " + (ms.economy == null ? "-" : ms.economy.toFixed(2))
+      : "-";
+    var fieldingValue = (ms.catches || 0) + " / " + (ms.runOuts || 0) +
+      " / " + (ms.stumpings || 0);
+    var statsTop = dividerY - 18;
+    [["BATTING", battingValue, battingSub],
+     ["BOWLING (O-M-R-W)", bowlingValue, bowlingSub],
+     ["FIELDING (CT/RO/ST)", fieldingValue,
+      "catches / run-outs / stumpings"]].forEach(function (col, i) {
+      y = statsTop;
+      textColor(colX[i], col[0], 8.5, true, GOLD);
+      y = statsTop - 17;
+      textColor(colX[i], col[1], 12.5, true, CREAM);
+      y = statsTop - 31;
+      textColor(colX[i], col[2], 9, false, CREAM);
+    });
+    y = statsTop - 52;
+    textColor(MARGIN + 16, "POINTS BREAKDOWN", 8.5, true, GOLD);
+    breakdownLines.forEach(function (line, i) {
+      y = statsTop - 66 - i * 12;
+      textColor(MARGIN + 16, line, 9, false, CREAM);
+    });
+    y = bannerBottom - 16;
   }
 
   // Scorecards
@@ -4355,6 +5263,7 @@ function render() {
   html += sheetHtml();
   $("#app").innerHTML = html;
   syncWakeLock();
+  scheduleSave(); // exact screen autosaved (debounced <=200ms)
 }
 
 /* --------------------------------------------------------------- events */
@@ -4363,6 +5272,7 @@ document.addEventListener("input", function (e) {
   var field = e.target.getAttribute && e.target.getAttribute("data-field");
   if (!field) return;
   setField(field, e.target.value);
+  scheduleSave(); // half-typed names survive a refresh too
   if (field === "wiz.customOvers") {
     var v = parseInt(e.target.value, 10);
     if (isFinite(v) && v >= 1 && v <= 100) wizSetOvers(v);
@@ -4399,8 +5309,29 @@ document.addEventListener("input", function (e) {
 });
 
 document.addEventListener("change", function (e) {
+  if (e.target.hasAttribute && e.target.hasAttribute("data-import-file")) {
+    var file = e.target.files && e.target.files[0];
+    e.target.value = ""; // allow re-importing the same file later
+    if (!file) return;
+    var done = function (text) { importBackupText(text, "file"); };
+    if (file.text) {
+      file.text().then(done).catch(function () {
+        ui.backupStatus = "That backup file could not be read — nothing was changed.";
+        render();
+      });
+    } else {
+      var reader = new FileReader();
+      reader.onload = function () { done(String(reader.result || "")); };
+      reader.onerror = function () {
+        ui.backupStatus = "That backup file could not be read — nothing was changed.";
+        render();
+      };
+      reader.readAsText(file);
+    }
+    return;
+  }
   var check = e.target.getAttribute && e.target.getAttribute("data-check");
-  if (check) setField(check, e.target.checked);
+  if (check) { setField(check, e.target.checked); scheduleSave(); }
 });
 
 document.addEventListener("click", function (e) {
@@ -4454,12 +5385,37 @@ document.addEventListener("click", function (e) {
       ui.view = "match"; ui.tab = "score"; render(); break;
     case "go-home":
       ui.view = "home"; ui.sheet = { kind: "none" }; render(); break;
+    case "open-saved":
+      openSavedMatch(el.getAttribute("data-id")); break;
+    case "delete-match":
+      ui.confirmDeleteId = el.getAttribute("data-id"); render(); break;
+    case "delete-cancel":
+      ui.confirmDeleteId = ""; render(); break;
+    case "delete-confirm":
+      deleteSavedMatch(el.getAttribute("data-id")); break;
+    case "continue-setup":
+      if (!ui.wiz) ui.wiz = freshWizard();
+      ui.view = "wizard"; ui.confirmDiscardSetup = false; render(); break;
+    case "discard-setup":
+      ui.confirmDiscardSetup = true; render(); break;
+    case "discard-setup-cancel":
+      ui.confirmDiscardSetup = false; render(); break;
+    case "discard-setup-confirm":
+      ui.wiz = null; ui.confirmDiscardSetup = false;
+      ui.notice = "Match setup discarded. Saved matches were not touched.";
+      saveLocal(); render(); break;
+    case "export-backup":
+      exportBackup(); break;
+    case "import-pasted":
+      importBackupText(ui.importText, "pasted backup"); break;
     case "new-match":
-      if (match && match.phase !== "finished") { ui.confirmNew = true; render(); }
-      else { ui.wiz = freshWizard(); ui.view = "wizard"; ui.confirmNew = false; render(); }
-      break;
+      /* Saved matches are never replaced: a new setup is added
+         alongside them, and an unfinished setup draft resumes. */
+      if (!ui.wiz || wizIsPristine(ui.wiz)) ui.wiz = freshWizard();
+      ui.view = "wizard"; ui.confirmNew = false; render(); break;
     case "new-match-confirm":
-      ui.wiz = freshWizard(); ui.view = "wizard"; ui.confirmNew = false; render(); break;
+      if (!ui.wiz || wizIsPristine(ui.wiz)) ui.wiz = freshWizard();
+      ui.view = "wizard"; ui.confirmNew = false; render(); break;
     case "new-match-cancel":
       ui.confirmNew = false; render(); break;
     case "load-pasted": {
@@ -4474,8 +5430,12 @@ document.addEventListener("click", function (e) {
     }
     /* wizard */
     case "wiz-back":
-      if (w.step === 0) { ui.view = "home"; } else { w.step -= 1; }
-      w.error = ""; render(); break;
+      if (w.step === 0) {
+        ui.view = "home";
+        if (wizIsPristine(w)) ui.wiz = null;
+      } else { w.step -= 1; }
+      if (ui.wiz) ui.wiz.error = "";
+      render(); break;
     case "wiz-players":
       w.playersPerTeam = Math.min(11, Math.max(2,
         w.playersPerTeam + Number(el.getAttribute("data-dir"))));
@@ -4621,18 +5581,38 @@ document.addEventListener("click", function (e) {
         }).catch(function () { /* user dismissed the share sheet */ });
       }
       break;
-    case "copy-live":
-      if (match) schedulePublish(true); // make sure the link opens fresh
-      copyText(match ? liveUrlFor(match) : GITHUB_LIVE_BASE).then(function () {
-        ui.liveCopied = true; render();
-        setTimeout(function () {
-          ui.liveCopied = false;
-          if (ui.sheet.kind === "transfer" || ui.view === "match" ||
-              ui.view === "home") render();
-        }, 2000);
-      });
+    case "copy-live": {
+      var liveState = findSavedMatch(el.getAttribute("data-id") || "") || match;
+      if (liveState && liveState === match) {
+        schedulePublish(true); // make sure the link opens fresh
+      } else if (liveState) {
+        /* Dormant saved match: publish its snapshot once so its live
+           link is current, without disturbing the active match. */
+        try {
+          livePub.matchId = liveState.matchId;
+          livePub.pending = {
+            matchId: liveState.matchId,
+            state: liveStateJson(liveState),
+          };
+          flushPublish();
+        } catch (err) { /* link still copies */ }
+      }
+      copyText(liveState ? liveUrlFor(liveState) : GITHUB_LIVE_BASE)
+        .then(function () {
+          ui.liveCopied = true;
+          ui.liveCopiedId = liveState ? liveState.matchId : "";
+          render();
+          setTimeout(function () {
+            ui.liveCopied = false;
+            ui.liveCopiedId = "";
+            if (ui.sheet.kind === "transfer" || ui.view === "match" ||
+                ui.view === "home") render();
+          }, 2000);
+        });
       break;
+    }
   }
+  scheduleSave(); // every tap's resulting screen is autosaved
 });
 
 /* ----------------------------------------------------------------- init */
@@ -4640,14 +5620,25 @@ document.addEventListener("click", function (e) {
 function loadTransferred(payload, fromPaste) {
   decodeTransferPayload(payload).then(function (state) {
     if (!state) throw new Error("invalid");
-    match = state;
-    ensureMatchId(match); // same match, same live link as the sender
-    saveLocal();
+    ensureMatchId(state); // same match, same live link as the sender
+    var existing = findSavedMatch(state.matchId);
+    var keptNewer = false;
+    if (existing && totalEvents(existing) > totalEvents(state)) {
+      /* Re-opening an old transfer link must not roll back balls
+         already scored on this device for the same match. */
+      match = existing;
+      keptNewer = true;
+    } else {
+      match = upsertSavedMatch(state, true);
+    }
     ui.view = "match";
     ui.tab = "score";
     ui.sheet = { kind: "none" };
-    ui.notice = "";
+    ui.notice = keptNewer
+      ? "You already have a newer copy of this match on this device — kept it, nothing was rolled back."
+      : "";
     ui.pasteLink = "";
+    saveLocal();
     // Hash state wins on first load; clear it so refresh resumes the
     // latest scored state from localStorage, not this snapshot.
     if (location.hash) {
@@ -4665,38 +5656,54 @@ function loadTransferred(payload, fromPaste) {
 
 function init() {
   setupPwa();
-  match = loadLocal();
-  if (match) { ensureMatchId(match); saveLocal(); }
+  var loaded = loadLocalState();
+  persistenceReady = true;
   var hashMatch = location.hash.match(/^#s=([A-Za-z0-9._-]+)$/);
   /* App-icon shortcut ("New match" long-press on Android / desktop):
-     manifest shortcuts open ./?action=new-match. A match in progress
-     is never silently replaced — the home confirm step still applies. */
+     manifest shortcuts open ./?action=new-match. Saved matches are
+     kept; an unfinished setup draft resumes instead of restarting. */
   var action = null;
   try { action = new URLSearchParams(location.search).get("action"); }
   catch (e) { /* no query string — plain launch */ }
   if (hashMatch) {
-    ui.view = "home";
     ui.notice = "Loading your transferred match…";
     render();
     loadTransferred(hashMatch[1], false);
-  } else if (action === "new-match") {
+    return;
+  }
+  if (action === "new-match") {
     try {
       history.replaceState(null, "", location.pathname + location.hash);
     } catch (e) { /* URL tidy-up only */ }
-    if (match && match.phase !== "finished") {
-      ui.view = "home";
-      ui.confirmNew = true;
-    } else {
-      ui.wiz = freshWizard();
-      ui.view = "wizard";
-      ui.confirmNew = false;
-    }
-    render();
-  } else {
-    ui.view = "home";
-    render();
+    if (!ui.wiz || wizIsPristine(ui.wiz)) ui.wiz = freshWizard();
+    ui.view = "wizard";
+    ui.sheet = { kind: "none" };
+    ui.confirmNew = false;
   }
-  if (!hashMatch && match) schedulePublish();
+  if (loaded.corrupt) {
+    ui.view = "home";
+    ui.sheet = { kind: "none" };
+    ui.notice = "Saved data on this device could not be read. A copy has " +
+      "been preserved untouched — import a backup below to restore your matches.";
+  }
+  render(); // exact screen: scoring / tab / sheet / wizard step
+  saveLocal(); // heal + migrate to the v2 envelope right away
+  if (match) schedulePublish(); // live publishing resumes, same matchId
+  if (restoreTransferSheet && match && ui.view === "match") {
+    restoreTransferSheet = false;
+    openTransfer(); // regenerate the transfer link for the restored sheet
+  }
+  if (loaded.corrupt) {
+    showToast("⚠️ Saved data could not be read — import a backup to restore.");
+  } else if (loaded.restored) {
+    showToast(loaded.recoveredFrom
+      ? "✓ Match restored from the backup copy — nothing lost."
+      : ui.view === "wizard"
+        ? "✓ Setup restored — pick up exactly where you left off."
+        : match && match.phase !== "finished"
+          ? "✓ Match restored — pick up exactly where you left off."
+          : "✓ Saved matches restored.");
+  }
 }
 
 window.addEventListener("hashchange", function () {
