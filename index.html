@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Cricket Score Keeper</title>
-<meta name="description" content="Cricket Score Keeper — score the match ball by ball with ICC rules, hand the scorebook over anytime with a transfer link, and keep scoring offline after the first load.">
+<meta name="description" content="Cricket Score Keeper — score the match ball by ball with ICC rules, hand the scorebook over anytime with a transfer link, share each match on its own live link, and keep scoring offline after the first load.">
 <meta name="application-name" content="Cricket Score Keeper">
 <meta name="format-detection" content="telephone=no">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Cricket Score Keeper">
-<meta property="og:description" content="Ball-by-ball cricket scoring with ICC rules — score the match and hand it over anytime with a transfer link.">
+<meta property="og:description" content="Ball-by-ball cricket scoring with ICC rules — every match gets its own live link, and scoring can be handed over anytime.">
 <meta property="og:image" content="icon-512.png">
 <meta name="twitter:card" content="summary">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef3ec">
@@ -363,8 +363,11 @@ td .dismissal{display:block;font-size:12px;color:var(--dim)}
 .stats-list{list-style:none;margin:0;padding:0}
 .stats-list li{padding:10px 0;border-top:1px solid var(--border)}
 .stats-list li:first-child{border-top:none}
-.local-note{margin:10px 0 0;font-size:13px;color:var(--dim)}
+.local-note{margin:10px 0 0;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
 .local-note strong{color:var(--text)}
+.live-status{margin:10px 0 0;font-size:13px;font-weight:700;color:var(--dim)}
+.live-status.is-live{color:var(--accent)}
+.live-status.is-publishing{color:var(--text)}
 .action-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .action-row .btn{flex:1;min-width:150px}
 .link-box{display:flex;align-items:center;gap:8px;border-radius:var(--radius);background:var(--surface-2);padding:10px 12px;margin-top:12px}
@@ -951,12 +954,480 @@ function computeManOfTheMatch(state) {
   }
   return best;
 }
+
+/* ------------------------------------------------------------ commentary
+   Restored from the main Cricket Scorekeeper engine so this page can
+   publish the exact live-scoreboard JSON schema (commentary, lastEvent,
+   playerStats, manOfTheMatch, …). Template choice is seeded by event
+   index, so republishing the same state yields identical text. The
+   viewer renders the feed and fires effects from lastEvent, once per
+   timestamp. Adapted to this page's state shape: declaration is a
+   declareInnings event and an early end is state.ended. */
+
+var FOUR_SHOTS = [
+  "Cracked through the covers!",
+  "Threaded past point, races away!",
+  "Driven gloriously down the ground!",
+  "Short and punished through midwicket!",
+  "Edged… and it flies past the keeper!",
+  "Creamed through extra cover!",
+  "Flicked off the pads, no chance for fine leg!",
+  "Slashed over backward point!",
+];
+var SIX_SHOTS = [
+  "Launched over long-on — huge!",
+  "Picked the length early and deposited it over midwicket!",
+  "Straight back over the bowler's head, all the way!",
+  "Slog-swept into the stands!",
+  "That has gone miles over square leg!",
+  "Clean strike over extra cover!",
+];
+var DOT_LINES = [
+  "Beaten! Lovely delivery, no run.",
+  "Defended solidly back to the bowler.",
+  "Swing and a miss — dot ball.",
+  "Tight line, pushed to cover, no run.",
+  "Appeal… turned down. Dot ball.",
+  "Played and missed, keeper takes it.",
+];
+var SINGLE_LINES = [
+  "Worked into the gap, quick single.",
+  "Nudged to long-on, they cross.",
+  "Pushed to deep cover for one.",
+  "Dabbed down to third man, single taken.",
+  "Turned off the pads, easy one.",
+];
+var TWO_LINES = [
+  "Placed into the gap, excellent running — two!",
+  "Driven wide of long-off, they come back for the second.",
+  "Worked to deep square, two more.",
+];
+var THREE_LINES = [
+  "Chased down just inside the rope — three runs!",
+  "Brilliant running, three added.",
+];
+var WICKET_LINES = {
+  bowled: ["BOWLED HIM! The stumps are shattered!", "Through the gate — bowled!"],
+  caught: ["In the air… TAKEN! What a catch!", "Skied it, and the fielder holds on!"],
+  lbw: ["Huge appeal… GIVEN! LBW!", "Trapped in front — that's out!"],
+  runout: ["Direct hit… RUN OUT! Chaos between the wickets!", "Short of the crease — run out!"],
+  stumped: ["Beaten in the flight, keeper whips the bails off — stumped!", "Down the track and stumped!"],
+  hitwicket: ["Oh no — hit wicket! He's trodden on his stumps.", "Hit wicket, the unluckiest dismissal."],
+  retired: ["Retired out — he walks off.", "Retires out, innings over for him."],
+};
+
+function pickLine(arr, seed) {
+  return arr[Math.abs(seed) % arr.length];
+}
+function eventTs(e, index) {
+  return e.ts || new Date(index * 1000).toISOString();
+}
+
+function buildCommentary(state) {
+  var entries = [];
+  var lastEvent = null;
+  var d = deriveMatch(state);
+  var globalIndex = 0;
+
+  state.innings.forEach(function (inn, innIdx) {
+    var batting = teamName(state, inn.battingTeam);
+    var runs = 0, wickets = 0, legal = 0;
+    var batRuns = new Map(), batBalls = new Map();
+    var bowlWickets = new Map(), bowlRuns = new Map(), bowlBalls = new Map();
+    var declaredEntryPushed = false;
+
+    inn.events.forEach(function (ev) {
+      globalIndex += 1;
+      var ts = eventTs(ev, globalIndex);
+      var overLabel = Math.floor(legal / 6) + "." + ((legal % 6) + 1);
+      if (ev.type === "declareInnings") {
+        declaredEntryPushed = true;
+        var dText = "📋 " + batting + " declare at " +
+          (ev.runs != null ? ev.runs : runs) + "/" +
+          (ev.wickets != null ? ev.wickets : wickets) + " (" +
+          (ev.overs || oversText(legal)) + " ov)." +
+          (inn.number === 1
+            ? " " + teamName(state, inn.bowlingTeam) + " need " +
+              ((ev.runs != null ? ev.runs : runs) + 1) + " to win."
+            : " Innings closed.");
+        entries.push({ over: ev.overs || oversText(legal), text: dText, kind: "innings", ts: ts });
+        lastEvent = { kind: "ball", ts: ts, text: dText };
+        return;
+      }
+      if (ev.type === "retireBatsman" || ev.type === "retireBowler" ||
+          ev.type === "swapStrike") {
+        var text;
+        if (ev.type === "swapStrike") {
+          text = "⇄ Batsmen swap ends — " + ev.striker + " now on strike. " +
+            batting + " " + runs + "/" + wickets + ".";
+        } else if (ev.type === "retireBatsman") {
+          var r = batRuns.get(ev.name) || 0;
+          var b = batBalls.get(ev.name) || 0;
+          if (ev.mode === "out") wickets += 1;
+          text = ev.mode === "hurt"
+            ? "🏥 " + ev.name + " retires hurt on " + r + " (" + b + ")." +
+              (ev.newBatsman ? " " + ev.newBatsman + " comes in." : "") +
+              " " + batting + " " + runs + "/" + wickets + "."
+            : ev.name + " retires out for " + r + " (" + b + ")." +
+              (ev.newBatsman ? " " + ev.newBatsman + " comes in." : "") +
+              " " + batting + " " + runs + "/" + wickets + ".";
+        } else {
+          text = "🏥 " + ev.name + " can't continue bowling." +
+            (ev.replacement ? " " + ev.replacement + " will complete the over." : "");
+        }
+        entries.push({ over: oversText(legal), text: text, kind: "ball", ts: ts });
+        lastEvent = { kind: "ball", ts: ts, text: text };
+        return;
+      }
+      var e = ev;
+      var before = batRuns.get(e.striker) || 0;
+      var teamRuns = 0;
+      if (e.extraType === "wide") teamRuns = 1 + e.extraRuns;
+      else if (e.extraType === "noball") teamRuns = 1 + e.batRuns;
+      else if (e.extraType === "bye" || e.extraType === "legbye") teamRuns = e.extraRuns;
+      else teamRuns = e.batRuns;
+      runs += teamRuns;
+      var isLegal = e.extraType !== "wide" && e.extraType !== "noball";
+      if (isLegal) legal += 1;
+      var charged = (e.extraType === "bye" || e.extraType === "legbye") ? 0 : teamRuns;
+      bowlRuns.set(e.bowler, (bowlRuns.get(e.bowler) || 0) + charged);
+      if (isLegal) bowlBalls.set(e.bowler, (bowlBalls.get(e.bowler) || 0) + 1);
+      var haul = null;
+      if (e.wicket && BOWLER_WICKETS.has(e.wicket.type)) {
+        var wkts = (bowlWickets.get(e.bowler) || 0) + 1;
+        bowlWickets.set(e.bowler, wkts);
+        if (wkts === 3) haul = 3;
+        if (wkts === 5) haul = 5;
+      }
+      if (e.extraType !== "wide") {
+        batBalls.set(e.striker, (batBalls.get(e.striker) || 0) + 1);
+      }
+      var credited = (e.extraType === "bye" || e.extraType === "legbye" ||
+        e.extraType === "wide") ? 0 : e.batRuns;
+      batRuns.set(e.striker, before + credited);
+      var after = before + credited;
+
+      var prefix = overLabel + " " + e.bowler + " to " + e.striker + ", ";
+      var kind = "ball";
+      var ballText;
+      if (e.wicket) {
+        wickets += 1;
+        kind = "wicket";
+        var line = pickLine(WICKET_LINES[e.wicket.type] || WICKET_LINES.bowled, globalIndex * 7);
+        ballText = prefix + line + " " + e.wicket.outBatsman + " departs for " +
+          (batRuns.get(e.wicket.outBatsman) || 0) + " (" +
+          (batBalls.get(e.wicket.outBatsman) || 0) + "). " +
+          batting + " " + runs + "/" + wickets + ".";
+      } else if (e.extraType === "wide") {
+        ballText = prefix + "wide ball" +
+          (e.extraRuns > 0 ? ", and they run " + e.extraRuns + " more" : "") +
+          ". " + batting + " " + runs + "/" + wickets + ".";
+      } else if (e.extraType === "noball") {
+        ballText = prefix + "NO-BALL!" +
+          (e.batRuns > 0 ? " " + e.batRuns + " off the bat as well." : "") +
+          " Free hit coming up.";
+      } else if (e.extraType === "bye" || e.extraType === "legbye") {
+        ballText = prefix + e.extraRuns + " " +
+          (e.extraType === "bye" ? "bye" : "leg bye") +
+          (e.extraRuns === 1 ? "" : "s") + ". " + batting + " " + runs + "/" + wickets + ".";
+      } else if (e.batRuns === 4) {
+        kind = "four";
+        ballText = prefix + "FOUR! " + pickLine(FOUR_SHOTS, globalIndex * 7) +
+          " " + e.striker + " moves to " + after + ".";
+      } else if (e.batRuns === 6) {
+        kind = "six";
+        ballText = prefix + "SIX! " + pickLine(SIX_SHOTS, globalIndex * 7) +
+          " " + e.striker + " moves to " + after + ".";
+      } else if (e.batRuns === 0) {
+        ballText = prefix + pickLine(DOT_LINES, globalIndex * 7);
+      } else if (e.batRuns === 1) {
+        ballText = prefix + pickLine(SINGLE_LINES, globalIndex * 7);
+      } else if (e.batRuns === 2) {
+        ballText = prefix + pickLine(TWO_LINES, globalIndex * 7);
+      } else if (e.batRuns === 3) {
+        ballText = prefix + pickLine(THREE_LINES, globalIndex * 7);
+      } else {
+        ballText = prefix + e.batRuns + " runs! " + batting + " " + runs + "/" + wickets + ".";
+      }
+      entries.push({ over: overLabel, text: ballText, kind: kind, ts: ts });
+
+      var milestone = null;
+      [100, 50, 30].forEach(function (m) {
+        if (milestone === null && before < m && after >= m) milestone = m;
+      });
+      if (milestone !== null && !e.wicket) {
+        var ballsFaced = batBalls.get(e.striker) || 0;
+        var label = milestone === 100
+          ? "CENTURY! 💯 " + e.striker + " brings up a hundred, " + after +
+            " off " + ballsFaced + " balls. Take a bow!"
+          : milestone === 50
+            ? "FIFTY for " + e.striker + "! " + after + " off " + ballsFaced +
+              " balls — a fine innings."
+            : e.striker + " crosses 30, now " + after + " off " + ballsFaced + ". Looking set.";
+        entries.push({ over: overLabel, text: label, kind: "milestone", ts: ts });
+      }
+
+      var haulText = "";
+      if (haul !== null) {
+        var hw = bowlWickets.get(e.bowler) || haul;
+        var hc = bowlRuns.get(e.bowler) || 0;
+        var hb = bowlBalls.get(e.bowler) || 0;
+        haulText = haul === 5
+          ? "FIVE-WICKET HAUL! 🔥 " + e.bowler + " has " + hw + "/" + hc +
+            " in " + oversText(hb) + " overs — a match-winning spell!"
+          : "Three wickets for " + e.bowler + "! Figures of " + hw + "/" + hc +
+            " in " + oversText(hb) + " overs.";
+        entries.push({ over: overLabel, text: haulText, kind: "milestone", ts: ts });
+      }
+
+      lastEvent = {
+        kind: haul === 5 ? "haul5"
+          : haul === 3 ? "haul3"
+          : e.wicket ? "wicket"
+          : milestone === 100 ? "milestone100"
+          : milestone === 50 ? "milestone50"
+          : milestone === 30 ? "milestone30"
+          : kind === "four" ? "four"
+          : kind === "six" ? "six"
+          : "ball",
+        ts: ts,
+        text: haul !== null ? haulText : ballText,
+      };
+
+      if (isLegal && legal % 6 === 0) {
+        entries.push({
+          over: (legal / 6) + ".0",
+          text: "End of over " + (legal / 6) + ": " + batting + " " + runs + "/" + wickets + ".",
+          kind: "over",
+          ts: ts,
+        });
+      }
+    });
+
+    var derivedInn = d.innings[innIdx];
+    if (derivedInn && derivedInn.complete &&
+        (inn.events.length > 0 || derivedInn.declared) && !declaredEntryPushed) {
+      var lastTs = inn.events.length > 0
+        ? eventTs(inn.events[inn.events.length - 1], globalIndex)
+        : new Date().toISOString();
+      if (derivedInn.declared) {
+        entries.push({
+          over: derivedInn.oversText,
+          text: inn.number === 1
+            ? "📋 " + batting + " declare at " + derivedInn.runs + "/" +
+              derivedInn.wickets + " (" + derivedInn.oversText + " ov). " +
+              teamName(state, inn.bowlingTeam) + " need " + (derivedInn.runs + 1) + " to win."
+            : "📋 " + batting + " declare at " + derivedInn.runs + "/" +
+              derivedInn.wickets + " (" + derivedInn.oversText + " ov) — innings closed.",
+          kind: "innings",
+          ts: lastTs,
+        });
+      } else if (inn.number === 1 && !d.matchComplete) {
+        entries.push({
+          over: derivedInn.oversText,
+          text: "Innings break: " + batting + " finish on " + derivedInn.runs +
+            "/" + derivedInn.wickets + ". " + teamName(state, inn.bowlingTeam) +
+            " need " + (derivedInn.runs + 1) + " to win.",
+          kind: "innings",
+          ts: lastTs,
+        });
+      }
+    }
+  });
+
+  if (d.matchComplete && d.result) {
+    var last = entries[entries.length - 1];
+    var over = d.innings.length
+      ? d.innings[d.innings.length - 1].oversText : "0.0";
+    var ts = (state.ended && state.ended.at) ||
+      (last && last.ts) || new Date().toISOString();
+    entries.push({
+      over: over,
+      text: state.ended ? "🏁 " + d.result + "." : "🏆 " + d.result + "!",
+      kind: "result",
+      ts: ts,
+    });
+    var motm = computeManOfTheMatch(state);
+    if (motm) {
+      entries.push({
+        over: over,
+        text: "🏅 Man of the Match: " + motm.name + " (" +
+          teamName(state, motm.team) + ") — " + motm.summary + ", " +
+          motm.points + " points.",
+        kind: "result",
+        ts: ts,
+      });
+    }
+  }
+
+  return { commentary: entries.slice(-40).reverse(), lastEvent: lastEvent };
+}
+
+function buildPlayerStats(state) {
+  var d = deriveMatch(state);
+  var map = new Map();
+  function ensure(name, team) {
+    var key = team + ":" + name.toLowerCase();
+    var a = map.get(key);
+    if (!a) {
+      a = {
+        name: name, team: team, bat: null, bowl: null,
+        fielding: { catches: 0, runOuts: 0, stumpings: 0 },
+      };
+      map.set(key, a);
+    }
+    return a;
+  }
+  d.innings.forEach(function (inn) {
+    inn.batsmen.forEach(function (b) {
+      var a = ensure(b.name, inn.battingTeam);
+      if (!a.bat) {
+        a.bat = { runs: 0, balls: 0, fours: 0, sixes: 0, out: false, dismissal: "" };
+      }
+      a.bat.runs += b.runs;
+      a.bat.balls += b.balls;
+      a.bat.fours += b.fours;
+      a.bat.sixes += b.sixes;
+      a.bat.out = a.bat.out || b.out;
+      if (b.dismissal) a.bat.dismissal = b.dismissal;
+    });
+    inn.bowlers.forEach(function (b) {
+      if (b.balls === 0 && b.runs === 0) return;
+      var a = ensure(b.name, inn.bowlingTeam);
+      if (!a.bowl) a.bowl = { balls: 0, maidens: 0, runs: 0, wickets: 0 };
+      a.bowl.balls += b.balls;
+      a.bowl.maidens += b.maidens;
+      a.bowl.runs += b.runs;
+      a.bowl.wickets += b.wickets;
+    });
+    Object.keys(inn.fielding).forEach(function (name) {
+      var f = inn.fielding[name];
+      var a = ensure(name, inn.bowlingTeam);
+      a.fielding.catches += f.catches;
+      a.fielding.runOuts += f.runOuts;
+      a.fielding.stumpings += f.stumpings;
+    });
+  });
+  var stats = [];
+  map.forEach(function (a) {
+    var fielded = a.fielding.catches + a.fielding.runOuts + a.fielding.stumpings > 0;
+    if (!a.bat && !a.bowl && !fielded) return;
+    stats.push({
+      name: a.name,
+      team: a.team,
+      batting: a.bat ? {
+        runs: a.bat.runs,
+        balls: a.bat.balls,
+        fours: a.bat.fours,
+        sixes: a.bat.sixes,
+        sr: a.bat.balls > 0 ? Math.round((a.bat.runs / a.bat.balls) * 1000) / 10 : 0,
+        out: a.bat.out,
+        dismissal: a.bat.dismissal,
+      } : null,
+      bowling: a.bowl ? {
+        balls: a.bowl.balls,
+        oversText: oversText(a.bowl.balls),
+        maidens: a.bowl.maidens,
+        runs: a.bowl.runs,
+        wickets: a.bowl.wickets,
+        economy: a.bowl.balls > 0
+          ? Math.round((a.bowl.runs / a.bowl.balls) * 600) / 100 : 0,
+      } : null,
+      fielding: a.fielding,
+    });
+  });
+  return stats.sort(function (x, y) {
+    return x.team === y.team ? 0 : x.team === "A" ? -1 : 1;
+  });
+}
+
+/** The exact live-scoreboard JSON schema the public viewer is built on.
+ *  Top-level matchId is required: the per-match viewer rejects payloads
+ *  whose matchId doesn't match the tab it asked for. */
+function liveStateJson(state) {
+  var d = deriveMatch(state);
+  var status = (d.matchComplete || state.phase === "finished")
+    ? "finished" : "live";
+  var built = buildCommentary(state);
+  return JSON.stringify({
+    version: 1,
+    matchId: state.matchId || null,
+    status: status,
+    updatedAt: new Date().toISOString(),
+    match: {
+      matchId: state.matchId || null,
+      teamA: state.teamA,
+      teamB: state.teamB,
+      playersPerTeam: state.playersPerTeam,
+      oversPerInnings: state.oversPerInnings,
+      maxOversPerBowler: state.maxOversPerBowler,
+      toss: state.toss,
+    },
+    innings: d.innings.map(function (inn) {
+      return {
+        number: inn.number,
+        battingTeam: inn.battingTeam,
+        bowlingTeam: inn.bowlingTeam,
+        runs: inn.runs,
+        wickets: inn.wickets,
+        balls: inn.balls,
+        oversText: inn.oversText,
+        extras: inn.extras,
+        batsmen: inn.batsmen.map(function (b) {
+          return {
+            name: b.name, runs: b.runs, balls: b.balls, fours: b.fours,
+            sixes: b.sixes, out: b.out, dismissal: b.dismissal,
+            batting: b.batting, onStrike: b.onStrike,
+            retiredHurt: b.retiredHurt,
+          };
+        }),
+        bowlers: inn.bowlers.map(function (b) {
+          return {
+            name: b.name, balls: b.balls, oversText: b.oversText,
+            maidens: b.maidens, runs: b.runs, wickets: b.wickets,
+            current: b.current,
+          };
+        }),
+        fallOfWickets: inn.fallOfWickets,
+        boundaries: inn.boundaries,
+        highestPartnership: inn.highestPartnership,
+        partnerships: inn.partnerships,
+        thisOver: inn.thisOver,
+        currentBowler: inn.currentBowler,
+        striker: inn.striker,
+        nonStriker: inn.nonStriker,
+        freeHit: inn.freeHit,
+        declared: inn.declared,
+      };
+    }),
+    currentInnings: d.currentInnings,
+    target: d.target,
+    result: d.result,
+    endedEarly: state.ended ? {
+      reason: state.ended.reason,
+      note: state.ended.note || "",
+      outcome: state.ended.outcome,
+      resultText: state.result || null,
+      endedAt: state.ended.at || null,
+    } : null,
+    runRate: d.runRate,
+    requiredRunRate: d.requiredRunRate,
+    commentary: built.commentary,
+    lastEvent: built.lastEvent,
+    playerStats: buildPlayerStats(state),
+    manOfTheMatch: d.matchComplete ? computeManOfTheMatch(state) : null,
+  });
+}
+
 function parseMatchState(json) {
   try {
     const value = JSON.parse(json);
     if (typeof value !== "object" || value === null || value.version !== 1 || !Array.isArray(value.innings)) {
       return null;
     }
+    // Per-match live ID: keep only the canonical 6-char form; anything
+    // else is dropped and a fresh ID is minted when the match loads.
+    if (!/^[a-z0-9]{6}$/.test(value.matchId || "")) delete value.matchId;
     return value;
   } catch {
     return null;
@@ -1002,18 +1473,28 @@ function economy(runs, balls) {
    link to this same page, so scoring can be handed back and forth.
    Only one person should score at a time.
 
-   NO LIVE PUBLISHING FROM THIS PAGE: scoring here stays on this phone
-   (localStorage autosave only). The public live scoreboard updates
-   only when the main scorer scores, so hand the match back with a
-   fresh transfer link to publish the latest score live. The live
-   viewer link below is a plain link for watching — this page sends
-   nothing anywhere.
+   PER-MATCH LIVE URLS: every match carries a matchId (6 lowercase
+   alphanumerics, minted at creation, stored in the state so it travels
+   inside transfer links — whoever scores publishes to the same match).
+   On every scoring change this page POSTs the published live JSON
+   (liveStateJson above, top-level matchId included) to BRIDGE_URL,
+   which writes it to that match's tab for the public viewer at
+   live.html?m=<matchId>. Publishing is on by default, debounced and
+   retried in the background; scoring never waits on the network, and
+   on hosts where publishing can't reach the bridge the indicator
+   simply shows offline.
    ===================================================================== */
 
-/** Public live viewer page friends open. Plain link only — this page
- *  does not publish to it; it updates when the main scorer scores. */
-var LIVE_VIEWER_URL =
-  "https://muse.ai/s/cricket-live-scoreboard-cxf78cvm0xgxuxs/x-huw2BbQLW3D3N2Yswr3Q78xgQ3M97Eu6XXA6kIa9Y";
+/** Apps Script bridge that writes each match's live JSON to its tab
+ *  in the live-scoreboard sheet (one tab per matchId; the public
+ *  viewer reads its tab back via gviz). */
+var BRIDGE_URL =
+  "https://script.google.com/macros/s/AKfycbxG1QeI6sw69eLm04jjSxDtegXehLS1u346MT68Z1L-eGq0OT1ZPw8gvV5JXlKdVafx/exec";
+var BRIDGE_TOKEN = "cricket-bridge-9x4k7m2p";
+/** Canonical per-match live viewer (GitHub Pages). On github.io the
+ *  URL is derived from this page's own location instead. */
+var GITHUB_LIVE_BASE =
+  "https://prashanthc169.github.io/cricket-score-keeper/live.html";
 var STORAGE_KEY = "cricket-scorer-shared-match-v1";
 
 /* ---------------------------------------------------------- utilities */
@@ -1078,6 +1559,8 @@ function decodeTransferPayload(payload) {
 }
 
 function transferLinkFor(state) {
+  ensureMatchId(state); // the ID travels with the match to the next scorer
+  if (state === match) saveLocal();
   return encodeTransferPayload(state).then(function (payload) {
     /* Canonical scorer URL for wherever this copy runs — on GitHub
        Pages that is https://prashanthc169.github.io/cricket-score-keeper/
@@ -1149,9 +1632,171 @@ function loadLocal() {
 /** Apply a state change: autosave on this phone, then re-render. */
 function update(next) {
   match = next;
+  ensureMatchId(match);
   saveLocal();
+  schedulePublish(); // every scoring change publishes (debounced)
   render();
 }
+
+/* ------------------------------------------- per-match live publishing
+   On by default: each scoring change queues the latest published JSON
+   for this matchId and POSTs it to the bridge (text/plain, no-cors —
+   the Apps Script pattern). Latest snapshot wins, failures retry with
+   backoff, and nothing here ever blocks or breaks scoring. */
+
+function newMatchId() {
+  var chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+  var id = "";
+  try {
+    var buf = new Uint8Array(6);
+    (window.crypto || {}).getRandomValues
+      ? window.crypto.getRandomValues(buf)
+      : buf.forEach(function (_, i) { buf[i] = Math.floor(Math.random() * 256); });
+    for (var i = 0; i < 6; i++) id += chars[buf[i] % 36];
+  } catch (e) {
+    for (var j = 0; j < 6; j++) {
+      id += chars[Math.floor(Math.random() * 36)];
+    }
+  }
+  return id;
+}
+function ensureMatchId(state) {
+  if (!state || typeof state !== "object") return "";
+  if (!/^[a-z0-9]{6}$/.test(state.matchId || "")) state.matchId = newMatchId();
+  return state.matchId;
+}
+/** This match's public live URL: live.html?m=<matchId>. Derived from
+ *  the current location on GitHub Pages, canonical GitHub URL elsewhere. */
+function liveUrlFor(state) {
+  var id = ensureMatchId(state || match || {});
+  if (/\.github\.io$/i.test(location.hostname)) {
+    var dir = location.pathname;
+    if (dir.charAt(dir.length - 1) !== "/") dir = dir.replace(/[^/]*$/, "");
+    return location.origin + dir + "live.html?m=" + id;
+  }
+  return GITHUB_LIVE_BASE + "?m=" + id;
+}
+
+var livePub = {
+  status: "idle",   // idle | publishing | live | offline
+  matchId: "",
+  lastAt: 0,        // ms epoch of last successful publish
+  pending: null,    // latest {matchId, state} awaiting publish
+  inFlight: false,
+  timer: 0,
+  retryTimer: 0,
+  attempts: 0,
+};
+function liveStatusClass() {
+  return livePub.status === "live" ? "is-live"
+    : livePub.status === "publishing" ? "is-publishing" : "is-offline";
+}
+function liveStatusText() {
+  var t = livePub.lastAt
+    ? new Date(livePub.lastAt).toLocaleTimeString([],
+        { hour: "numeric", minute: "2-digit", second: "2-digit" })
+    : "";
+  if (livePub.status === "live") return "🔴 LIVE · last published " + t;
+  if (livePub.status === "publishing") {
+    return "🟡 Publishing live…" + (t ? " · last published " + t : "");
+  }
+  if (livePub.status === "offline") {
+    if (!BRIDGE_URL) {
+      return "⚪ Live link ready — publishing bridge not connected yet";
+    }
+    return "⚪ Live offline — will retry automatically" +
+      (t ? " · last published " + t : "");
+  }
+  return "⚪ Live link ready";
+}
+function liveStatusHtml() {
+  return '<p class="live-status ' + liveStatusClass() +
+    '" data-live-status role="status">' + esc(liveStatusText()) + "</p>";
+}
+/* Update indicators in place — a full render on publish completion
+   would steal focus from name fields mid-typing. */
+function refreshLiveIndicator() {
+  var nodes = document.querySelectorAll("[data-live-status]");
+  for (var i = 0; i < nodes.length; i++) {
+    nodes[i].className = "live-status " + liveStatusClass();
+    nodes[i].textContent = liveStatusText();
+  }
+}
+function setLiveStatus(status) {
+  livePub.status = status;
+  refreshLiveIndicator();
+}
+/** Queue the current match for publishing. Debounced ~800ms so a burst
+ *  of balls sends one snapshot; immediate=true flushes right away. */
+function schedulePublish(immediate) {
+  if (!match) return;
+  ensureMatchId(match);
+  if (livePub.matchId !== match.matchId) {
+    livePub.matchId = match.matchId;
+    livePub.lastAt = 0;
+    livePub.attempts = 0;
+  }
+  try {
+    livePub.pending = { matchId: match.matchId, state: liveStateJson(match) };
+  } catch (e) { return; /* publishing must never break scoring */ }
+  livePub.status = BRIDGE_URL ? "publishing" : "offline";
+  if (livePub.timer) { clearTimeout(livePub.timer); livePub.timer = 0; }
+  if (immediate) flushPublish();
+  else livePub.timer = setTimeout(flushPublish, 800);
+}
+function schedulePublishRetry(ms) {
+  if (livePub.retryTimer) return;
+  livePub.retryTimer = setTimeout(function () {
+    livePub.retryTimer = 0;
+    if (livePub.pending) flushPublish();
+    else if (match) schedulePublish(true);
+  }, ms);
+}
+function flushPublish() {
+  if (livePub.timer) { clearTimeout(livePub.timer); livePub.timer = 0; }
+  if (!livePub.pending || livePub.inFlight) return;
+  if (!BRIDGE_URL) {
+    setLiveStatus("offline");
+    schedulePublishRetry(15000);
+    return;
+  }
+  var payload = livePub.pending;
+  livePub.pending = null;
+  livePub.inFlight = true;
+  setLiveStatus("publishing");
+  fetch(BRIDGE_URL, {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({
+      token: BRIDGE_TOKEN,
+      matchId: payload.matchId,
+      state: payload.state,
+    }),
+    keepalive: true,
+  }).then(function () {
+    livePub.inFlight = false;
+    livePub.attempts = 0;
+    livePub.lastAt = Date.now();
+    setLiveStatus(livePub.pending ? "publishing" : "live");
+    if (livePub.pending) flushPublish();
+  }).catch(function () {
+    livePub.inFlight = false;
+    if (!livePub.pending) livePub.pending = payload;
+    livePub.attempts += 1;
+    setLiveStatus("offline");
+    schedulePublishRetry(
+      Math.min(30000, 2000 * Math.pow(2, Math.min(livePub.attempts, 4))));
+  });
+}
+window.addEventListener("online", function () {
+  livePub.attempts = 0;
+  if (livePub.pending) flushPublish();
+  else if (match) schedulePublish(true);
+});
+window.addEventListener("pagehide", function () {
+  if (livePub.pending && BRIDGE_URL && !livePub.inFlight) flushPublish();
+});
 
 /* ------------------------------------------------- installable (PWA)
    Apple/Android-standard installable app. On GitHub Pages the real
@@ -1406,14 +2051,14 @@ function setupPwa() {
   }
 
   /* Service worker: root sw.js on GitHub Pages (scope = this scorer,
-     precached shell, fully offline after first load); data:application/javascript;base64,LyogQ3JpY2tldCBTY29yZSBLZWVwZXIgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJjcmlja2V0LXNjb3JlLWtlZXBlci12MyI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiaW5zdGFsbCIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAvKiBBZGQgZmlsZXMgb25lIGJ5IG9uZTogYSBzaW5nbGUgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90CiAgICAgICAgIHNpbmsgdGhlIHdob2xlIG9mZmxpbmUgc2hlbGwuICovCiAgICAgIHJldHVybiBQcm9taXNlLmFsbChzaGVsbFVybHMoKS5tYXAoZnVuY3Rpb24gKHVybCkgewogICAgICAgIHJldHVybiBjYWNoZS5hZGQodXJsKS5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIG9wdGlvbmFsICovIH0pOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuc2tpcFdhaXRpbmcoKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiYWN0aXZhdGUiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMua2V5cygpLnRoZW4oZnVuY3Rpb24gKGtleXMpIHsKICAgICAgcmV0dXJuIFByb21pc2UuYWxsKGtleXMubWFwKGZ1bmN0aW9uIChrZXkpIHsKICAgICAgICByZXR1cm4ga2V5ID09PSBDQUNIRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKGtleSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgewogICAgICBpZiAoc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQpIHsKICAgICAgICByZXR1cm4gc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQuZW5hYmxlKCkKICAgICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIHVuc3VwcG9ydGVkIOKAlCBwbGFpbiBmZXRjaCBzdGlsbCB3b3JrcyAqLyB9KTsKICAgICAgfQogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLmNsaWVudHMuY2xhaW0oKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigibWVzc2FnZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGlmIChldmVudC5kYXRhICYmIGV2ZW50LmRhdGEudHlwZSA9PT0gIlNLSVBfV0FJVElORyIpIHNlbGYuc2tpcFdhaXRpbmcoKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImZldGNoIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgdmFyIHJlcSA9IGV2ZW50LnJlcXVlc3Q7CiAgaWYgKHJlcS5tZXRob2QgIT09ICJHRVQiKSByZXR1cm47CiAgdmFyIHVybCA9IG5ldyBVUkwocmVxLnVybCk7CiAgdmFyIHNhbWVPcmlnaW4gPSB1cmwub3JpZ2luID09PSBzZWxmLmxvY2F0aW9uLm9yaWdpbjsKICB2YXIgaXNGb250ID0gdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ29vZ2xlYXBpcy5jb20iIHx8CiAgICB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nc3RhdGljLmNvbSI7CiAgaWYgKCFzYW1lT3JpZ2luICYmICFpc0ZvbnQpIHJldHVybjsKCiAgaWYgKHJlcS5tb2RlID09PSAibmF2aWdhdGUiKSB7CiAgICAvKiBOZXR3b3JrLWZpcnN0OiBhIGZyZXNoIHBhZ2UgKGFuZCBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaAogICAgICAgbmV2ZXIgcmVhY2hlcyB0aGUgbmV0d29yaykgYWx3YXlzIHdpbnM7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMKICAgICAgIHRoZSBvZmZsaW5lIGZhbGxiYWNrLiAqLwogICAgZXZlbnQucmVzcG9uZFdpdGgoCiAgICAgIChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaChyZXEpOyB9KQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICAgIH0pOwogICAgICAgICAgfQogICAgICAgICAgcmV0dXJuIHJlczsKICAgICAgICB9KQogICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KQogICAgICAgICAgICAudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgICAgICAgICAgcmV0dXJuIGNhY2hlZCB8fCBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUsCiAgICAgICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==
+     precached shell, fully offline after first load); data:application/javascript;base64,LyogQ3JpY2tldCBTY29yZSBLZWVwZXIgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJjcmlja2V0LXNjb3JlLWtlZXBlci12NSI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiaW5zdGFsbCIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAvKiBBZGQgZmlsZXMgb25lIGJ5IG9uZTogYSBzaW5nbGUgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90CiAgICAgICAgIHNpbmsgdGhlIHdob2xlIG9mZmxpbmUgc2hlbGwuICovCiAgICAgIHJldHVybiBQcm9taXNlLmFsbChzaGVsbFVybHMoKS5tYXAoZnVuY3Rpb24gKHVybCkgewogICAgICAgIHJldHVybiBjYWNoZS5hZGQodXJsKS5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIG9wdGlvbmFsICovIH0pOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuc2tpcFdhaXRpbmcoKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiYWN0aXZhdGUiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMua2V5cygpLnRoZW4oZnVuY3Rpb24gKGtleXMpIHsKICAgICAgcmV0dXJuIFByb21pc2UuYWxsKGtleXMubWFwKGZ1bmN0aW9uIChrZXkpIHsKICAgICAgICByZXR1cm4ga2V5ID09PSBDQUNIRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKGtleSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgewogICAgICBpZiAoc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQpIHsKICAgICAgICByZXR1cm4gc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQuZW5hYmxlKCkKICAgICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIHVuc3VwcG9ydGVkIOKAlCBwbGFpbiBmZXRjaCBzdGlsbCB3b3JrcyAqLyB9KTsKICAgICAgfQogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLmNsaWVudHMuY2xhaW0oKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigibWVzc2FnZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGlmIChldmVudC5kYXRhICYmIGV2ZW50LmRhdGEudHlwZSA9PT0gIlNLSVBfV0FJVElORyIpIHNlbGYuc2tpcFdhaXRpbmcoKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImZldGNoIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgdmFyIHJlcSA9IGV2ZW50LnJlcXVlc3Q7CiAgaWYgKHJlcS5tZXRob2QgIT09ICJHRVQiKSByZXR1cm47CiAgdmFyIHVybCA9IG5ldyBVUkwocmVxLnVybCk7CiAgdmFyIHNhbWVPcmlnaW4gPSB1cmwub3JpZ2luID09PSBzZWxmLmxvY2F0aW9uLm9yaWdpbjsKICB2YXIgaXNGb250ID0gdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ29vZ2xlYXBpcy5jb20iIHx8CiAgICB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nc3RhdGljLmNvbSI7CiAgaWYgKCFzYW1lT3JpZ2luICYmICFpc0ZvbnQpIHJldHVybjsKCiAgaWYgKHJlcS5tb2RlID09PSAibmF2aWdhdGUiKSB7CiAgICAvKiBOZXR3b3JrLWZpcnN0OiBhIGZyZXNoIHBhZ2UgKGFuZCBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaAogICAgICAgbmV2ZXIgcmVhY2hlcyB0aGUgbmV0d29yaykgYWx3YXlzIHdpbnM7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMKICAgICAgIHRoZSBvZmZsaW5lIGZhbGxiYWNrLiAqLwogICAgZXZlbnQucmVzcG9uZFdpdGgoCiAgICAgIChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaChyZXEpOyB9KQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICAgIH0pOwogICAgICAgICAgfQogICAgICAgICAgcmV0dXJuIHJlczsKICAgICAgICB9KQogICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KQogICAgICAgICAgICAudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgICAgICAgICAgcmV0dXJuIGNhY2hlZCB8fCBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUsCiAgICAgICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==
      with the page directory as scope on assets/-only hosts. If the
      preferred copy is missing, fall back to the other layout. */
   if ("serviceWorker" in navigator &&
       (location.protocol === "https:" || location.protocol === "http:")) {
     var registration = PWA.rootHost
       ? navigator.serviceWorker.register("sw.js")
-      : navigator.serviceWorker.register("data:application/javascript;base64,LyogQ3JpY2tldCBTY29yZSBLZWVwZXIgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJjcmlja2V0LXNjb3JlLWtlZXBlci12MyI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiaW5zdGFsbCIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAvKiBBZGQgZmlsZXMgb25lIGJ5IG9uZTogYSBzaW5nbGUgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90CiAgICAgICAgIHNpbmsgdGhlIHdob2xlIG9mZmxpbmUgc2hlbGwuICovCiAgICAgIHJldHVybiBQcm9taXNlLmFsbChzaGVsbFVybHMoKS5tYXAoZnVuY3Rpb24gKHVybCkgewogICAgICAgIHJldHVybiBjYWNoZS5hZGQodXJsKS5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIG9wdGlvbmFsICovIH0pOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuc2tpcFdhaXRpbmcoKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiYWN0aXZhdGUiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMua2V5cygpLnRoZW4oZnVuY3Rpb24gKGtleXMpIHsKICAgICAgcmV0dXJuIFByb21pc2UuYWxsKGtleXMubWFwKGZ1bmN0aW9uIChrZXkpIHsKICAgICAgICByZXR1cm4ga2V5ID09PSBDQUNIRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKGtleSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgewogICAgICBpZiAoc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQpIHsKICAgICAgICByZXR1cm4gc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQuZW5hYmxlKCkKICAgICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIHVuc3VwcG9ydGVkIOKAlCBwbGFpbiBmZXRjaCBzdGlsbCB3b3JrcyAqLyB9KTsKICAgICAgfQogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLmNsaWVudHMuY2xhaW0oKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigibWVzc2FnZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGlmIChldmVudC5kYXRhICYmIGV2ZW50LmRhdGEudHlwZSA9PT0gIlNLSVBfV0FJVElORyIpIHNlbGYuc2tpcFdhaXRpbmcoKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImZldGNoIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgdmFyIHJlcSA9IGV2ZW50LnJlcXVlc3Q7CiAgaWYgKHJlcS5tZXRob2QgIT09ICJHRVQiKSByZXR1cm47CiAgdmFyIHVybCA9IG5ldyBVUkwocmVxLnVybCk7CiAgdmFyIHNhbWVPcmlnaW4gPSB1cmwub3JpZ2luID09PSBzZWxmLmxvY2F0aW9uLm9yaWdpbjsKICB2YXIgaXNGb250ID0gdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ29vZ2xlYXBpcy5jb20iIHx8CiAgICB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nc3RhdGljLmNvbSI7CiAgaWYgKCFzYW1lT3JpZ2luICYmICFpc0ZvbnQpIHJldHVybjsKCiAgaWYgKHJlcS5tb2RlID09PSAibmF2aWdhdGUiKSB7CiAgICAvKiBOZXR3b3JrLWZpcnN0OiBhIGZyZXNoIHBhZ2UgKGFuZCBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaAogICAgICAgbmV2ZXIgcmVhY2hlcyB0aGUgbmV0d29yaykgYWx3YXlzIHdpbnM7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMKICAgICAgIHRoZSBvZmZsaW5lIGZhbGxiYWNrLiAqLwogICAgZXZlbnQucmVzcG9uZFdpdGgoCiAgICAgIChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaChyZXEpOyB9KQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICAgIH0pOwogICAgICAgICAgfQogICAgICAgICAgcmV0dXJuIHJlczsKICAgICAgICB9KQogICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KQogICAgICAgICAgICAudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgICAgICAgICAgcmV0dXJuIGNhY2hlZCB8fCBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUsCiAgICAgICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==", { scope: "./" });
+      : navigator.serviceWorker.register("data:application/javascript;base64,LyogQ3JpY2tldCBTY29yZSBLZWVwZXIgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJjcmlja2V0LXNjb3JlLWtlZXBlci12NSI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiaW5zdGFsbCIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAvKiBBZGQgZmlsZXMgb25lIGJ5IG9uZTogYSBzaW5nbGUgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90CiAgICAgICAgIHNpbmsgdGhlIHdob2xlIG9mZmxpbmUgc2hlbGwuICovCiAgICAgIHJldHVybiBQcm9taXNlLmFsbChzaGVsbFVybHMoKS5tYXAoZnVuY3Rpb24gKHVybCkgewogICAgICAgIHJldHVybiBjYWNoZS5hZGQodXJsKS5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIG9wdGlvbmFsICovIH0pOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuc2tpcFdhaXRpbmcoKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiYWN0aXZhdGUiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMua2V5cygpLnRoZW4oZnVuY3Rpb24gKGtleXMpIHsKICAgICAgcmV0dXJuIFByb21pc2UuYWxsKGtleXMubWFwKGZ1bmN0aW9uIChrZXkpIHsKICAgICAgICByZXR1cm4ga2V5ID09PSBDQUNIRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKGtleSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgewogICAgICBpZiAoc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQpIHsKICAgICAgICByZXR1cm4gc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQuZW5hYmxlKCkKICAgICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIHVuc3VwcG9ydGVkIOKAlCBwbGFpbiBmZXRjaCBzdGlsbCB3b3JrcyAqLyB9KTsKICAgICAgfQogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLmNsaWVudHMuY2xhaW0oKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigibWVzc2FnZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGlmIChldmVudC5kYXRhICYmIGV2ZW50LmRhdGEudHlwZSA9PT0gIlNLSVBfV0FJVElORyIpIHNlbGYuc2tpcFdhaXRpbmcoKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImZldGNoIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgdmFyIHJlcSA9IGV2ZW50LnJlcXVlc3Q7CiAgaWYgKHJlcS5tZXRob2QgIT09ICJHRVQiKSByZXR1cm47CiAgdmFyIHVybCA9IG5ldyBVUkwocmVxLnVybCk7CiAgdmFyIHNhbWVPcmlnaW4gPSB1cmwub3JpZ2luID09PSBzZWxmLmxvY2F0aW9uLm9yaWdpbjsKICB2YXIgaXNGb250ID0gdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ29vZ2xlYXBpcy5jb20iIHx8CiAgICB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nc3RhdGljLmNvbSI7CiAgaWYgKCFzYW1lT3JpZ2luICYmICFpc0ZvbnQpIHJldHVybjsKCiAgaWYgKHJlcS5tb2RlID09PSAibmF2aWdhdGUiKSB7CiAgICAvKiBOZXR3b3JrLWZpcnN0OiBhIGZyZXNoIHBhZ2UgKGFuZCBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaAogICAgICAgbmV2ZXIgcmVhY2hlcyB0aGUgbmV0d29yaykgYWx3YXlzIHdpbnM7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMKICAgICAgIHRoZSBvZmZsaW5lIGZhbGxiYWNrLiAqLwogICAgZXZlbnQucmVzcG9uZFdpdGgoCiAgICAgIChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaChyZXEpOyB9KQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICAgIH0pOwogICAgICAgICAgfQogICAgICAgICAgcmV0dXJuIHJlczsKICAgICAgICB9KQogICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KQogICAgICAgICAgICAudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgICAgICAgICAgcmV0dXJuIGNhY2hlZCB8fCBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUsCiAgICAgICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==", { scope: "./" });
     registration.then(function (reg) {
       try {
         var updating = reg.update();
@@ -1434,7 +2079,7 @@ function setupPwa() {
     }).catch(function () {
       if (!PWA.rootHost) return; /* no offline shell; autosave still applies */
       return navigator.serviceWorker
-        .register("data:application/javascript;base64,LyogQ3JpY2tldCBTY29yZSBLZWVwZXIgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJjcmlja2V0LXNjb3JlLWtlZXBlci12MyI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiaW5zdGFsbCIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAvKiBBZGQgZmlsZXMgb25lIGJ5IG9uZTogYSBzaW5nbGUgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90CiAgICAgICAgIHNpbmsgdGhlIHdob2xlIG9mZmxpbmUgc2hlbGwuICovCiAgICAgIHJldHVybiBQcm9taXNlLmFsbChzaGVsbFVybHMoKS5tYXAoZnVuY3Rpb24gKHVybCkgewogICAgICAgIHJldHVybiBjYWNoZS5hZGQodXJsKS5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIG9wdGlvbmFsICovIH0pOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuc2tpcFdhaXRpbmcoKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiYWN0aXZhdGUiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMua2V5cygpLnRoZW4oZnVuY3Rpb24gKGtleXMpIHsKICAgICAgcmV0dXJuIFByb21pc2UuYWxsKGtleXMubWFwKGZ1bmN0aW9uIChrZXkpIHsKICAgICAgICByZXR1cm4ga2V5ID09PSBDQUNIRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKGtleSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgewogICAgICBpZiAoc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQpIHsKICAgICAgICByZXR1cm4gc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQuZW5hYmxlKCkKICAgICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIHVuc3VwcG9ydGVkIOKAlCBwbGFpbiBmZXRjaCBzdGlsbCB3b3JrcyAqLyB9KTsKICAgICAgfQogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLmNsaWVudHMuY2xhaW0oKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigibWVzc2FnZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGlmIChldmVudC5kYXRhICYmIGV2ZW50LmRhdGEudHlwZSA9PT0gIlNLSVBfV0FJVElORyIpIHNlbGYuc2tpcFdhaXRpbmcoKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImZldGNoIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgdmFyIHJlcSA9IGV2ZW50LnJlcXVlc3Q7CiAgaWYgKHJlcS5tZXRob2QgIT09ICJHRVQiKSByZXR1cm47CiAgdmFyIHVybCA9IG5ldyBVUkwocmVxLnVybCk7CiAgdmFyIHNhbWVPcmlnaW4gPSB1cmwub3JpZ2luID09PSBzZWxmLmxvY2F0aW9uLm9yaWdpbjsKICB2YXIgaXNGb250ID0gdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ29vZ2xlYXBpcy5jb20iIHx8CiAgICB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nc3RhdGljLmNvbSI7CiAgaWYgKCFzYW1lT3JpZ2luICYmICFpc0ZvbnQpIHJldHVybjsKCiAgaWYgKHJlcS5tb2RlID09PSAibmF2aWdhdGUiKSB7CiAgICAvKiBOZXR3b3JrLWZpcnN0OiBhIGZyZXNoIHBhZ2UgKGFuZCBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaAogICAgICAgbmV2ZXIgcmVhY2hlcyB0aGUgbmV0d29yaykgYWx3YXlzIHdpbnM7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMKICAgICAgIHRoZSBvZmZsaW5lIGZhbGxiYWNrLiAqLwogICAgZXZlbnQucmVzcG9uZFdpdGgoCiAgICAgIChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaChyZXEpOyB9KQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICAgIH0pOwogICAgICAgICAgfQogICAgICAgICAgcmV0dXJuIHJlczsKICAgICAgICB9KQogICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KQogICAgICAgICAgICAudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgICAgICAgICAgcmV0dXJuIGNhY2hlZCB8fCBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUsCiAgICAgICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==", { scope: "./" })
+        .register("data:application/javascript;base64,LyogQ3JpY2tldCBTY29yZSBLZWVwZXIgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJjcmlja2V0LXNjb3JlLWtlZXBlci12NSI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiaW5zdGFsbCIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAvKiBBZGQgZmlsZXMgb25lIGJ5IG9uZTogYSBzaW5nbGUgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90CiAgICAgICAgIHNpbmsgdGhlIHdob2xlIG9mZmxpbmUgc2hlbGwuICovCiAgICAgIHJldHVybiBQcm9taXNlLmFsbChzaGVsbFVybHMoKS5tYXAoZnVuY3Rpb24gKHVybCkgewogICAgICAgIHJldHVybiBjYWNoZS5hZGQodXJsKS5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIG9wdGlvbmFsICovIH0pOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuc2tpcFdhaXRpbmcoKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiYWN0aXZhdGUiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMua2V5cygpLnRoZW4oZnVuY3Rpb24gKGtleXMpIHsKICAgICAgcmV0dXJuIFByb21pc2UuYWxsKGtleXMubWFwKGZ1bmN0aW9uIChrZXkpIHsKICAgICAgICByZXR1cm4ga2V5ID09PSBDQUNIRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKGtleSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgewogICAgICBpZiAoc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQpIHsKICAgICAgICByZXR1cm4gc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQuZW5hYmxlKCkKICAgICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIHVuc3VwcG9ydGVkIOKAlCBwbGFpbiBmZXRjaCBzdGlsbCB3b3JrcyAqLyB9KTsKICAgICAgfQogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLmNsaWVudHMuY2xhaW0oKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigibWVzc2FnZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGlmIChldmVudC5kYXRhICYmIGV2ZW50LmRhdGEudHlwZSA9PT0gIlNLSVBfV0FJVElORyIpIHNlbGYuc2tpcFdhaXRpbmcoKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImZldGNoIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgdmFyIHJlcSA9IGV2ZW50LnJlcXVlc3Q7CiAgaWYgKHJlcS5tZXRob2QgIT09ICJHRVQiKSByZXR1cm47CiAgdmFyIHVybCA9IG5ldyBVUkwocmVxLnVybCk7CiAgdmFyIHNhbWVPcmlnaW4gPSB1cmwub3JpZ2luID09PSBzZWxmLmxvY2F0aW9uLm9yaWdpbjsKICB2YXIgaXNGb250ID0gdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ29vZ2xlYXBpcy5jb20iIHx8CiAgICB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nc3RhdGljLmNvbSI7CiAgaWYgKCFzYW1lT3JpZ2luICYmICFpc0ZvbnQpIHJldHVybjsKCiAgaWYgKHJlcS5tb2RlID09PSAibmF2aWdhdGUiKSB7CiAgICAvKiBOZXR3b3JrLWZpcnN0OiBhIGZyZXNoIHBhZ2UgKGFuZCBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaAogICAgICAgbmV2ZXIgcmVhY2hlcyB0aGUgbmV0d29yaykgYWx3YXlzIHdpbnM7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMKICAgICAgIHRoZSBvZmZsaW5lIGZhbGxiYWNrLiAqLwogICAgZXZlbnQucmVzcG9uZFdpdGgoCiAgICAgIChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaChyZXEpOyB9KQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICAgIH0pOwogICAgICAgICAgfQogICAgICAgICAgcmV0dXJuIHJlczsKICAgICAgICB9KQogICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KQogICAgICAgICAgICAudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgICAgICAgICAgcmV0dXJuIGNhY2hlZCB8fCBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUsCiAgICAgICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==", { scope: "./" })
         .catch(function () { /* scoring still works; shell just won't cache */ });
     });
   }
@@ -1917,10 +2562,10 @@ function matchSummaryLine(state) {
 function homeHtml() {
   var h = '<main class="wrap">';
   h += '<section class="pitch hero"><h1>Score the match, hand it over anytime</h1>' +
-    "<p>Ball-by-ball cricket scoring with ICC rules. Tap <strong>Transfer scoring</strong> " +
-    "to send the scorebook to someone else — they open the link and continue from " +
-    "exactly where you left off. Scores stay on the scorer's phone until the link " +
-    "is transferred back to publish them live.</p></section>";
+    "<p>Ball-by-ball cricket scoring with ICC rules. Every match gets its own " +
+    "<strong>live link</strong> — share it and friends follow along ball by ball. " +
+    "Tap <strong>Transfer scoring</strong> to send the scorebook to someone else; " +
+    "they continue from exactly where you left off, publishing to the same live link.</p></section>";
 
   h += installBannerHtml();
 
@@ -1938,7 +2583,9 @@ function homeHtml() {
       '<button type="button" class="btn btn-accent" data-act="resume">' +
       (match.phase === "finished" ? "View match" : "Continue scoring") + "</button>" +
       '<button type="button" class="btn btn-gold" data-act="open-transfer">⇄ Transfer scoring</button>' +
-      "</div></section>";
+      '<button type="button" class="btn btn-ghost" data-act="copy-live">' +
+      (ui.liveCopied ? "Live link copied!" : "📡 Share live") + "</button>" +
+      "</div>" + liveStatusHtml() + "</section>";
   }
 
   h += '<section class="card" style="margin-top:16px;padding-top:14px;padding-bottom:16px">' +
@@ -1962,8 +2609,12 @@ function homeHtml() {
     "</section>";
 
   h += '<p class="small dim" style="margin-top:16px">Watching instead of scoring? ' +
-    '<a href="' + LIVE_VIEWER_URL + '" target="_blank" rel="noreferrer">Open the live scoreboard</a>' +
-    " — it updates when the main scorer scores, not from this phone.</p>";
+    (match
+      ? '<a href="' + esc(liveUrlFor(match)) + '" target="_blank" rel="noreferrer">' +
+        "Open this match's live page</a> — it updates ball by ball as the scorer scores.</p>"
+      : '<a href="' + GITHUB_LIVE_BASE + '" target="_blank" rel="noreferrer">' +
+        "Open the live scoreboard</a> — each match has its own live link, " +
+        "shared by whoever is scoring.</p>");
   h += "</main>";
   return h;
 }
@@ -2137,6 +2788,7 @@ function wizStartMatch() {
   }
   var state = {
     version: 1,
+    matchId: newMatchId(),
     teamA: nameA, teamB: nameB,
     playersPerTeam: w.playersPerTeam,
     oversPerInnings: w.overs,
@@ -2791,7 +3443,8 @@ function finishedHtml(d) {
       "+10 for the winning team, small SR/economy tiebreakers.</p></div>";
   }
   h += '<p class="small dim">Full scorecard and player stats are in the tabs above. ' +
-    "Transfer scoring back to publish the final result on the live page.</p>";
+    "The final result stands on this match's live link — share it with anyone " +
+    "who missed the finish.</p>";
   if (ended) {
     h += '<button type="button" class="btn btn-accent btn-block" data-act="resume-match" ' +
       'style="margin-top:8px;padding:14px;font-size:17px">↩ Resume match — ended by mistake</button>' +
@@ -2807,7 +3460,9 @@ function finishedHtml(d) {
     (totalEvents > 0
       ? '<button type="button" class="btn btn-ghost" data-act="undo">Undo last ball</button>'
       : "") +
-    '<button type="button" class="btn btn-gold" data-act="open-transfer">⇄ Transfer scoring</button></div>' +
+    '<button type="button" class="btn btn-gold" data-act="open-transfer">⇄ Transfer scoring</button>' +
+    '<button type="button" class="btn btn-ghost" data-act="copy-live">' +
+    (ui.liveCopied ? "Live link copied!" : "📡 Share live") + "</button></div>" +
     "</section>";
   return h;
 }
@@ -2941,9 +3596,11 @@ function matchHtml() {
     '<div class="action-row">' +
     '<button type="button" class="btn btn-gold" data-act="open-transfer">⇄ Transfer scoring</button>' +
     '<button type="button" class="btn btn-ghost" data-act="copy-live">' +
-    (ui.liveCopied ? "Live link copied!" : "Copy live link") + "</button></div>" +
-    '<p class="local-note"><strong>Scores on this phone</strong> — the live page ' +
-    "won't update from here. Transfer the link back to publish live.</p>";
+    (ui.liveCopied ? "Live link copied!" : "📡 Share live") + "</button></div>" +
+    liveStatusHtml() +
+    '<p class="local-note">Anyone with this match\'s live link — <strong>' +
+    esc(liveUrlFor(state)) + "</strong> — follows ball by ball. The link " +
+    "stays the same if scoring is transferred.</p>";
 
   h += scorebugHtml(d, current);
 
@@ -3309,8 +3966,8 @@ function retireConfirmBowler() {
 function transferSheetHtml() {
   var body = '<p class="small dim">Send this link to the next scorer. They open it — ' +
     "no app, no sign-in — and continue scoring from exactly where you left off: " +
-    "score, players, overs, everything. Scoring on their phone won't update the " +
-    "live page — they transfer the link back to publish the latest score live.</p>" +
+    "score, players, overs, everything. The match keeps its identity, so their " +
+    "scoring publishes to the same live link your watchers already have.</p>" +
     '<p class="notice" style="margin-top:10px"><strong>One scorer at a time.</strong> ' +
     "Once they start, stop scoring on this phone so the scorebooks don't split. " +
     "They can transfer it back the same way.</p>";
@@ -3325,11 +3982,12 @@ function transferSheetHtml() {
   } else {
     body += '<p class="small dim" style="margin-top:12px">Preparing your transfer link…</p>';
   }
-  body += '<div class="link-box"><span class="url">' + esc(LIVE_VIEWER_URL) + "</span>" +
+  body += '<div class="link-box"><span class="url">' + esc(liveUrlFor(match)) + "</span>" +
     '<button type="button" class="btn btn-ghost" data-act="copy-live">' +
     (ui.liveCopied ? "Copied!" : "Copy live link") + "</button></div>" +
-    '<p class="small dim">The live link is for everyone watching. It updates when ' +
-    "the main scorer scores — not from this phone.</p>";
+    liveStatusHtml() +
+    '<p class="small dim">The live link is for everyone watching — this match\'s ' +
+    "own page, updating ball by ball whoever is scoring.</p>";
   return sheetShell("Transfer scoring", body);
 }
 
@@ -3731,11 +4389,13 @@ document.addEventListener("click", function (e) {
       }
       break;
     case "copy-live":
-      copyText(LIVE_VIEWER_URL).then(function () {
+      if (match) schedulePublish(true); // make sure the link opens fresh
+      copyText(match ? liveUrlFor(match) : GITHUB_LIVE_BASE).then(function () {
         ui.liveCopied = true; render();
         setTimeout(function () {
           ui.liveCopied = false;
-          if (ui.sheet.kind === "transfer" || ui.view === "match") render();
+          if (ui.sheet.kind === "transfer" || ui.view === "match" ||
+              ui.view === "home") render();
         }, 2000);
       });
       break;
@@ -3748,6 +4408,7 @@ function loadTransferred(payload, fromPaste) {
   decodeTransferPayload(payload).then(function (state) {
     if (!state) throw new Error("invalid");
     match = state;
+    ensureMatchId(match); // same match, same live link as the sender
     saveLocal();
     ui.view = "match";
     ui.tab = "score";
@@ -3759,6 +4420,7 @@ function loadTransferred(payload, fromPaste) {
     if (location.hash) {
       history.replaceState(null, "", location.pathname + location.search);
     }
+    schedulePublish(); // transferee takes over publishing this match
     render();
   }).catch(function () {
     ui.notice = "That transfer link couldn't be read — it may have been cut off " +
@@ -3771,6 +4433,7 @@ function loadTransferred(payload, fromPaste) {
 function init() {
   setupPwa();
   match = loadLocal();
+  if (match) { ensureMatchId(match); saveLocal(); }
   var hashMatch = location.hash.match(/^#s=([A-Za-z0-9._-]+)$/);
   /* App-icon shortcut ("New match" long-press on Android / desktop):
      manifest shortcuts open ./?action=new-match. A match in progress
@@ -3800,6 +4463,7 @@ function init() {
     ui.view = "home";
     render();
   }
+  if (!hashMatch && match) schedulePublish();
 }
 
 window.addEventListener("hashchange", function () {
