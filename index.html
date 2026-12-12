@@ -2590,6 +2590,28 @@ function liveUrlFor(state) {
   return GITHUB_LIVE_BASE + "?m=" + id;
 }
 
+/* Share wording: when the live link is shared (native share sheet or
+   copied to the clipboard) it names the match, so recipients see
+   "🏏 Check out live scoring between TeamA and TeamB: <live url>"
+   instead of a bare link. The transfer handover gets the matching
+   "Continue scoring TeamA vs TeamB: <url>". */
+function liveShareTitle(state) {
+  var a = (state && state.teamA) || "Team A";
+  var b = (state && state.teamB) || "Team B";
+  return "🏏 Check out live scoring between " + a + " and " + b;
+}
+function liveShareText(state) {
+  return liveShareTitle(state) + ": " + liveUrlFor(state);
+}
+function transferShareTitle(state) {
+  var a = (state && state.teamA) || "Team A";
+  var b = (state && state.teamB) || "Team B";
+  return "Continue scoring " + a + " vs " + b;
+}
+function transferShareText(state, url) {
+  return transferShareTitle(state) + ": " + url;
+}
+
 var livePub = {
   status: "idle",   // idle | publishing | live | offline
   matchId: "",
@@ -5433,7 +5455,9 @@ function transferSheetHtml() {
     "Once they start, stop scoring on this phone so the scorebooks don't split. " +
     "They can transfer it back the same way.</p>";
   if (ui.transferLink) {
-    body += '<div class="link-box"><span class="url">' + esc(ui.transferLink) + "</span>" +
+    body += '<p class="notice" style="margin-top:10px">Shares as: <strong>' +
+      esc(transferShareTitle(match)) + ":</strong> followed by the link below.</p>" +
+      '<div class="link-box"><span class="url">' + esc(ui.transferLink) + "</span>" +
       '<button type="button" class="btn btn-accent" data-act="copy-transfer">' +
       (ui.transferCopied ? "Copied!" : "Copy link") + "</button></div>" +
       (navigator.share
@@ -5549,6 +5573,8 @@ function shareSheetHtml() {
   var body = '<p class="small dim">Anyone with this link follows the match ' +
     "ball by ball — no app, no sign-in. The link stays the same if " +
     "scoring is transferred to another phone.</p>" +
+    '<p class="notice" style="margin-top:10px;overflow-wrap:anywhere">' +
+    esc(liveShareText(match)) + "</p>" +
     '<div class="link-box"><span class="url">' + esc(liveUrlFor(match)) + "</span>" +
     '<button type="button" class="btn btn-accent" data-act="copy-live">' +
     (ui.liveCopied ? "Copied!" : "Copy link") + "</button></div>" +
@@ -5958,8 +5984,8 @@ document.addEventListener("click", function (e) {
       if (match && navigator.share) {
         resumeLiveSharing(); // sharing the link turns publishing back on
         navigator.share({
-          title: match.teamA + " vs " + match.teamB + " — live",
-          text: "Follow the match live, ball by ball:",
+          title: liveShareTitle(match),
+          text: liveShareTitle(match) + ":",
           url: liveUrlFor(match),
         }).catch(function () { /* user dismissed the share sheet */ });
         render();
@@ -5969,7 +5995,8 @@ document.addEventListener("click", function (e) {
     case "resume-live": resumeLiveSharing(); render(); break;
     case "copy-transfer":
       if (ui.transferLink) {
-        copyText(ui.transferLink).then(function () {
+        copyText(match ? transferShareText(match, ui.transferLink)
+          : ui.transferLink).then(function () {
           ui.transferCopied = true; render();
           setTimeout(function () { ui.transferCopied = false; }, 2000);
         });
@@ -5978,8 +6005,10 @@ document.addEventListener("click", function (e) {
     case "share-transfer":
       if (ui.transferLink && navigator.share) {
         navigator.share({
-          title: "Cricket scoring handover",
-          text: "Your turn to score — open this link and continue the match:",
+          title: match ? transferShareTitle(match)
+            : "Cricket scoring handover",
+          text: (match ? transferShareTitle(match)
+            : "Your turn to score — open this link and continue the match") + ":",
           url: ui.transferLink,
         }).catch(function () { /* user dismissed the share sheet */ });
       }
@@ -6003,7 +6032,7 @@ document.addEventListener("click", function (e) {
           flushPublish();
         } catch (err) { /* link still copies */ }
       }
-      copyText(liveState ? liveUrlFor(liveState) : GITHUB_LIVE_BASE)
+      copyText(liveState ? liveShareText(liveState) : GITHUB_LIVE_BASE)
         .then(function () {
           ui.liveCopied = true;
           ui.liveCopiedId = liveState ? liveState.matchId : "";

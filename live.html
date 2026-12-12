@@ -5,9 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#07271a" />
-<meta name="description" content="Live cricket scoreboard — ball-by-ball score, commentary, scorecard and stats for this match." />
+<meta name="description" content="Check out live cricket scoring — ball-by-ball score, commentary, scorecard and stats for this match." />
+<!-- Share-preview meta. Link-preview crawlers read this static HTML and
+     don't run the page, so they get the generic wording below; once the
+     match loads, the script rewrites these (and the tab title) with the
+     teams and current score for the browser tab and share sheet. -->
+<meta property="og:type" content="website" />
+<meta property="og:title" content="🏏 Check out live scoring · Cricket Live Scoreboard" />
+<meta property="og:description" content="Check out live cricket scoring — ball-by-ball score, commentary, scorecard and stats for this match." />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="🏏 Check out live scoring · Cricket Live Scoreboard" />
+<meta name="twitter:description" content="Check out live cricket scoring — ball-by-ball score, commentary, scorecard and stats for this match." />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8F%8F%3C/text%3E%3C/svg%3E" />
-<title>Cricket Live Scoreboard</title>
+<title>🏏 Check out live scoring · Cricket Live Scoreboard</title>
 <style>
   :root{
     --bg:#07271a; --bg2:#0a3524; --panel:#0d4030; --panel2:#0a3526;
@@ -544,7 +554,8 @@
 (function () {
   "use strict";
   var SHEET_ID = "186bvfSD-ekdN1HbeXh8WhwnihvnYnlm4aXF-iY2uOyc";
-  var BASE_TITLE = "Cricket Live Scoreboard";
+  var BASE_TITLE = "🏏 Check out live scoring · Cricket Live Scoreboard";
+  var BASE_DESCRIPTION = "Check out live cricket scoring — ball-by-ball score, commentary, scorecard and stats for this match.";
 
   // Per-match live URLs: ?m=<matchId> reads the Sheet tab named exactly
   // <matchId> (cell A1 holds the match JSON). No m param = legacy Sheet1
@@ -1789,16 +1800,71 @@
       '<div class="foot">Scores refresh automatically every 10 seconds.</div>';
   }
 
+  /* ---------- page title + share meta ----------
+     The tab title and og/twitter meta follow the match: the teams and
+     the current score while it's live, the result once it finishes.
+     (Static link-preview crawlers can't see this — they only read the
+     generic tags in the head — but the browser tab, bookmarks, history
+     and the phone share sheet all use the live wording.) */
+  function setMeta(attr, key, value) {
+    var el = document.querySelector('meta[' + attr + '="' + key + '"]');
+    if (!el) {
+      el = document.createElement("meta");
+      el.setAttribute(attr, key);
+      document.head.appendChild(el);
+    }
+    if (el.getAttribute("content") !== value) el.setAttribute("content", value);
+  }
+  function setPageMeta(title, description) {
+    if (document.title !== title) document.title = title;
+    setMeta("property", "og:title", title);
+    setMeta("name", "twitter:title", title);
+    setMeta("name", "description", description);
+    setMeta("property", "og:description", description);
+    setMeta("name", "twitter:description", description);
+  }
+  function updateMatchTitle(d) {
+    var match = obj(d && d.match);
+    if (!match.teamA || !match.teamB) {
+      setPageMeta(BASE_TITLE, BASE_DESCRIPTION);
+      return;
+    }
+    var innings = arr(d.innings).map(obj);
+    var curIdx = Math.min(Math.max(num(d.currentInnings, 1) - 1, 0), Math.max(innings.length - 1, 0));
+    var cur = innings[curIdx] || {};
+    var batting = cur.battingTeam ? teamName(match, cur.battingTeam) : "";
+    var scoreText = batting
+      ? batting + " " + num(cur.runs) + "/" + num(cur.wickets) + " (" + oversText(cur) + " ov)"
+      : "";
+    if (d.status === "finished") {
+      setPageMeta(
+        "🏏 " + match.teamA + " vs " + match.teamB + " — " + (d.result ? String(d.result) : "Match finished"),
+        (d.result ? String(d.result) + ". " : "") +
+          "Full scorecard, commentary and stats for " + match.teamA + " vs " + match.teamB + "."
+      );
+    } else {
+      setPageMeta(
+        "🏏 Check out live scoring: " + match.teamA + " vs " + match.teamB +
+          (scoreText ? " — " + scoreText : " — Live"),
+        "Check out live ball-by-ball scoring for " + match.teamA + " vs " + match.teamB + "." +
+          (scoreText ? " " + scoreText + "." : "") +
+          (d.target != null && num(d.currentInnings) >= 2 ? " Target " + num(d.target) + "." : "") +
+          " Follow the commentary, scorecard and stats live."
+      );
+    }
+  }
+
   function render() {
     if (state.phase === "connecting") {
       app.innerHTML = '<div class="state"><div class="spinner" role="status" aria-label="Loading"></div>' +
         "<h1>Connecting to the scoreboard…</h1><p>Fetching the latest score.</p></div>";
     } else if (state.phase === "error") {
+      setPageMeta(BASE_TITLE, BASE_DESCRIPTION);
       app.innerHTML = '<div class="state"><div class="ball" aria-hidden="true">🏏</div>' +
         "<h1>Couldn't reach the scoreboard — retrying…</h1>" +
         "<p>Check your connection. This page keeps trying on its own and will show the score as soon as it connects.</p></div>";
     } else if (state.phase === "empty") {
-      document.title = BASE_TITLE;
+      setPageMeta(BASE_TITLE, BASE_DESCRIPTION);
       app.innerHTML = '<div class="state"><div class="ball" aria-hidden="true">🏏</div>' +
         "<h1>No live match</h1>" +
         (MATCH_ID !== null
@@ -1806,10 +1872,7 @@
           : "<p>There's no match being scored right now. When a game starts, the live score will appear here automatically — no need to refresh.</p>") +
         "</div>";
     } else {
-      var m = obj(state.data && state.data.match);
-      document.title = (m.teamA && m.teamB)
-        ? m.teamA + " vs " + m.teamB + " · " + BASE_TITLE
-        : BASE_TITLE;
+      updateMatchTitle(state.data);
       app.innerHTML = renderMatch(state.data);
     }
   }
