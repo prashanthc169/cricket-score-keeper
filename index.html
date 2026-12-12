@@ -1443,16 +1443,62 @@ function computeManOfTheMatch(state) {
 
 
 /* ------------------------------------------------- shot maps + win %
-   Wagon wheel / pitch map data lives on the ball event itself:
-     ev.wagon = { angle, dist }  angle 0 = straight (towards the
-       bowler, top of the diagram), clockwise; dist 0..1 of the way
-       to the boundary rope.
-     ev.pitch = { x, y }  x -1 (wide off) .. 1 (wide leg) as seen
-       looking down the pitch, y 0 at the batsman's stumps (yorker)
-       .. 1 at the bowler's end (bouncer / short).
+   Wagon wheel / pitch map data lives on the ball event itself.
+   Orientation (shotMapVersion 2): the BATSMAN is at the TOP of both
+   diagrams and the bowler at the bottom. Handedness is not tracked,
+   so both diagrams assume a RIGHT-handed batsman and say so: the
+   OFF side is on the LEFT (cover / point / third man) and the LEG
+   side on the RIGHT (long-on / midwicket / square leg).
+     ev.wagon = { angle, dist }  angle 0 = straight (down the ground
+       towards the bowler at the bottom), increasing towards the off
+       side: 45 cover, 90 point, 135 third man, 180 behind the
+       wicket, 225 square leg, 270 midwicket, 315 long-on.
+       dist 0..1 of the way to the boundary rope.
+     ev.pitch = { x, y }  x +1 (wide off, left) .. -1 (wide leg,
+       right); y 0 at the batsman's stumps at the top (yorker)
+       .. 1 at the bowler's end at the bottom (bouncer / short).
+   Version 1 drew the bowler at the top with the off/leg sides
+   swapped. Its stored wagon angle ran towards the leg side and its
+   pitch x was -1 = wide off, so migrating a v1 match mirrors both
+   (angle -> 360-angle, x -> -x): every old shot keeps its zone /
+   line name and now displays batsman-at-top, off left, leg right.
    Optional and scorer-entered after the ball is already recorded, so
    scoring never waits on it; undo pops it with the ball, and it rides
    along in transfer links, backups and the live JSON. */
+var SHOT_MAP_VERSION = 2;
+function shotMapOrientation() {
+  return {
+    version: SHOT_MAP_VERSION,
+    batsmanEnd: "top",
+    bowlerEnd: "bottom",
+    handedness: "right",
+    offSide: "left",
+    legSide: "right",
+    wagonAngle: "0 = straight towards the bowler (bottom), " +
+      "increasing towards the off side (45 cover, 90 point, " +
+      "180 behind the wicket, 270 midwicket)",
+    pitchX: "+1 = wide off (left), -1 = wide leg (right)",
+    pitchY: "0 = batsman's stumps (top, yorker), " +
+      "1 = bowler's end (bottom, short)",
+  };
+}
+/** One-time v1 -> v2 shot-map migration (see orientation note above).
+ *  Idempotent: matches already at v2 are left untouched. */
+function migrateShotMap(state) {
+  if (!isPlainObject(state) || state.shotMapVersion >= SHOT_MAP_VERSION)
+    return state;
+  (state.innings || []).forEach(function (inn) {
+    (inn.events || []).forEach(function (ev) {
+      if (!isPlainObject(ev)) return;
+      if (isPlainObject(ev.wagon) && isFinite(Number(ev.wagon.angle)))
+        ev.wagon.angle = (360 - ((Number(ev.wagon.angle) % 360) + 360) % 360) % 360;
+      if (isPlainObject(ev.pitch) && isFinite(Number(ev.pitch.x)))
+        ev.pitch.x = -Number(ev.pitch.x);
+    });
+  });
+  state.shotMapVersion = SHOT_MAP_VERSION;
+  return state;
+}
 
 function clampShot(v, lo, hi) {
   var n = Number(v);
@@ -1475,8 +1521,8 @@ function sanitizeBallShot(ev) {
   } else if ("pitch" in ev) delete ev.pitch;
 }
 var WAGON_ZONES = [
-  "straight", "long-on", "midwicket", "square leg",
-  "behind the wicket", "third man", "point", "cover / long-off",
+  "straight", "cover / long-off", "point", "third man",
+  "behind the wicket", "square leg", "midwicket", "long-on",
 ];
 function wagonZone(angle) {
   var a = ((Number(angle) % 360) + 360) % 360;
@@ -1490,10 +1536,11 @@ function pitchLengthName(y) {
   return "short / bouncer";
 }
 function pitchLineName(x) {
-  if (x < -0.62) return "wide outside off";
-  if (x < -0.22) return "outside off stump";
-  if (x <= 0.22) return "on the stumps";
-  if (x <= 0.62) return "leg side";
+  /* x + = off side (left), x - = leg side (right), RH batsman. */
+  if (x > 0.62) return "wide outside off";
+  if (x > 0.22) return "outside off stump";
+  if (x >= -0.22) return "on the stumps";
+  if (x >= -0.62) return "leg side";
   return "down the leg side";
 }
 function ballTeamRuns(e) {
@@ -1528,6 +1575,10 @@ function shotEntries(state, innIdx) {
       extraType: ev.extraType || null,
       wicket: !!ev.wicket,
       dismissal: ev.wicket ? ev.wicket.type : null,
+      shotMapVersion: SHOT_MAP_VERSION,
+      batsmanEnd: "top",
+      handedness: "right",
+      offSide: "left",
     };
     if (ev.wagon) {
       wagon.push(Object.assign({}, base, {
@@ -2331,6 +2382,7 @@ function liveStateJson(state) {
     } : null,
     runRate: d.runRate,
     requiredRunRate: d.requiredRunRate,
+    shotMap: shotMapOrientation(),
     commentary: built.commentary,
     lastEvent: built.lastEvent,
     winProb: currentWinProb(state),
@@ -2379,6 +2431,7 @@ function normalizeMatchState(value) {
     innings.push(inn);
   }
   value.innings = innings.slice(0, 2);
+  migrateShotMap(value); // v1 bowler-at-top maps -> v2 batsman-at-top
   value.teamA = typeof value.teamA === "string" && value.teamA.trim()
     ? value.teamA : "Team A";
   value.teamB = typeof value.teamB === "string" && value.teamB.trim()
@@ -2753,6 +2806,7 @@ function snapshotUi() {
     si: sheetFieldsOrNull(ui.si),
     end: sheetFieldsOrNull(ui.end),
     shotPrompt: ui.shotPrompt !== false,
+    shotMapVersion: SHOT_MAP_VERSION,
     shot: sheetFieldsOrNull(ui.shot),
     analysis: sheetFieldsOrNull(ui.analysis),
   };
@@ -2783,6 +2837,16 @@ function restoreUiSnapshot(snap) {
   ui.end = sheetFieldsOrNull(snap.end);
   ui.shotPrompt = snap.shotPrompt !== false;
   ui.shot = sheetFieldsOrNull(snap.shot);
+  if (ui.shot && !(snap.shotMapVersion >= SHOT_MAP_VERSION)) {
+    /* Selection tapped on the old bowler-at-top diagram: mirror it
+       into v2 coordinates, same as saved ball maps. */
+    if (isPlainObject(ui.shot.wagon) &&
+        isFinite(Number(ui.shot.wagon.angle)))
+      ui.shot.wagon.angle =
+        (360 - ((Number(ui.shot.wagon.angle) % 360) + 360) % 360) % 360;
+    if (isPlainObject(ui.shot.pitch) && isFinite(Number(ui.shot.pitch.x)))
+      ui.shot.pitch.x = -Number(ui.shot.pitch.x);
+  }
   if (isPlainObject(snap.analysis)) {
     ui.analysis = {
       inn: snap.analysis.inn === 1 || snap.analysis.inn === 2
@@ -4668,6 +4732,7 @@ function wizStartMatch() {
   }
   var state = {
     version: 1,
+    shotMapVersion: SHOT_MAP_VERSION,
     matchId: newMatchId(),
     teamA: nameA, teamB: nameB,
     playersPerTeam: w.playersPerTeam,
@@ -5307,13 +5372,24 @@ function buildMatchPdfBlob() {
       text(cx - title.length * 3.1, title, 11, true, 0.08);
       pdfCircle(cx, cy, wheelR, "0.06 0.29 0.20", "0.04 0.24 0.17", 1.6);
       pdfCircle(cx, cy, wheelR * 0.56, null, "0.85 0.90 0.85", 0.7);
-      /* Pitch strip */
+      /* Pitch strip; batsman dot at the TOP end, bowler at bottom.
+         PDF y grows upwards, so straight (angle 0, towards the
+         bowler) points DOWN the page and cover (45) is bottom-left. */
       ops().push("0.85 0.75 0.54 rg " + (cx - 7) + " " + (cy - 40) +
         " 14 80 re f");
+      pdfCircle(cx, cy + 32, 3.2, "0.14 0.10 0.02", null, 0);
+      var savedY = y;
+      y = cy + wheelR - 16;
+      text(cx - wheelR + 12, "OFF", 9, true, 0.95);
+      text(cx + wheelR - 34, "LEG", 9, true, 0.95);
+      text(cx - 26, "BATSMAN", 9, true, 0.95);
+      y = cy - wheelR + 20;
+      text(cx - 22, "BOWLER", 9, true, 0.95);
+      y = savedY;
       wheel.entries.forEach(function (e) {
         var rad = e.angle * Math.PI / 180;
-        var ex = cx + Math.sin(rad) * Math.max(0.08, e.dist) * wheelR;
-        var ey = cy + Math.cos(rad) * Math.max(0.08, e.dist) * wheelR;
+        var ex = cx - Math.sin(rad) * Math.max(0.08, e.dist) * wheelR;
+        var ey = cy - Math.cos(rad) * Math.max(0.08, e.dist) * wheelR;
         var rgb = hexRgb(shotOutcomeColor(e));
         var lw = e.runs >= 6 ? 2.6 : e.runs === 4 ? 2 : 1.2;
         ops().push(rgb + " RG " + lw + " w " + cx.toFixed(1) + " " +
@@ -5331,8 +5407,9 @@ function buildMatchPdfBlob() {
     });
     y = wheelTop - wheelR * 2 - 52;
     wrapped("Gold = four, orange = six, blue = single, green = two, " +
-      "purple = three, grey = dot, red = wicket. Bowler at the top; " +
-      "off side left, leg side right.", 9, false, 0.4, 96, 13);
+      "purple = three, grey = dot, red = wicket. Batsman at the top, " +
+      "bowler at the bottom; right-handed batsman, off side left, " +
+      "leg side right.", 9, false, 0.4, 96, 13);
   }
 
   // Player stats, grouped by team (same figures as the Player stats tab)
@@ -5657,28 +5734,35 @@ function playerStatsHtml(d) {
 }
 
 /* ------------------------------------------- wagon wheel / pitch map
-   Hand-drawn SVG (no library): field from above with the bowler at
-   the top, pitch strip with the batsman at the bottom. The same
-   diagrams serve the tap-to-map sheet and the Analysis tab. */
+   Hand-drawn SVG (no library): field from above with the BATSMAN at
+   the TOP and the bowler at the bottom; right-handed batsman, so
+   the off side is LEFT and the leg side RIGHT. The same diagrams
+   serve the tap-to-map sheet and the Analysis tab. */
 
 function wagonPoint(angle, dist, cx, cy, r) {
+  /* angle 0 = straight, down towards the bowler; increasing angle
+     swings towards the off side (left): 90 point (west),
+     180 behind the wicket (top), 270 midwicket (east). */
   var rad = angle * Math.PI / 180;
-  return [cx + Math.sin(rad) * dist * r, cy - Math.cos(rad) * dist * r];
+  return [cx - Math.sin(rad) * dist * r, cy + Math.cos(rad) * dist * r];
 }
 function wagonSvg(entries, selected, interactive) {
   var cx = 160, cy = 160, r = 146;
   var h = '<svg class="shot-svg' + (interactive ? "" : " analysis-svg") +
     '" viewBox="0 0 320 320" role="img" aria-label="' +
     (interactive
-      ? "Field diagram — tap where the shot went"
-      : "Wagon wheel — scoring shots by direction") + '"' +
+      ? "Field diagram, batsman at top, off side left and leg side " +
+        "right for a right-handed batsman — tap where the shot went"
+      : "Wagon wheel, batsman at top, off side left and leg side " +
+        "right for a right-handed batsman") + '"' +
     (interactive ? ' data-act="shot-wagon" tabindex="0"' : "") + ">";
   h += '<circle cx="160" cy="160" r="152" fill="#0f4a33"/>' +
     '<circle cx="160" cy="160" r="146" fill="none" stroke="#f4f7f2" stroke-width="2.5"/>' +
     '<circle cx="160" cy="160" r="82" fill="none" stroke="#f4f7f2" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.55"/>';
-  /* Zone spokes + labels (off side left, leg side right, bowler top). */
-  var labels = ["Straight", "Long-on", "Midwicket", "Sq leg",
-    "Behind", "Third man", "Point", "Cover"];
+  /* Zone spokes + labels (batsman top, bowler bottom, off side
+     left, leg side right — right-handed batsman). */
+  var labels = ["Straight", "Cover", "Point", "Third man",
+    "Behind", "Sq leg", "Midwicket", "Long-on"];
   for (var i = 0; i < 8; i++) {
     var p = wagonPoint(i * 45, 1, cx, cy, r);
     h += '<line x1="160" y1="160" x2="' + p[0].toFixed(1) + '" y2="' +
@@ -5689,13 +5773,17 @@ function wagonSvg(entries, selected, interactive) {
       'text-anchor="middle" dominant-baseline="middle">' + labels[i] +
       "</text>";
   }
-  h += '<text x="52" y="42" fill="#e8b33d" font-size="10" font-weight="900">OFF</text>' +
-    '<text x="244" y="42" fill="#e8b33d" font-size="10" font-weight="900">LEG</text>';
-  /* Pitch strip + stumps; batsman at the bottom end. */
+  h += '<text x="40" y="42" fill="#e8b33d" font-size="10" font-weight="900">OFF</text>' +
+    '<text x="252" y="42" fill="#e8b33d" font-size="10" font-weight="900">LEG</text>' +
+    '<text x="160" y="94" fill="#e8b33d" font-size="10" font-weight="900" ' +
+    'text-anchor="middle">BATSMAN</text>' +
+    '<text x="160" y="234" fill="#e8b33d" font-size="10" font-weight="900" ' +
+    'text-anchor="middle">BOWLER</text>';
+  /* Pitch strip + stumps; batsman (dot) at the TOP end. */
   h += '<rect x="150" y="102" width="20" height="116" rx="3" fill="#d9c08a"/>' +
     '<line x1="152" y1="106" x2="168" y2="106" stroke="#231a04" stroke-width="2.5"/>' +
     '<line x1="152" y1="214" x2="168" y2="214" stroke="#231a04" stroke-width="2.5"/>' +
-    '<circle cx="160" cy="204" r="4.5" fill="#231a04"/>';
+    '<circle cx="160" cy="116" r="4.5" fill="#231a04"/>';
   (entries || []).forEach(function (e) {
     var end = wagonPoint(e.angle, Math.max(0.08, e.dist), cx, cy, r);
     var color = shotOutcomeColor(e);
@@ -5723,13 +5811,16 @@ function wagonSvg(entries, selected, interactive) {
   return h;
 }
 function pitchSvg(entries, selected, interactive) {
-  /* viewBox 220x320; pitch x 35..185 (x -1..1), y 15 (bowler) .. 305
-     (batsman's stumps, y=0). */
+  /* viewBox 220x320; pitch x 35..185 (x +1 wide off at the left ..
+     -1 wide leg at the right), y 15 (batsman's stumps, y=0, TOP)
+     .. 305 (bowler's end, y=1, bottom). */
   var h = '<svg class="shot-svg' + (interactive ? "" : " analysis-svg pitch-svg") +
     '" viewBox="0 0 220 320" role="img" aria-label="' +
     (interactive
-      ? "Pitch diagram — tap where the ball pitched"
-      : "Pitch map — where deliveries pitched") + '"' +
+      ? "Pitch diagram, batsman at top, off side left and leg side " +
+        "right for a right-handed batsman — tap where the ball pitched"
+      : "Pitch map, batsman at top, off side left and leg side " +
+        "right for a right-handed batsman") + '"' +
     (interactive ? ' data-act="shot-pitch" tabindex="0"' : "") + ">";
   h += '<rect x="0" y="0" width="220" height="320" fill="#0f4a33"/>' +
     '<rect x="35" y="15" width="150" height="290" fill="#d9c08a"/>';
@@ -5739,25 +5830,27 @@ function pitchSvg(entries, selected, interactive) {
     [0, 0.12, "Yorker", "#c9a86a"],
   ];
   bands.forEach(function (b) {
-    var yTop = 305 - b[1] * 290, yBot = 305 - b[0] * 290;
+    var yTop = 15 + b[0] * 290, yBot = 15 + b[1] * 290;
     h += '<rect x="35" y="' + yTop.toFixed(1) + '" width="150" height="' +
       (yBot - yTop).toFixed(1) + '" fill="' + b[3] + '"/>';
   });
-  /* Line guides: wide-off / off / middle / leg / wide-leg. */
-  [-0.62, -0.22, 0, 0.22, 0.62].forEach(function (gx) {
-    var x = 110 + gx * 75;
+  /* Line guides: wide-off (left) / off / middle / leg / wide-leg. */
+  [0.62, 0.22, 0, -0.22, -0.62].forEach(function (gx) {
+    var x = 110 - gx * 75;
     h += '<line x1="' + x.toFixed(1) + '" y1="15" x2="' + x.toFixed(1) +
       '" y2="305" stroke="#8a6d2f" stroke-width="' +
       (gx === 0 ? 1.4 : 0.8) + '" stroke-dasharray="4 4" opacity="0.7"/>';
   });
-  h += '<text x="52" y="30" fill="#f4f7f2" font-size="10" font-weight="900">OFF</text>' +
-    '<text x="150" y="30" fill="#f4f7f2" font-size="10" font-weight="900">LEG</text>' +
-    '<text x="110" y="11" fill="#f4f7f2" font-size="10" font-weight="800" text-anchor="middle">BOWLER</text>';
-  /* Creases + stumps at both ends. */
+  h += '<text x="4" y="11" fill="#e8b33d" font-size="10" font-weight="900">OFF</text>' +
+    '<text x="192" y="11" fill="#e8b33d" font-size="10" font-weight="900">LEG</text>' +
+    '<text x="110" y="11" fill="#f4f7f2" font-size="10" font-weight="800" text-anchor="middle">BATSMAN</text>' +
+    '<text x="110" y="317" fill="#f4f7f2" font-size="10" font-weight="800" text-anchor="middle">BOWLER</text>';
+  /* Creases (batsman's near the top, bowler's near the bottom)
+     + stumps at both ends. */
   h += '<line x1="35" y1="282" x2="185" y2="282" stroke="#ffffff" stroke-width="2"/>' +
     '<line x1="35" y1="38" x2="185" y2="38" stroke="#ffffff" stroke-width="2"/>';
   bands.forEach(function (b) {
-    var yTop = 305 - b[1] * 290, yBot = 305 - b[0] * 290;
+    var yTop = 15 + b[0] * 290, yBot = 15 + b[1] * 290;
     h += '<text x="40" y="' + ((yTop + yBot) / 2).toFixed(1) +
       '" fill="#5c4a1e" font-size="10.5" font-weight="800" ' +
       'dominant-baseline="middle">' + b[2] + "</text>";
@@ -5769,7 +5862,7 @@ function pitchSvg(entries, selected, interactive) {
       '" y2="28" stroke="#231a04" stroke-width="3.5"/>';
   });
   function dot(x, y, color, r, ring) {
-    var cxp = 110 + x * 75, cyp = 305 - y * 290;
+    var cxp = 110 - x * 75, cyp = 15 + y * 290;
     return '<circle cx="' + cxp.toFixed(1) + '" cy="' + cyp.toFixed(1) +
       '" r="' + r + '" fill="' + color + '" stroke="' +
       (ring || "#231a04") + '" stroke-width="1.4"/>';
@@ -5777,7 +5870,7 @@ function pitchSvg(entries, selected, interactive) {
   (entries || []).forEach(function (e) {
     h += dot(e.x, e.y, shotOutcomeColor(e), e.wicket || e.runs >= 4 ? 6 : 4.5);
     if (e.wicket) {
-      var cxp = 110 + e.x * 75, cyp = 305 - e.y * 290;
+      var cxp = 110 - e.x * 75, cyp = 15 + e.y * 290;
       h += '<text x="' + cxp.toFixed(1) + '" y="' + (cyp - 9).toFixed(1) +
         '" fill="#d64545" font-size="13" font-weight="900" ' +
         'text-anchor="middle">✕</text>';
@@ -5897,7 +5990,9 @@ function analysisHtml(d) {
     (allWagon.length === 1 ? "" : "s") + " · " + allPitch.length +
     " pitch-map ball" + (allPitch.length === 1 ? "" : "s") +
     " mapped. After each ball, tap where the shot went and where it " +
-    "pitched — always optional, Skip anytime.</p>" +
+    "pitched — always optional, Skip anytime. Batsman at the top, " +
+    "bowler at the bottom; right-handed batsman, so off side is " +
+    "left and leg side is right.</p>" +
     '<p class="filter-cap">INNINGS</p>' +
     chips("analysis-inn",
       [["all", "All innings"]].concat(state.innings.map(function (inn, i) {
@@ -6559,7 +6654,9 @@ function shotSheetHtml() {
     : "Tap the pitch (optional)";
   var body = '<p class="small dim" style="margin-top:2px"><strong>' +
     esc(shot.label || "Last ball") + "</strong> — ball already scored. " +
-    "Map it in two taps, or skip and keep scoring.</p>" +
+    "Map it in two taps, or skip and keep scoring. Batsman at the " +
+    "top, bowler at the bottom; right-handed, off side left, " +
+    "leg side right.</p>" +
     '<div class="shot-grid">' +
     "<figure>" + wagonSvg([], shot.wagon, true) +
     "<figcaption>🏏 Where did it go?<span class=\"sel\">" +
@@ -6971,7 +7068,9 @@ document.addEventListener("click", function (e) {
       var wy = (e.clientY - wr.top) / wr.height * 320;
       var wdx = wx - 160, wdy = wy - 160;
       var wdist = Math.min(1, Math.sqrt(wdx * wdx + wdy * wdy) / 146);
-      var wangle = Math.atan2(wdx, -wdy) * 180 / Math.PI;
+      /* Inverse of wagonPoint: 0 = straight (down, towards the
+         bowler), increasing towards the off side (left). */
+      var wangle = Math.atan2(-wdx, wdy) * 180 / Math.PI;
       ui.shot.wagon = {
         angle: Math.round(((wangle % 360) + 360) % 360),
         dist: Math.round(Math.max(0.05, wdist) * 100) / 100,
@@ -6984,8 +7083,9 @@ document.addEventListener("click", function (e) {
       var px = (e.clientX - pr.left) / pr.width * 220;
       var py = (e.clientY - pr.top) / pr.height * 320;
       ui.shot.pitch = {
-        x: Math.round(Math.min(1, Math.max(-1, (px - 110) / 75)) * 100) / 100,
-        y: Math.round(Math.min(1, Math.max(0, (305 - py) / 290)) * 100) / 100,
+        /* x + = off side (left); y 0 = batsman at the top. */
+        x: Math.round(Math.min(1, Math.max(-1, (110 - px) / 75)) * 100) / 100,
+        y: Math.round(Math.min(1, Math.max(0, (py - 15) / 290)) * 100) / 100,
       };
       render(); break;
     }

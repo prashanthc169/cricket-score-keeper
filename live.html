@@ -1974,19 +1974,29 @@
     return v;
   }
 
-  /* ----- wagon wheel ----- */
-  var ZONE_ANGLE = { // screen-polar degrees: 0 right, 90 straight (down)
-    straight: 90, longoff: 62, midoff: 72, cover: 35, extracover: 48,
-    point: 5, backwardpoint: -25, thirdman: -52, gully: -18, slips: -72,
-    fineleg: 232, legglance: 215, squareleg: 185, midwicket: 145,
-    cowcorner: 128, longon: 115, midon: 108, deepmidwicket: 145,
-    deepcover: 35, deepextracover: 48, deeppoint: 5, deepfineleg: 232,
-    deepsquareleg: 185, longleg: 232
+  /* ----- wagon wheel -----
+     Orientation (both maps): batsman at the TOP, facing down the page
+     toward the bowler at the bottom. For a right-hander that puts the
+     OFF side on the LEFT and the LEG side on the RIGHT, straight down
+     the page and behind the wicket at the top. The scorer publishes
+     wagon angle 0 = straight down toward the bowler, increasing toward
+     the OFF side (45 = cover, left-down; 90 = point, left; 180 = behind,
+     up; 270 = midwicket, right) with dist 0..1 to the rope, so
+     screen-polar theta = 90 + angle lands every shot on the correct
+     side with the batsman at the top. */
+  var ZONE_ANGLE = { // screen-polar degrees: 0 right (leg), 90 straight (down), 180 left (off)
+    straight: 90, longoff: 118, midoff: 108, cover: 145, extracover: 132,
+    coverlongoff: 132, point: 175, backwardpoint: 205, thirdman: 232,
+    gully: 198, slips: 252, behind: 270, behindthewicket: 270,
+    fineleg: -52, legglance: -35, squareleg: -5, midwicket: 35,
+    cowcorner: 52, longon: 65, midon: 72, deepmidwicket: 35,
+    deepcover: 145, deepextracover: 132, deeppoint: 175, deepfineleg: -52,
+    deepsquareleg: -5, longleg: -52
   };
   function zoneNameFor(theta) {
-    var names = [[90, "Straight"], [62, "Long-off"], [35, "Cover"], [5, "Point"],
-      [-52, "Third man"], [232, "Fine leg"], [185, "Square leg"],
-      [145, "Midwicket"], [115, "Long-on"]];
+    var names = [[90, "Straight"], [118, "Long-off"], [145, "Cover"], [175, "Point"],
+      [232, "Third man"], [-68, "Fine leg"], [-28, "Square leg"],
+      [35, "Midwicket"], [65, "Long-on"]];
     var best = names[0], bd = 999;
     names.forEach(function (n) {
       var d = Math.abs(((theta - n[0] + 540) % 360) - 180);
@@ -2017,21 +2027,27 @@
         var zone = firstStr(e, ["zone", "area", "direction", "shot", "region"])
           .toLowerCase().replace(/[^a-z]/g, "");
         var ang = firstNum(e, ["angle", "degrees", "shotAngle", "directionAngle"]);
-        if (zone && ZONE_ANGLE[zone] != null) theta = ZONE_ANGLE[zone];
-        else if (ang != null) {
-          // Radians if it looks like them; 0 = straight, + toward off side.
+        var precise = false;
+        if (ang != null) {
+          // The scorer's exact tapped angle wins over the coarse zone
+          // name it also publishes: 0 = straight down toward the bowler,
+          // increasing toward the off side (45 cover = left-down,
+          // 90 point = left, 180 behind = up, 270 midwicket = right).
+          // Radians if it looks like them.
           if (Math.abs(ang) <= Math.PI * 2 && ang % 1 !== 0) ang = ang * 180 / Math.PI;
-          theta = 90 - ang;
-        }
+          theta = 90 + ang;
+          precise = true;
+        } else if (zone && ZONE_ANGLE[zone] != null) theta = ZONE_ANGLE[zone];
         if (theta != null) {
-          dist = firstNum(e, ["distance", "radius", "length"]);
+          dist = firstNum(e, ["dist", "distance", "radius", "length"]);
           if (dist != null && dist > 1) dist = dist / 100;
           if (dist == null) {
             dist = o.wicket ? 0.45 : [0.3, 0.56, 0.7, 0.84, 0.97, 0.9, 1][clamp(Math.round(o.runs), 0, 6)];
           }
           dist = clamp(dist, 0.08, 1);
-          // Deterministic spread so repeated shots to one zone fan out.
-          theta += Math.sin(i * 12.9898) * 7;
+          // Deterministic spread so repeated shots to one zone fan out;
+          // exact tapped angles are plotted exactly as recorded.
+          if (!precise) theta += Math.sin(i * 12.9898) * 7;
         }
       }
       if (theta == null) return; // no location recorded for this ball
@@ -2042,26 +2058,29 @@
   }
   function wagonSvg(entries) {
     var cx = 200, cy = 202, R = 182;
-    var labels = [[90, "Straight"], [35, "Cover"], [5, "Point"], [-52, "Third man"],
-      [232, "Fine leg"], [185, "Square leg"], [145, "Midwicket"], [115, "Long-on"], [62, "Long-off"]];
-    var s = '<svg viewBox="0 0 400 404" role="img" aria-label="Wagon wheel: ' +
+    var labels = [[90, "Straight"], [145, "Cover"], [175, "Point"], [232, "Third man"],
+      [-52, "Fine leg"], [-5, "Sq leg"], [35, "Midwicket"], [65, "Long-on"], [118, "Long-off"]];
+    var s = '<svg viewBox="0 0 400 404" role="img" aria-label="Wagon wheel, batsman at the top, off side left, leg side right: ' +
       entries.length + ' shots plotted by direction">';
     s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + R + '" fill="#0e4d31" stroke="rgba(255,255,255,.55)" stroke-width="2.5"/>';
     [140, 105, 68].forEach(function (r) {
       s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1.5"' +
         (r === 105 ? ' stroke-dasharray="5 5"' : "") + "/>";
     });
-    // pitch strip + creases, batter at the lower crease
+    // pitch strip + creases, batsman at the TOP crease, bowler below
     s += '<rect x="188" y="140" width="24" height="124" rx="3" fill="#d9c08a" opacity=".9"/>';
     s += '<line x1="182" y1="152" x2="218" y2="152" stroke="#fff" stroke-width="2"/>';
     s += '<line x1="182" y1="252" x2="218" y2="252" stroke="#fff" stroke-width="2"/>';
+    s += '<text x="42" y="38" fill="rgba(242,193,78,.9)" font-size="11" font-weight="800" text-anchor="middle">OFF</text>';
+    s += '<text x="358" y="38" fill="rgba(242,193,78,.9)" font-size="11" font-weight="800" text-anchor="middle">LEG</text>';
+    s += '<text x="200" y="128" fill="rgba(244,251,246,.75)" font-size="11" font-weight="700" text-anchor="middle">Batsman</text>';
     labels.forEach(function (l) {
       var rad = l[0] * Math.PI / 180, lr = R - 20;
       s += '<text x="' + (cx + Math.cos(rad) * lr).toFixed(1) + '" y="' + (cy + Math.sin(rad) * lr).toFixed(1) +
         '" fill="rgba(244,251,246,.62)" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="middle">' +
         l[1] + "</text>";
     });
-    var ox = cx, oy = 246; // striker's crease
+    var ox = cx, oy = 160; // striker's crease — batsman at the top
     entries.forEach(function (e) {
       var rad = e.theta * Math.PI / 180;
       var ex = cx + Math.cos(rad) * R * e.dist, ey = cy + Math.sin(rad) * R * e.dist;
@@ -2085,7 +2104,8 @@
   function wagonCard(d, innings) {
     var all = wagonEntries(d, innings);
     var head = '<section class="analysis-card" aria-label="Wagon wheel"><h3>🎯 Wagon Wheel</h3>' +
-      '<div class="a-sub">Where each shot went, line coloured by runs. Boundaries reach the rope.</div>';
+      '<div class="a-sub">Where each shot went, line coloured by runs. Batsman at the top — ' +
+      "off side left, leg side right. Boundaries reach the rope.</div>";
     if (!all.length) {
       return head + '<div class="viz">' + wagonSvg([]) + "</div>" +
         '<p class="a-empty">No shot locations recorded for this match yet. When the scorer ' +
@@ -2108,10 +2128,18 @@
       "</section>";
   }
 
-  /* ----- pitch map ----- */
-  var LENGTH_Y = { yorker: 64, full: 112, good: 182, goodlength: 182, short: 262, bouncer: 306, backofalength: 228 };
-  var LINE_X = { wideoff: 242, wideoutsideoff: 242, outsideoff: 208, off: 180, offstump: 180,
-    middle: 160, middlestump: 160, leg: 140, legstump: 140, outsideleg: 114, downleg: 100, wideleg: 82, widedownleg: 82 };
+  /* ----- pitch map -----
+     Same orientation: batsman at the TOP, bowler at the bottom, off
+     side LEFT, leg side RIGHT (right-hander). The scorer publishes
+     x +1 (wide off, plotted LEFT) .. -1 (wide leg, plotted RIGHT) and
+     y 0 at the batsman's stumps (top, yorker) .. 1 at the bowler's end
+     (bottom, bouncer). */
+  var LENGTH_Y = { yorker: 64, full: 112, good: 182, goodlength: 182, short: 262,
+    shortofalength: 240, shortbouncer: 306, bouncer: 306, backofalength: 228 };
+  var LINE_X = { wideoff: 78, wideoutsideoff: 78, outsideoff: 112, outsideoffstump: 112,
+    off: 140, offstump: 140, middle: 160, middlestump: 160, onthestumps: 160,
+    leg: 180, legstump: 180, legside: 192, outsideleg: 206, downleg: 220,
+    downthelegside: 220, wideleg: 238, widedownleg: 238 };
   function pitchEntries(d, innings) {
     var raw = collectEntries(d, innings, ["pitchMap", "pitch_map", "pitchLocations"]);
     var xs = [], ys = [];
@@ -2120,6 +2148,12 @@
       if (x != null) xs.push(x); if (y != null) ys.push(y);
     });
     var xMode = xs.length ? coordMode(xs) : "unit";
+    // Scorer x is centred (+1 wide off .. -1 wide leg) even when every
+    // ball so far happened to land on one side; its line/length names
+    // give it away, so don't misread a one-sided set as 0..1 unit coords.
+    if (xMode === "unit" && raw.some(function (e) {
+      return firstStr(e, ["line"]) || firstStr(e, ["length", "pitchLength"]);
+    })) xMode = "centered";
     var yMode = ys.length ? coordMode(ys) : "unit";
     var out = [];
     raw.forEach(function (e, i) {
@@ -2128,7 +2162,8 @@
       var jitterX = Math.sin(i * 78.233) * 9, jitterY = Math.cos(i * 39.425) * 11;
       var px = null, py = null, lengthName = "";
       var x = firstNum(e, ["x", "pitchX"]), y = firstNum(e, ["y", "pitchY"]);
-      if (x != null) px = 40 + clamp(normUnit(x, xMode), 0, 1) * 240;
+      // x +1 = wide off plots LEFT, x -1 = wide leg plots RIGHT.
+      if (x != null) px = 280 - clamp(normUnit(x, xMode), 0, 1) * 240;
       if (y != null) py = 34 + clamp(normUnit(y, yMode), 0, 1) * 352;
       var line = firstStr(e, ["line"]).toLowerCase().replace(/[^a-z]/g, "");
       var len = firstStr(e, ["length", "pitchLength"]).toLowerCase().replace(/[^a-z]/g, "");
@@ -2175,8 +2210,8 @@
     });
     s += '<text x="160" y="26" fill="rgba(244,251,246,.75)" font-size="12" font-weight="700" text-anchor="middle">Batter</text>';
     s += '<text x="160" y="406" fill="rgba(244,251,246,.6)" font-size="12" font-weight="600" text-anchor="middle">Bowler</text>';
-    s += '<text x="52" y="210" fill="rgba(244,251,246,.55)" font-size="11.5" font-weight="600" text-anchor="middle" transform="rotate(-90 52 210)">Leg side</text>';
-    s += '<text x="268" y="210" fill="rgba(244,251,246,.55)" font-size="11.5" font-weight="600" text-anchor="middle" transform="rotate(90 268 210)">Off side</text>';
+    s += '<text x="52" y="210" fill="rgba(244,251,246,.55)" font-size="11.5" font-weight="600" text-anchor="middle" transform="rotate(-90 52 210)">Off side</text>';
+    s += '<text x="268" y="210" fill="rgba(244,251,246,.55)" font-size="11.5" font-weight="600" text-anchor="middle" transform="rotate(90 268 210)">Leg side</text>';
     entries.forEach(function (e) {
       var col = runsColor(e);
       s += '<circle cx="' + e.px.toFixed(1) + '" cy="' + e.py.toFixed(1) + '" r="' +
@@ -2195,7 +2230,7 @@
     var all = pitchEntries(d, innings);
     var head = '<section class="analysis-card" aria-label="Pitch map"><h3>🏏 Pitch Map</h3>' +
       '<div class="a-sub">Where each delivery pitched, dot coloured by outcome. ' +
-      "Batter's stumps at the top.</div>";
+      "Batsman at the top — off side left, leg side right.</div>";
     if (!all.length) {
       return head + '<div class="viz pitch">' + pitchSvg([]) + "</div>" +
         '<p class="a-empty">No pitch locations recorded for this match yet. When the scorer ' +
