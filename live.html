@@ -552,7 +552,7 @@
 <div class="wrap">
   <div class="top-bar">
     <button type="button" class="sound-toggle" id="soundToggle" aria-pressed="false"
-      aria-label="Enable match event sounds: coin toss, boundaries, wickets and the result">🔊 Enable sound</button>
+      aria-label="Enable loud crowd cheering and match event sounds: coin toss, boundaries, wickets and the result">🔊 Enable sound</button>
   </div>
   <main id="app" aria-live="polite"></main>
 </div>
@@ -620,12 +620,16 @@
 
   /* ---------- match event sounds (synthesized, no audio files) ----------
      Off until the viewer taps "Enable sound" — browsers block audio
-     before a user gesture, and nobody wants a surprise cheer. Crowd
-     noise, claps, coin and fanfare are Web Audio synthesis; the
-     commentator is speechSynthesis. */
+     before a user gesture, and nobody wants a surprise cheer. The crowd
+     is a LOUD stadium roar: several filtered-noise bands stacked across
+     the spectrum, dense clapping, whistles and chant pulses, driven
+     hard into a limiter so it sits near maximum without harsh clipping.
+     The commentator shouts over it (crowd ducks briefly, then surges
+     back). Coin and fanfare are Web Audio synthesis too. */
   var soundOn = false;
   var audioCtx = null;
   var masterGain = null;
+  var crowdBus = null;   // all crowd layers; ducked while commentator shouts
   var noiseBuf = null;
   var activeSources = [];
   var soundTimers = [];
@@ -637,21 +641,29 @@
       if (!AC) return false;
       audioCtx = new AC();
       masterGain = audioCtx.createGain();
-      masterGain.gain.value = 0.9;
-      // Gentle limiter so a big cheer + fanfare never clips harshly.
+      masterGain.gain.value = 1.6; // drive hard; the limiter catches peaks
+      crowdBus = audioCtx.createGain();
+      crowdBus.gain.value = 1;
+      crowdBus.connect(masterGain);
+      // Limiter (not a gentle compressor): lets the roar run near max
+      // volume and only shaves the peaks that would clip harshly.
       var comp = audioCtx.createDynamicsCompressor();
-      comp.threshold.value = -18; comp.ratio.value = 8;
+      comp.threshold.value = -13; comp.knee.value = 4; comp.ratio.value = 20;
+      comp.attack.value = 0.003; comp.release.value = 0.24;
       masterGain.connect(comp); comp.connect(audioCtx.destination);
-      var len = audioCtx.sampleRate * 2;
+      var len = audioCtx.sampleRate * 3;
       noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
       var data = noiseBuf.getChannelData(0);
-      var last = 0;
+      var last = 0, peakSeen = 0.0001;
       for (var i = 0; i < len; i++) {
-        // Slightly pink-ish noise reads as a crowd, not static.
+        // Pink-leaning noise with plenty of white on top: body + roar.
         var white = Math.random() * 2 - 1;
-        last = (last + 0.03 * white) / 1.03;
-        data[i] = (last * 3.2 + white * 0.35) * 0.8;
+        last = (last + 0.035 * white) / 1.035;
+        data[i] = last * 4.2 + white * 0.55;
+        if (Math.abs(data[i]) > peakSeen) peakSeen = Math.abs(data[i]);
       }
+      var norm = 0.96 / peakSeen; // normalize hot so every layer is loud
+      for (var j = 0; j < len; j++) data[j] *= norm;
     }
     if (audioCtx.state === "suspended") audioCtx.resume();
     return true;
@@ -680,71 +692,171 @@
       try { s.stop(); } catch (e) { /* already stopped */ }
     });
     activeSources = [];
+    if (crowdBus && audioCtx) {
+      try {
+        crowdBus.gain.cancelScheduledValues(audioCtx.currentTime);
+        crowdBus.gain.setValueAtTime(1, audioCtx.currentTime);
+      } catch (e) { /* noop */ }
+    }
     if (window.speechSynthesis) {
       try { window.speechSynthesis.cancel(); } catch (e) { /* noop */ }
     }
   }
 
-  function panner() {
+  function panner(dest) {
     if (audioCtx.createStereoPanner) {
       var p = audioCtx.createStereoPanner();
-      p.pan.value = Math.random() * 1.4 - 0.7;
-      p.connect(masterGain);
+      p.pan.value = Math.random() * 1.6 - 0.8;
+      p.connect(dest || crowdBus);
       return p;
     }
-    return masterGain;
+    return dest || crowdBus;
   }
 
-  // Crowd bed: filtered noise swelling up then settling.
-  function crowd(dur, peak, freqFrom, freqTo) {
-    var t = audioCtx.currentTime;
+  /* One band of the stadium roar. Envelope: near-instant swell to full
+     blast, a sustained plateau with a second surge, then a long decay —
+     a crowd doesn't fade politely, it stays loud and settles. */
+  function roarLayer(t, dur, peak, freq, q, fall) {
     var src = track(audioCtx.createBufferSource());
     src.buffer = noiseBuf; src.loop = true;
-    src.playbackRate.value = 0.9 + Math.random() * 0.2;
+    src.playbackRate.value = 0.85 + Math.random() * 0.35;
     var bp = audioCtx.createBiquadFilter();
-    bp.type = "bandpass"; bp.Q.value = 0.55;
-    bp.frequency.setValueAtTime(freqFrom, t);
-    bp.frequency.exponentialRampToValueAtTime(Math.max(80, freqTo), t + dur * 0.7);
+    bp.type = "bandpass"; bp.Q.value = q;
+    var f0 = fall ? freq * 1.7 : freq * 0.82;
+    var f1 = fall ? freq * 0.62 : freq * 1.22;
+    bp.frequency.setValueAtTime(f0, t);
+    bp.frequency.exponentialRampToValueAtTime(Math.max(60, f1), t + dur * (fall ? 0.38 : 0.55));
+    // Slow wander so the band breathes like thousands of voices.
+    var lfo = track(audioCtx.createOscillator());
+    lfo.frequency.value = 0.35 + Math.random() * 0.7;
+    var lfoGain = audioCtx.createGain();
+    lfoGain.gain.value = freq * 0.16;
+    lfo.connect(lfoGain); lfoGain.connect(bp.frequency);
+    var g = audioCtx.createGain();
+    var attack = 0.07 + Math.random() * 0.06;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + attack);
+    g.gain.setValueAtTime(peak, t + dur * 0.42);
+    g.gain.exponentialRampToValueAtTime(peak * 1.12, t + dur * 0.58); // second surge
+    g.gain.setValueAtTime(peak * 1.12, t + dur * 0.68);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(bp); bp.connect(g); g.connect(panner());
+    src.start(t, Math.random() * 2); src.stop(t + dur + 0.1);
+    lfo.start(t); lfo.stop(t + dur + 0.1);
+  }
+
+  /* The full crowd: six noise bands from chest-thump to whistle-hiss,
+     plus a low rumble. intensity 1 = loud; 1.25+ = six / win territory. */
+  function roar(dur, intensity, fall) {
+    var t = audioCtx.currentTime;
+    var bands = [
+      [300, 0.7, 0.62], [620, 0.6, 0.85], [1100, 0.55, 0.8],
+      [1800, 0.7, 0.55], [2900, 0.9, 0.34], [4400, 1.1, 0.2]
+    ];
+    bands.forEach(function (b) {
+      roarLayer(t, dur, b[2] * intensity, b[0], b[1], fall);
+    });
+    // Sub rumble underneath for stadium body.
+    var lp = audioCtx.createBiquadFilter();
+    lp.type = "lowpass"; lp.frequency.value = 240;
     var g = audioCtx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(peak, t + Math.min(0.35, dur * 0.25));
-    g.gain.setValueAtTime(peak, t + dur * 0.55);
+    g.gain.exponentialRampToValueAtTime(0.75 * intensity, t + 0.12);
+    g.gain.setValueAtTime(0.75 * intensity, t + dur * 0.6);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(bp); bp.connect(g); g.connect(masterGain);
+    var src = track(audioCtx.createBufferSource());
+    src.buffer = noiseBuf; src.loop = true;
+    src.connect(lp); lp.connect(g); g.connect(crowdBus);
     src.start(t); src.stop(t + dur + 0.1);
-    // Low rumble underneath for body.
-    var lp = audioCtx.createBiquadFilter();
-    lp.type = "lowpass"; lp.frequency.value = 320;
-    var g2 = audioCtx.createGain();
-    g2.gain.setValueAtTime(0.0001, t);
-    g2.gain.exponentialRampToValueAtTime(peak * 0.5, t + 0.3);
-    g2.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    var src2 = track(audioCtx.createBufferSource());
-    src2.buffer = noiseBuf; src2.loop = true;
-    src2.connect(lp); lp.connect(g2); g2.connect(masterGain);
-    src2.start(t); src2.stop(t + dur + 0.1);
   }
 
   function clap(at, peak) {
     var src = track(audioCtx.createBufferSource());
     src.buffer = noiseBuf;
-    src.playbackRate.value = 1.6 + Math.random() * 0.8;
-    var hp = audioCtx.createBiquadFilter();
-    hp.type = "highpass"; hp.frequency.value = 1400;
+    src.playbackRate.value = 1.3 + Math.random() * 0.9;
+    var bp = audioCtx.createBiquadFilter();
+    bp.type = "bandpass"; bp.frequency.value = 1500 + Math.random() * 900; bp.Q.value = 0.8;
     var g = audioCtx.createGain();
     g.gain.setValueAtTime(peak, at);
-    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.07);
-    src.connect(hp); hp.connect(g); g.connect(panner());
-    src.start(at, Math.random() * 1.5); src.stop(at + 0.1);
+    g.gain.exponentialRampToValueAtTime(peak * 0.35, at + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.11);
+    src.connect(bp); bp.connect(g); g.connect(panner());
+    src.start(at, Math.random() * 2.5); src.stop(at + 0.14);
   }
 
   function applause(dur, count, peak) {
     var t = audioCtx.currentTime;
     for (var i = 0; i < count; i++) {
-      // Denser at the start, thinning out like a real crowd.
-      var at = t + Math.pow(Math.random(), 1.4) * dur;
-      clap(at, peak * (0.5 + Math.random() * 0.8));
+      // Dense from the first instant, thinning only near the end.
+      var at = t + Math.pow(Math.random(), 1.15) * dur;
+      clap(at, peak * (0.55 + Math.random() * 0.9));
     }
+  }
+
+  /* Rhythmic chant pulses — the crowd surging in waves, in time. */
+  function chant(dur, intensity) {
+    var t = audioCtx.currentTime;
+    for (var at = 0.3; at < dur - 0.35; at += 0.48) {
+      (function (startAt) {
+        var src = track(audioCtx.createBufferSource());
+        src.buffer = noiseBuf; src.loop = true;
+        src.playbackRate.value = 0.95 + Math.random() * 0.15;
+        var bp = audioCtx.createBiquadFilter();
+        bp.type = "bandpass"; bp.Q.value = 1.1;
+        bp.frequency.setValueAtTime(760, t + startAt);
+        bp.frequency.exponentialRampToValueAtTime(1080, t + startAt + 0.16);
+        var g = audioCtx.createGain();
+        var peak = 0.55 * intensity;
+        g.gain.setValueAtTime(0.0001, t + startAt);
+        g.gain.exponentialRampToValueAtTime(peak, t + startAt + 0.05);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + startAt + 0.34);
+        src.connect(bp); bp.connect(g); g.connect(panner());
+        src.start(t + startAt, Math.random() * 2); src.stop(t + startAt + 0.4);
+        // Hands clap along with each pulse.
+        for (var k = 0; k < 7; k++) {
+          clap(t + startAt + Math.random() * 0.07, 0.3 * intensity);
+        }
+      })(at);
+    }
+  }
+
+  /* Fans whistling through fingers, scattered across the stands. */
+  function whistles(dur, count, intensity) {
+    var t = audioCtx.currentTime;
+    for (var i = 0; i < count; i++) {
+      (function () {
+        var startAt = t + 0.15 + Math.random() * Math.max(0.2, dur - 0.9);
+        var len = 0.35 + Math.random() * 0.55;
+        var f0 = 1750 + Math.random() * 750;
+        var osc = track(audioCtx.createOscillator());
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(f0, startAt);
+        osc.frequency.exponentialRampToValueAtTime(f0 * (1.12 + Math.random() * 0.22), startAt + len * 0.55);
+        osc.frequency.exponentialRampToValueAtTime(f0 * 0.94, startAt + len);
+        var vib = track(audioCtx.createOscillator());
+        vib.frequency.value = 22 + Math.random() * 14;
+        var vibGain = audioCtx.createGain();
+        vibGain.gain.value = f0 * 0.02;
+        vib.connect(vibGain); vibGain.connect(osc.frequency);
+        var g = audioCtx.createGain();
+        var peak = (0.07 + Math.random() * 0.06) * intensity;
+        g.gain.setValueAtTime(0.0001, startAt);
+        g.gain.exponentialRampToValueAtTime(peak, startAt + 0.05);
+        g.gain.setValueAtTime(peak, startAt + len * 0.7);
+        g.gain.exponentialRampToValueAtTime(0.0001, startAt + len);
+        osc.connect(g); g.connect(panner());
+        osc.start(startAt); osc.stop(startAt + len + 0.05);
+        vib.start(startAt); vib.stop(startAt + len + 0.05);
+      })();
+    }
+  }
+
+  /* One big cheer: roar + dense clapping + whistles + chant waves. */
+  function cheer(dur, intensity) {
+    roar(dur, intensity, false);
+    applause(Math.max(0.6, dur - 0.35), Math.round(52 * dur * intensity), 0.34 * intensity);
+    whistles(dur, Math.round(4 + dur * 2.2 * intensity), intensity);
+    if (dur >= 2.4) chant(dur, intensity);
   }
 
   function tone(freq, delay, dur, type, peak, glideTo) {
@@ -777,13 +889,29 @@
   function fanfare() {
     var notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach(function (f, i) {
-      tone(f, i * 0.17, 0.5, "sawtooth", 0.07);
-      tone(f / 2, i * 0.17, 0.5, "triangle", 0.12);
+      tone(f, i * 0.17, 0.55, "sawtooth", 0.15);
+      tone(f / 2, i * 0.17, 0.55, "triangle", 0.24);
+      tone(f * 2, i * 0.17, 0.4, "sine", 0.06);
     });
     [523.25, 659.25, 783.99, 1046.5].forEach(function (f) {
-      tone(f, 0.72, 1.3, "sawtooth", 0.06);
-      tone(f / 2, 0.72, 1.3, "triangle", 0.1);
+      tone(f, 0.72, 1.5, "sawtooth", 0.13);
+      tone(f / 2, 0.72, 1.5, "triangle", 0.2);
     });
+  }
+
+  /* Duck the crowd while the commentator shouts, then let it surge
+     back — broadcast style, so the shout cuts through the roar. */
+  function duckCrowd(ms) {
+    if (!audioCtx || !crowdBus) return;
+    var t = audioCtx.currentTime;
+    var g = crowdBus.gain;
+    try {
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(g.value, t);
+      g.linearRampToValueAtTime(0.34, t + 0.09);
+      g.setValueAtTime(0.34, t + Math.max(0.1, ms / 1000));
+      g.linearRampToValueAtTime(1, t + Math.max(0.1, ms / 1000) + 0.45);
+    } catch (e) { /* noop */ }
   }
 
   function speak(text, interrupt, delayMs) {
@@ -795,7 +923,7 @@
           window.speechSynthesis.cancel();
         }
         var u = new SpeechSynthesisUtterance(text);
-        u.rate = 1.04; u.pitch = 1.12; u.volume = 0.95;
+        u.rate = 1.0; u.pitch = 1.3; u.volume = 1; // full-volume shout
         var voices = window.speechSynthesis.getVoices() || [];
         var pick = null;
         ["en-IN", "en-GB", "en-US", "en"].forEach(function (lang) {
@@ -806,6 +934,8 @@
           }
         });
         if (pick) { u.voice = pick; u.lang = pick.lang; }
+        var words = String(text).split(/\s+/).length;
+        duckCrowd(500 + words * 420);
         window.speechSynthesis.speak(u);
       } catch (e) { /* speech is a bonus; never break the page */ }
     }, delayMs || 0);
@@ -814,48 +944,51 @@
   // One entry per event kind: synthesized bed + commentator line.
   // Durations double as the cooldown so events never pile up.
   var EVENT_SOUND = {
-    toss:        { dur: 1500, run: function (text) {
-                     coinSound(); speak(text || "The toss is done!", false, 750); } },
-    four:        { dur: 2100, run: function () {
-                     crowd(1.9, 0.5, 650, 950); applause(1.5, 42, 0.16);
-                     speak("FOUR!", true, 180); } },
-    six:         { dur: 3000, run: function () {
-                     crowd(2.7, 0.72, 600, 1150); applause(2.2, 80, 0.2);
-                     tone(1250, 0.05, 0.55, "sine", 0.045, 1850); // crowd whistle
-                     speak("SIX! That's huge!", true, 180); } },
-    wicket:      { dur: 2400, run: function () {
-                     crowd(1.7, 0.55, 950, 380); // the "oooh" gasp, pitch falling
-                     applause(1.4, 30, 0.12);
-                     tone(190, 0, 0.12, "square", 0.1, 90); // stumps clatter
-                     tone(150, 0.09, 0.12, "square", 0.08, 80);
-                     speak("WICKET!", true, 220); } },
-    milestone30: { dur: 2400, run: function (text) {
-                     crowd(2.1, 0.42, 650, 900); applause(2, 70, 0.17);
-                     speak(text || "Thirty runs!", true, 200); } },
-    milestone50: { dur: 3000, run: function (text) {
-                     crowd(2.6, 0.58, 620, 1020); applause(2.5, 110, 0.2);
-                     speak(text || "Fifty! What an innings!", true, 200); } },
-    milestone100:{ dur: 3800, run: function (text) {
-                     crowd(3.4, 0.75, 600, 1180); applause(3.2, 170, 0.22);
+    toss:        { dur: 3200, run: function (text) {
+                     coinSound();
+                     later(function () { if (soundOn) cheer(2.0, 0.75); }, 620);
+                     speak(text || "The toss is done!", false, 1050); } },
+    four:        { dur: 3400, run: function () {
+                     cheer(2.9, 1.05); // loud, sustained boundary roar
+                     speak("FOUR! What a shot!", true, 400); } },
+    six:         { dur: 5400, run: function () {
+                     cheer(4.8, 1.3); // the whole stadium on its feet
+                     speak("SIX! That's huge! Into the stands!", true, 450); } },
+    wicket:      { dur: 4200, run: function () {
+                     roar(3.6, 1.15, true); // huge gasp, pitch tumbling down
+                     applause(3.1, 175, 0.36);
+                     whistles(3.4, 12, 1.1);
+                     chant(3.6, 1.0);
+                     tone(190, 0, 0.14, "square", 0.22, 90); // stumps clatter
+                     tone(150, 0.09, 0.14, "square", 0.18, 80);
+                     tone(240, 0.16, 0.12, "square", 0.14, 110);
+                     speak("WICKET! He's gone!", true, 480); } },
+    milestone30: { dur: 3800, run: function (text) {
+                     cheer(3.3, 0.95);
+                     speak(text || "Thirty runs!", true, 420); } },
+    milestone50: { dur: 4800, run: function (text) {
+                     cheer(4.3, 1.15);
+                     speak(text || "Fifty! What an innings!", true, 450); } },
+    milestone100:{ dur: 6400, run: function (text) {
+                     cheer(5.8, 1.35); fanfare();
+                     speak(text || "Century! Take a bow!", true, 500); } },
+    haul3:       { dur: 4300, run: function (text) {
+                     cheer(3.8, 1.05);
+                     speak(text || "Three-wicket haul!", true, 450); } },
+    haul5:       { dur: 6000, run: function (text) {
+                     cheer(5.4, 1.3); fanfare();
+                     speak(text || "Five-wicket haul! Outstanding bowling!", true, 500); } },
+    innings:     { dur: 4000, run: function (text) {
+                     cheer(3.5, 0.9);
+                     speak(text || "End of the innings.", false, 450); } },
+    result:      { dur: 8200, run: function (text) {
                      fanfare();
-                     speak(text || "Century! Take a bow!", true, 250); } },
-    haul3:       { dur: 2600, run: function (text) {
-                     crowd(2.3, 0.5, 650, 950); applause(2.2, 90, 0.19);
-                     speak(text || "Three-wicket haul!", true, 200); } },
-    haul5:       { dur: 3600, run: function (text) {
-                     crowd(3.2, 0.7, 600, 1120); applause(3, 150, 0.22);
-                     fanfare();
-                     speak(text || "Five-wicket haul! Outstanding bowling!", true, 250); } },
-    innings:     { dur: 2400, run: function (text) {
-                     crowd(2.1, 0.4, 650, 880); applause(2, 65, 0.16);
-                     speak(text || "End of the innings.", false, 250); } },
-    result:      { dur: 4600, run: function (text) {
-                     fanfare();
-                     crowd(4.2, 0.78, 580, 1200); applause(3.8, 190, 0.22);
-                     speak("And that's the match! " + (text || ""), false, 500); } },
-    motm:        { dur: 3200, run: function (text) {
-                     crowd(2.8, 0.55, 620, 1000); applause(2.7, 130, 0.2);
-                     speak(text || "Man of the Match!", false, 300); } }
+                     cheer(6.8, 1.45); // match-winning roar, longest & loudest
+                     later(function () { if (soundOn) cheer(3.2, 1.1); }, 3400);
+                     speak("And that's the match! " + (text || ""), false, 650); } },
+    motm:        { dur: 5400, run: function (text) {
+                     cheer(4.8, 1.15); fanfare();
+                     speak(text || "Man of the Match!", false, 550); } }
   };
 
   function playEventSound(kind, text) {
@@ -1924,8 +2057,8 @@
     soundBtn.textContent = soundOn ? "🔊 Sound on" : "🔊 Enable sound";
     soundBtn.setAttribute("aria-pressed", soundOn ? "true" : "false");
     soundBtn.setAttribute("aria-label", soundOn
-      ? "Match event sounds are on. Tap to mute."
-      : "Enable match event sounds: coin toss, boundaries, wickets and the result");
+      ? "Loud crowd cheering and match sounds are on. Tap to mute."
+      : "Enable loud crowd cheering and match event sounds: coin toss, boundaries, wickets and the result");
   }
   soundBtn.addEventListener("click", function () {
     if (soundOn) {
@@ -1940,9 +2073,10 @@
     }
     soundOn = true;
     paintSoundBtn();
-    // Prime speech inside the tap (iOS requires it) and confirm audibly.
-    try { coinSound(); } catch (e) { /* noop */ }
-    speak("Sound on! Enjoy the match.", true, 450);
+    // Prime speech inside the tap (iOS requires it) and confirm with a
+    // proper loud cheer so viewers hear exactly what they're getting.
+    try { cheer(2.4, 1.1); } catch (e) { /* noop */ }
+    speak("Sound on! Enjoy the match!", true, 550);
     if (window.speechSynthesis) {
       try { window.speechSynthesis.getVoices(); } catch (e) { /* noop */ }
     }
