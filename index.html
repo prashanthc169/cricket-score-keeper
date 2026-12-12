@@ -902,6 +902,22 @@ td,th{overflow-wrap:anywhere}
   .pad .extras button{height:clamp(42px,5.8svh,50px);min-height:42px}
   .pad .row3 button{height:clamp(46px,6.4svh,54px);min-height:46px}
 }
+
+/* Scorer handoff lock: spectator / handed-back / checking banner
+   replaces the keypad so only the lock holder can score. */
+.lock-banner{margin-top:16px;border:2px solid var(--gold);background:var(--surface);
+  border-radius:var(--radius);padding:16px}
+.lock-banner h2{font-size:19px;line-height:1.25}
+.lock-banner p{margin:8px 0 0;font-size:15px}
+.lock-banner .btn{margin-top:14px;padding:14px;font-size:17px}
+.lock-banner .lock-meta{font-size:13px;color:var(--dim);font-weight:700}
+.handback-btn{width:100%;margin-top:16px;border:1px solid var(--gold);border-radius:var(--radius);
+  padding:14px;font-family:var(--font-display);font-weight:800;color:var(--text);
+  background:var(--surface);min-height:52px}
+.handback-confirm{border:2px solid var(--gold);background:var(--surface);
+  border-radius:var(--radius);padding:14px;margin-top:16px}
+.handback-confirm p{margin:0;font-weight:700}
+.handback-confirm .action-row{margin-top:12px}
 </style>
 </head>
 <body>
@@ -2540,6 +2556,13 @@ function liveStateJson(state) {
     overByOver: obo,
     playerStats: buildPlayerStats(state),
     manOfTheMatch: d.matchComplete ? computeManOfTheMatch(state) : null,
+    /* Handoff lock + the full match state (compressed, same encoding
+       as a transfer link) so the previous scorer's phone can mirror
+       the score live while locked out, and resume from the exact
+       latest state when scoring is handed back. The public live
+       viewer ignores these extra fields. */
+    scorerLock: scorerLockForPublish(state),
+    scorerState: scorerStatePayloadFor(state),
   });
 }
 
@@ -2763,7 +2786,12 @@ function decodeTransferPayload(payload) {
 function transferLinkFor(state) {
   ensureMatchId(state); // the ID travels with the match to the next scorer
   if (state === match) saveLocal();
-  return encodeTransferPayload(state).then(function (payload) {
+  /* The link carries the lock handoff: whoever opens it claims
+     scoring, and this phone drops to watching live. */
+  var outgoing = cloneState(state);
+  delete outgoing.scorerHandoff;
+  outgoing.scorerHandoff = { from: scorerId(), at: Date.now() };
+  return encodeTransferPayload(outgoing).then(function (payload) {
     /* Canonical scorer URL for wherever this copy runs — on GitHub
        Pages that is https://prashanthc169.github.io/cricket-score-keeper/
        (index.html stripped so the link stays clean). */
@@ -3245,8 +3273,19 @@ function loadLocalState() {
 
 /** Apply a state change: autosave synchronously, then re-render. */
 function update(next) {
+  ensureMatchId(next);
+  if (match && next.matchId === match.matchId &&
+      (isLockedOut() || scorerLock.mode === "checking")) {
+    /* Another scorer holds the lock (or we're still checking):
+       this phone watches live and must not score or publish. */
+    showToast("👀 Other scorer is scoring — you're watching live.");
+    render();
+    return;
+  }
+  if (!match || next.matchId !== match.matchId) {
+    setLockMode(next.matchId, "owner", scorerId(), Date.now(), false);
+  }
   match = next;
-  ensureMatchId(match);
   upsertSavedMatch(match, true);
   saveLocal();
   schedulePublish(); // every scoring change publishes (debounced)
@@ -3331,6 +3370,11 @@ function liveStatusClass() {
     : livePub.status === "publishing" ? "is-publishing" : "is-offline";
 }
 function liveStatusText() {
+  if (isLockedOut()) {
+    return scorerLock.mode === "released"
+      ? "🟡 Scoring handed back — tap Resume scoring to take over"
+      : "👀 Other scorer is scoring — you're watching live";
+  }
   if (livePub.stopped) {
     return "⚪ Live sharing stopped — watchers see the last published score";
   }
@@ -3359,6 +3403,9 @@ function liveStatusHtml() {
    and printed URL on the scoring screen. Tap opens the share
    sheet: copy the link again, or stop / resume sharing. */
 function liveIndicatorLabel() {
+  if (isLockedOut()) {
+    return scorerLock.mode === "released" ? "● Handed back" : "● Watching";
+  }
   if (livePub.stopped) return "○ Live off";
   return (livePub.status === "live" || livePub.status === "publishing")
     ? "● Live" : "○ Live";
@@ -3387,7 +3434,7 @@ function refreshLiveIndicator() {
   }
 }
 function stopLiveSharing() {
-  if (!match) return;
+  if (!match || isLockedOut()) return; // watcher can't stop the scorer's feed
   livePub.stopped = true;
   livePub.stoppedFor = match.matchId;
   livePub.pending = null;
@@ -3396,6 +3443,7 @@ function stopLiveSharing() {
   setLiveStatus("idle");
 }
 function resumeLiveSharing() {
+  if (isLockedOut() || scorerLock.mode === "checking") return;
   livePub.stopped = false;
   livePub.stoppedFor = "";
   schedulePublish(true);
@@ -3409,6 +3457,30 @@ function setLiveStatus(status) {
 function schedulePublish(immediate) {
   if (!match) return;
   ensureMatchId(match);
+  if (scorerLock.matchId !== match.matchId) {
+    beginLockCheck(); // never publish before knowing who holds the lock
+    return;
+  }
+  if (scorerLock.mode === "checking" &&
+      scorerLock.matchId === match.matchId) return; // don't clobber the holder
+  if (isLockedOut()) {
+    /* The one publish a locked-out phone may make: the final
+       hand-back release. After that it never publishes again
+       until it claims scoring back. */
+    var releasing = scorerLock.mode === "released" &&
+      scorerLock.handedBack && !scorerLock.releaseQueued;
+    if (!releasing) return;
+  }
+  /* Never publish a stale full-state snapshot alongside a fresh
+     score: wait the few ms compression takes, then queue. */
+  if (scorerStateCache.matchId !== match.matchId ||
+      scorerStateCache.json !== matchStateJsonForSync(match)) {
+    refreshScorerStatePayload(match, function () {
+      schedulePublish(immediate);
+    });
+    return;
+  }
+  if (isLockedOut()) scorerLock.releaseQueued = true;
   if (livePub.stopped && livePub.stoppedFor === match.matchId) return;
   if (livePub.stopped) { livePub.stopped = false; livePub.stoppedFor = ""; }
   if (livePub.matchId !== match.matchId) {
@@ -3445,6 +3517,15 @@ function flushPublish() {
     return;
   }
   var payload = livePub.pending;
+  if (match && payload.matchId === match.matchId &&
+      (isLockedOut() || scorerLock.mode === "checking")) {
+    var queuedLock = null;
+    try { queuedLock = JSON.parse(payload.state).scorerLock; }
+    catch (e) { queuedLock = null; }
+    var isRelease = queuedLock && queuedLock.released &&
+      queuedLock.id === scorerId();
+    if (!isRelease) { livePub.pending = null; return; }
+  }
   livePub.pending = null;
   livePub.inFlight = true;
   setLiveStatus("publishing");
@@ -3476,11 +3557,517 @@ function flushPublish() {
 window.addEventListener("online", function () {
   livePub.attempts = 0;
   if (livePub.pending) flushPublish();
-  else if (match) schedulePublish(true);
+  else if (match && !isLockedOut()) schedulePublish(true);
+  pollScorerLock();
 });
 window.addEventListener("pagehide", function () {
   if (livePub.pending && BRIDGE_URL && !livePub.inFlight) flushPublish();
 });
+
+
+/* ------------------------------------------- scorer handoff lock
+   One scorer at a time, enforced across phones through the same
+   live sheet the public viewer reads:
+   - every device has a scorerId; the active scorer publishes
+     scorerLock {id, heartbeat, released} plus the full match state
+     (compressed) inside the live JSON on every ball and as a
+     30s heartbeat;
+   - a transfer link/QR carries a handoff marker: opening it claims
+     the lock and publishes immediately;
+   - every other phone with the match open polls the sheet every
+     ~7s (gviz JSONP, same read path as the live page). Seeing a
+     lock that isn't theirs switches them to spectator mode: the
+     score mirrors live from the published full state, the keypad
+     is replaced by a watching banner, and they never publish;
+   - "End scoring / Hand back" publishes the final state with
+     released:true; the other phone then gets a Resume scoring
+     button, and tapping it claims the lock from the latest state;
+   - a lock with no heartbeat for over 2 minutes is stale and can
+     be taken over (with an inline confirm), so a dead phone never
+     bricks the scorebook. */
+
+var LIVE_SHEET_ID = "186bvfSD-ekdN1HbeXh8WhwnihvnYnlm4aXF-iY2uOyc";
+var SCORER_ID_KEY = "cricket-scorer-device-id-v1";
+var LOCK_STORE_KEY = "cricket-scorer-lock-v1";
+var LOCK_POLL_MS = 7000;
+var LOCK_HEARTBEAT_MS = 30000;
+var LOCK_STALE_MS = 120000;
+
+var scorerLock = {
+  matchId: "",
+  mode: "owner",       // owner | checking | spectator | released
+  holderId: "",
+  heartbeat: 0,        // holder's last heartbeat (ms epoch)
+  remoteUpdatedAt: 0,  // last published updatedAt seen (ms epoch)
+  remoteSummary: "",   // score line when no full state was published
+  handedBack: false,   // I released it (vs. they did)
+  releaseQueued: false,
+  confirmTakeover: false,
+  confirmHandback: false,
+  lastAppliedPayload: "",
+  pollInFlight: false,
+};
+var scorerStateCache = { matchId: "", json: "", payload: null };
+var cachedScorerId = "";
+
+function scorerId() {
+  if (cachedScorerId) return cachedScorerId;
+  try {
+    cachedScorerId = localStorage.getItem(SCORER_ID_KEY) || "";
+  } catch (e) { cachedScorerId = ""; }
+  if (!/^[a-z0-9]{8,24}$/.test(cachedScorerId)) {
+    cachedScorerId = newMatchId() + newMatchId();
+    try { localStorage.setItem(SCORER_ID_KEY, cachedScorerId); }
+    catch (e) { /* private mode: id lasts this session */ }
+  }
+  return cachedScorerId;
+}
+function isLockedOut() {
+  return !!match && scorerLock.matchId === match.matchId &&
+    (scorerLock.mode === "spectator" || scorerLock.mode === "released");
+}
+function lockIsStale() {
+  var last = Math.max(scorerLock.heartbeat || 0,
+    scorerLock.remoteUpdatedAt || 0);
+  return scorerLock.mode === "spectator" && last > 0 &&
+    Date.now() - last > LOCK_STALE_MS;
+}
+function persistLock() {
+  if (!scorerLock.matchId || scorerLock.mode === "checking") return;
+  try {
+    var all = {};
+    try { all = JSON.parse(localStorage.getItem(LOCK_STORE_KEY) || "{}"); }
+    catch (e) { all = {}; }
+    if (!isPlainObject(all)) all = {};
+    all[scorerLock.matchId] = {
+      mode: scorerLock.mode,
+      holderId: scorerLock.holderId,
+      heartbeat: scorerLock.heartbeat,
+      handedBack: !!scorerLock.handedBack,
+    };
+    localStorage.setItem(LOCK_STORE_KEY, JSON.stringify(all));
+  } catch (e) { /* lock still works for this session */ }
+}
+function storedLock(matchId) {
+  try {
+    var all = JSON.parse(localStorage.getItem(LOCK_STORE_KEY) || "{}");
+    return isPlainObject(all) && isPlainObject(all[matchId])
+      ? all[matchId] : null;
+  } catch (e) { return null; }
+}
+function setLockMode(matchId, mode, holderId, heartbeat, handedBack) {
+  var wasLocked = isLockedOut();
+  scorerLock.matchId = matchId || "";
+  scorerLock.mode = mode;
+  scorerLock.holderId = holderId || "";
+  if (heartbeat) scorerLock.heartbeat = heartbeat;
+  scorerLock.handedBack = !!handedBack;
+  if (mode === "owner") {
+    scorerLock.releaseQueued = false;
+    scorerLock.confirmTakeover = false;
+    scorerLock.confirmHandback = false;
+  }
+  persistLock();
+  if (mode === "spectator" || mode === "released") {
+    if (typeof livePub !== "undefined") {
+      livePub.pending = null;
+      if (livePub.timer) { clearTimeout(livePub.timer); livePub.timer = 0; }
+    }
+  }
+  if (!wasLocked && isLockedOut() && ui.sheet.kind !== "share") {
+    ui.sheet = { kind: "none" }; // scoring sheets close on lock loss
+    ui.qrFull = false;
+  }
+  refreshLiveIndicator();
+}
+
+/* Full-state snapshot for sync, compressed like a transfer payload
+   so the live JSON stays small enough for one sheet cell. */
+function matchStateJsonForSync(state) {
+  var clean = cloneState(state);
+  delete clean.scorerHandoff;
+  return JSON.stringify(clean);
+}
+function refreshScorerStatePayload(state, done) {
+  var json;
+  try { json = matchStateJsonForSync(state); }
+  catch (e) { if (done) done(); return; }
+  if (scorerStateCache.matchId === state.matchId &&
+      scorerStateCache.json === json && scorerStateCache.payload) {
+    if (done) done();
+    return;
+  }
+  encodeTransferPayload(JSON.parse(json)).then(function (payload) {
+    scorerStateCache = { matchId: state.matchId, json: json, payload: payload };
+    if (done) done();
+  }).catch(function () {
+    scorerStateCache = { matchId: state.matchId, json: json, payload: null };
+    if (done) done();
+  });
+}
+function scorerStatePayloadFor(state) {
+  if (!state || !match || state.matchId !== match.matchId) return null;
+  if (scorerLock.matchId !== state.matchId) return null;
+  if (scorerLock.mode !== "owner" &&
+      !(scorerLock.mode === "released" && scorerLock.handedBack)) {
+    return null; // watchers never publish state
+  }
+  return scorerStateCache.matchId === state.matchId
+    ? scorerStateCache.payload : null;
+}
+function scorerLockForPublish(state) {
+  if (!state || !match || state.matchId !== match.matchId ||
+      scorerLock.matchId !== state.matchId) return null;
+  if (scorerLock.mode === "owner") {
+    return { id: scorerId(), heartbeat: Date.now(), released: false };
+  }
+  if (scorerLock.mode === "released" && scorerLock.handedBack) {
+    return { id: scorerId(), heartbeat: Date.now(), released: true };
+  }
+  return null;
+}
+
+/** Claim scoring on this phone and publish the claim at once, so
+ *  the previous scorer's phone locks itself within one poll. */
+function claimScoring(message) {
+  if (!match) return;
+  ensureMatchId(match);
+  setLockMode(match.matchId, "owner", scorerId(), Date.now(), false);
+  if (livePub.stopped && livePub.stoppedFor === match.matchId) {
+    livePub.stopped = false; livePub.stoppedFor = "";
+  }
+  schedulePublish(true);
+  if (message) showToast(message);
+  render();
+}
+/** End scoring here: publish the final state with the lock
+ *  released, then watch like everyone else until resumed. */
+function handBackScoring() {
+  if (!match || isLockedOut()) return;
+  scorerLock.confirmHandback = false;
+  setLockMode(match.matchId, "released", scorerId(), Date.now(), true);
+  scorerLock.releaseQueued = false;
+  if (livePub.stopped && livePub.stoppedFor === match.matchId) {
+    livePub.stopped = false; livePub.stoppedFor = "";
+  }
+  schedulePublish(true); // the one allowed locked-out publish
+  showToast("✋ Scoring handed back — the other phone can resume now.");
+  render();
+}
+/** Resume after a hand-back (or take over a stale lock): fetch the
+ *  very latest published state first so no ball is overwritten. */
+function resumeScoring(takeover) {
+  if (!match) return;
+  var matchId = match.matchId;
+  fetchLivePayload(matchId, function (payload) {
+    if (!match || match.matchId !== matchId) return;
+    var lock = payload && isPlainObject(payload.scorerLock)
+      ? payload.scorerLock : null;
+    var freshOther = lock && lock.id && lock.id !== scorerId() &&
+      !lock.released &&
+      Date.now() - (Number(lock.heartbeat) || 0) <= LOCK_STALE_MS;
+    if (freshOther) {
+      applyRemotePayload(payload, function () {
+        setLockMode(matchId, "spectator", lock.id,
+          Number(lock.heartbeat) || 0, false);
+        showToast("👀 Other scorer is scoring — you're watching live.");
+        render();
+      });
+      return;
+    }
+    applyRemotePayload(payload, function () {
+      claimScoring(takeover
+        ? "🏏 You took over scoring — the other phone is watching live."
+        : "🏏 You're scoring again — the other phone is watching live.");
+    });
+  });
+}
+
+/** Read one match's published live JSON back from the sheet
+ *  (gviz JSONP — the exact path the public live page uses).
+ *  cb(payload|null, failed). A missing tab / wrong matchId is
+ *  payload null, not a failure. */
+function fetchLivePayload(matchId, cb) {
+  var callbackName = "__cricketLockCb" + Date.now() + "_" +
+    Math.floor(Math.random() * 1e9);
+  var script = document.createElement("script");
+  var done = false;
+  var timer = setTimeout(function () { finish(null, true); }, 6000);
+  function finish(payload, failed) {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    try { delete window[callbackName]; }
+    catch (e) { window[callbackName] = undefined; }
+    if (script.parentNode) script.parentNode.removeChild(script);
+    cb(payload, failed);
+  }
+  window[callbackName] = function (resp) {
+    if (resp && resp.status === "error") { finish(null, false); return; }
+    var raw = null;
+    try {
+      var rows = resp && resp.table && resp.table.rows;
+      var cell = rows && rows[0] && rows[0].c && rows[0].c[0];
+      if (cell) raw = cell.v != null ? cell.v : cell.f;
+    } catch (e) { raw = null; }
+    if (raw == null || String(raw).trim() === "") {
+      finish(null, false); return;
+    }
+    try {
+      var payload = typeof raw === "string" ? JSON.parse(raw) : raw;
+      /* gviz falls back to the first tab for a missing tab, so the
+         payload's own matchId is the only proof it's this match. */
+      if (!payload || String(payload.matchId || "") !== matchId) {
+        finish(null, false); return;
+      }
+      finish(payload, false);
+    } catch (e) { finish(null, false); }
+  };
+  script.onerror = function () { finish(null, true); };
+  script.src = "https://docs.google.com/spreadsheets/d/" + LIVE_SHEET_ID +
+    "/gviz/tq?tqx=out:json;responseHandler:" + callbackName +
+    "&headers=0&sheet=" + encodeURIComponent(matchId) +
+    "&range=A1&_=" + Date.now();
+  document.head.appendChild(script);
+}
+
+/** Mirror the published full state onto this phone (spectator /
+ *  handed-back sync). cb runs after applying or deciding not to. */
+function applyRemotePayload(payload, cb) {
+  cb = cb || function () {};
+  if (!payload || !match ||
+      String(payload.matchId || "") !== match.matchId) { cb(); return; }
+  scorerLock.remoteUpdatedAt = Date.parse(payload.updatedAt || "") || 0;
+  var summary = "";
+  try {
+    summary = (payload.innings || []).map(function (inn) {
+      var team = inn.battingTeam === "B"
+        ? (payload.match || {}).teamB : (payload.match || {}).teamA;
+      return (team || "Team") + " " + inn.runs + "/" + inn.wickets +
+        " (" + inn.oversText + " ov)";
+    }).join(" · ");
+  } catch (e) { summary = ""; }
+  scorerLock.remoteSummary = summary;
+  var encoded = typeof payload.scorerState === "string"
+    ? payload.scorerState : "";
+  if (!encoded || encoded === scorerLock.lastAppliedPayload) { cb(); return; }
+  var matchId = match.matchId;
+  decodeTransferPayload(encoded).then(function (state) {
+    if (!state || !match || match.matchId !== matchId ||
+        state.matchId !== matchId) { cb(); return; }
+    delete state.scorerHandoff;
+    scorerLock.lastAppliedPayload = encoded;
+    scorerStateCache = {
+      matchId: matchId, json: matchStateJsonForSync(state),
+      payload: encoded,
+    };
+    if (JSON.stringify(state) !== JSON.stringify(match)) {
+      match = upsertSavedMatch(state, true);
+      saveLocal();
+    }
+    cb();
+  }).catch(function () { cb(); });
+}
+
+/** One lock poll: reconcile this phone's mode with the sheet. */
+function pollScorerLock() {
+  if (!match || ui.view === "wizard" || scorerLock.pollInFlight) return;
+  ensureMatchId(match);
+  var matchId = match.matchId;
+  scorerLock.pollInFlight = true;
+  fetchLivePayload(matchId, function (payload, failed) {
+    scorerLock.pollInFlight = false;
+    if (!match || match.matchId !== matchId) return;
+    var prevMode = scorerLock.mode;
+    if (failed) {
+      /* Offline: a checking phone assumes scoring (ground rules —
+         scoring must work with no signal); a watcher stays locked. */
+      if (prevMode === "checking") {
+        setLockMode(matchId, "owner", scorerId(), Date.now(), false);
+        schedulePublish(true);
+        render();
+      }
+      return;
+    }
+    var lock = payload && isPlainObject(payload.scorerLock)
+      ? payload.scorerLock : null;
+    if (!lock || !lock.id) {
+      /* Nothing published yet, or an older scorer version without
+         the lock. A watcher stays watching (score line still
+         syncs); a checking phone takes scoring. */
+      if (prevMode === "checking") {
+        setLockMode(matchId, "owner", scorerId(), Date.now(), false);
+        schedulePublish(true);
+        render();
+      } else if (prevMode === "spectator" || prevMode === "released") {
+        applyRemotePayload(payload, function () { render(); });
+      }
+      return;
+    }
+    var heartbeat = Number(lock.heartbeat) || 0;
+    if (lock.released) {
+      var mine = lock.id === scorerId();
+      applyRemotePayload(payload, function () {
+        if (prevMode !== "released") {
+          setLockMode(matchId, "released", lock.id, heartbeat, mine);
+          if (!mine) {
+            showToast("✋ Scoring handed back — tap Resume scoring.");
+          }
+        } else {
+          scorerLock.heartbeat = heartbeat;
+          persistLock();
+        }
+        render();
+      });
+      return;
+    }
+    if (lock.id === scorerId()) {
+      if (prevMode !== "owner") {
+        applyRemotePayload(payload, function () {
+          setLockMode(matchId, "owner", scorerId(), Date.now(), false);
+          render();
+        });
+      }
+      return;
+    }
+    /* Someone else holds the lock: mirror their score, lock the
+       keypad, and never publish over them. */
+    applyRemotePayload(payload, function () {
+      var firstLock = prevMode !== "spectator";
+      setLockMode(matchId, "spectator", lock.id, heartbeat, false);
+      if (firstLock) {
+        showToast("👀 Other scorer is scoring — you're watching live.");
+      }
+      render();
+    });
+  });
+}
+
+/** Opening a match: restore the known lock mode at once (a watcher
+ *  who refreshes stays locked), otherwise check the sheet before
+ *  scoring/publishing so two phones can't both claim. */
+function beginLockCheck() {
+  if (!match) return;
+  ensureMatchId(match);
+  var stored = storedLock(match.matchId);
+  scorerLock.confirmTakeover = false;
+  scorerLock.confirmHandback = false;
+  scorerLock.remoteSummary = "";
+  if (stored && (stored.mode === "spectator" ||
+      stored.mode === "released")) {
+    setLockMode(match.matchId, stored.mode, stored.holderId || "",
+      Number(stored.heartbeat) || 0, !!stored.handedBack);
+    if (stored.mode === "released" && stored.handedBack) {
+      scorerLock.releaseQueued = true; // already published the release
+    }
+  } else if (scorerLock.matchId !== match.matchId ||
+      scorerLock.mode !== "owner") {
+    scorerLock.matchId = match.matchId;
+    scorerLock.mode = "checking";
+    scorerLock.holderId = "";
+  }
+  pollScorerLock();
+}
+
+setInterval(pollScorerLock, LOCK_POLL_MS);
+setInterval(function () {
+  /* Heartbeat: the active scorer republishes every 30s so the
+     watching phone knows the lock is alive (and can take over
+     after 2 silent minutes). */
+  if (match && scorerLock.matchId === match.matchId &&
+      scorerLock.mode === "owner" && match.phase !== "finished") {
+    schedulePublish(true);
+  }
+}, LOCK_HEARTBEAT_MS);
+document.addEventListener("visibilitychange", function () {
+  if (document.visibilityState === "visible") pollScorerLock();
+});
+
+function lockAgoText() {
+  var last = Math.max(scorerLock.heartbeat || 0,
+    scorerLock.remoteUpdatedAt || 0);
+  if (!last) return "";
+  var secs = Math.max(0, Math.round((Date.now() - last) / 1000));
+  if (secs < 10) return "updated just now";
+  if (secs < 60) return "updated " + secs + "s ago";
+  var mins = Math.floor(secs / 60);
+  return "updated " + mins + " min ago";
+}
+function lockBannerHtml() {
+  if (scorerLock.mode === "checking") {
+    return '<section class="lock-banner" role="status">' +
+      "<h2>🔎 Checking who's scoring…</h2>" +
+      "<p>One moment — making sure no other phone is scoring this " +
+      "match before the keypad unlocks.</p></section>";
+  }
+  if (scorerLock.mode === "released") {
+    return '<section class="lock-banner" role="status">' +
+      "<h2>✋ Scoring handed back</h2>" +
+      "<p>" + (scorerLock.handedBack
+        ? "You ended scoring on this phone. The score above is the " +
+          "latest — resume anytime to take the scorebook back."
+        : "The other scorer has ended scoring. The score above is " +
+          "up to date — resume to continue from exactly here.") +
+      "</p>" +
+      (scorerLock.remoteSummary
+        ? '<p class="lock-meta tnum">' + esc(scorerLock.remoteSummary) +
+          (lockAgoText() ? " · " + lockAgoText() : "") + "</p>" : "") +
+      '<button type="button" class="btn btn-accent btn-block" ' +
+      'data-act="resume-scoring">🏏 Resume scoring</button></section>';
+  }
+  var stale = lockIsStale();
+  var h = '<section class="lock-banner" role="status">' +
+    "<h2>👀 Other scorer is scoring — you're watching live</h2>" +
+    "<p>The score updates here automatically as they score. Scoring " +
+    "is locked on this phone so the scorebooks can't split. When " +
+    "they tap <strong>End scoring / Hand back</strong>, a " +
+    "<strong>Resume scoring</strong> button appears here.</p>";
+  if (scorerLock.remoteSummary || lockAgoText()) {
+    h += '<p class="lock-meta tnum">' +
+      esc(scorerLock.remoteSummary) +
+      (scorerLock.remoteSummary && lockAgoText() ? " · " : "") +
+      lockAgoText() + "</p>";
+  }
+  if (stale && !scorerLock.confirmTakeover) {
+    h += "<p><strong>No update for over 2 minutes</strong> — their " +
+      "phone may be off or out of signal.</p>" +
+      '<button type="button" class="btn btn-gold btn-block" ' +
+      'data-act="takeover">Take over scoring</button>';
+  }
+  if (stale && scorerLock.confirmTakeover) {
+    h += "<p><strong>Take over scoring?</strong> Only do this if " +
+      "they've stopped — if they're still scoring, the scorebooks " +
+      "will split.</p>" +
+      '<div class="action-row">' +
+      '<button type="button" class="btn btn-gold" ' +
+      'data-act="takeover-confirm">Yes, take over</button>' +
+      '<button type="button" class="btn btn-ghost" ' +
+      'data-act="takeover-cancel">Keep watching</button></div>';
+  }
+  return h + "</section>";
+}
+function handbackHtml() {
+  if (scorerLock.confirmHandback) {
+    return '<div class="handback-confirm" role="alertdialog" ' +
+      'aria-label="Confirm ending scoring on this phone">' +
+      "<p>End scoring on this phone and hand it back?</p>" +
+      '<p class="small dim" style="font-weight:400;margin-top:4px">' +
+      "The latest score is published, this phone switches to " +
+      "watching live, and the other phone gets a Resume scoring " +
+      "button. You can resume again from here too.</p>" +
+      '<div class="action-row">' +
+      '<button type="button" class="btn btn-gold" ' +
+      'data-act="handback-confirm">Yes, hand back</button>' +
+      '<button type="button" class="btn btn-ghost" ' +
+      'data-act="handback-cancel">Keep scoring</button></div></div>';
+  }
+  return '<button type="button" class="handback-btn" data-act="handback" ' +
+    'aria-label="End scoring on this phone and hand the scorebook back">' +
+    "✋ End scoring / Hand back</button>" +
+    '<p class="small dim" style="text-align:center;margin:6px 0 0">' +
+    "Finished your stint? Hand scoring back — the other phone can " +
+    "resume from the latest score, and this phone watches live.</p>";
+}
 
 /* ------------------------------------------------- installable (PWA)
    Apple/Android-standard installable app. On GitHub Pages the real
@@ -4495,7 +5082,7 @@ function openSavedMatch(id) {
   ui.confirmDeleteId = "";
   ui.notice = "";
   saveLocal();
-  schedulePublish(); // this match is the live one again
+  beginLockCheck(); // watcher stays locked; scorer reclaims after check
   render();
 }
 function deleteSavedMatch(id) {
@@ -4512,7 +5099,7 @@ function deleteSavedMatch(id) {
   ui.notice = state.teamA + " vs " + state.teamB +
     " deleted from this device.";
   saveLocal();
-  if (match) schedulePublish();
+  if (match) beginLockCheck();
   render();
 }
 
@@ -4635,7 +5222,7 @@ function importBackupText(text, sourceLabel) {
     (savedMatches.length === 1 ? "" : "es") + " saved here now.";
   blockEmptySave = false;
   saveLocal();
-  if (match) schedulePublish();
+  if (match) beginLockCheck();
   render();
   if (restoreTransferSheet && match && ui.view === "match") {
     restoreTransferSheet = false;
@@ -4649,7 +5236,9 @@ function homeHtml() {
     "<p>Ball-by-ball cricket scoring with ICC rules. Every match gets its own " +
     "<strong>live link</strong> — share it and friends follow along ball by ball. " +
     "Tap <strong>Transfer scoring</strong> to send the scorebook to someone else; " +
-    "they continue from exactly where you left off, publishing to the same live link.</p></section>";
+    "they continue from exactly where you left off, publishing to the same live link. " +
+    "Your phone then watches live with its keypad locked, until they hand " +
+    "scoring back and you tap <strong>Resume scoring</strong>.</p></section>";
 
   h += installBannerHtml();
 
@@ -4986,7 +5575,8 @@ function scorebugHtml(d, current) {
     "</p></div>";
   /* This-over pills and swap share one row; the row is always
      rendered while live so scoring a ball never shifts layout. */
-  if (state.phase === "live" && !current.complete) {
+  if (state.phase === "live" && !current.complete &&
+      !isLockedOut() && scorerLock.mode !== "checking") {
     h += '<div class="scorebug-foot"><div class="this-over" aria-label="This over">' +
       '<span class="cap">THIS OVER</span>' +
       (current.thisOver.length > 0
@@ -5765,7 +6355,7 @@ function finishedHtml(d) {
   h += '<p class="small dim">Full scorecard and player stats are in the tabs above. ' +
     "The final result stands on this match's live link — share it with anyone " +
     "who missed the finish.</p>";
-  if (ended) {
+  if (ended && !isLockedOut()) {
     h += '<button type="button" class="btn btn-accent btn-block" data-act="resume-match" ' +
       'style="margin-top:8px;padding:14px;font-size:17px">↩ Resume match — ended by mistake</button>' +
       '<p class="small dim">Resuming reopens scoring exactly where it stopped and clears this result.</p>';
@@ -5776,11 +6366,12 @@ function finishedHtml(d) {
     (ui.pdfStatus
       ? '<p class="small dim" role="status" style="margin:8px 0 0">' + esc(ui.pdfStatus) + "</p>"
       : "") +
-    (totalEvents > 0
+    (totalEvents > 0 && !isLockedOut()
       ? '<div class="action-row"><button type="button" class="btn btn-ghost" data-act="undo">Undo last ball</button></div>'
       : "") +
     '<div class="small-actions center">' +
-    '<button type="button" class="text-btn" data-act="open-transfer">⇄ Transfer scoring</button>' +
+    (isLockedOut() ? "" :
+      '<button type="button" class="text-btn" data-act="open-transfer">⇄ Transfer scoring</button>') +
     '<button type="button" class="text-btn" data-act="open-share">📡 Share live</button>' +
     "</div>" +
     "</section>";
@@ -6572,12 +7163,18 @@ function matchHtml() {
     }).join("") + "</div></div>";
 
   h += '<div class="pane pane-controls">';
-  if (state.phase === "live" && !needBowler) {
-    h += scoringPadHtml(current, totalEvents);
+  var locked = isLockedOut() || scorerLock.mode === "checking";
+  if (locked && state.phase !== "finished") {
+    h += lockBannerHtml(); // keypad replaced while watching
+  } else {
+    if (locked) h += lockBannerHtml();
+    if (state.phase === "live" && !needBowler) {
+      h += scoringPadHtml(current, totalEvents);
+    }
+    if (needBowler) h += nextBowlerHtml(d, current);
+    if (state.phase === "inningsBreak") h += secondInningsHtml(current);
+    if (state.phase === "finished") h += finishedHtml(d);
   }
-  if (needBowler) h += nextBowlerHtml(d, current);
-  if (state.phase === "inningsBreak") h += secondInningsHtml(current);
-  if (state.phase === "finished") h += finishedHtml(d);
   h += "</div></div>";
 
   /* Footer area below the fold: match meta plus small text
@@ -6589,24 +7186,27 @@ function matchHtml() {
     (state.toss ? " · " + esc(teamName(state, state.toss.winnerTeam)) +
       " won the toss and chose to " + state.toss.decision : "") + "</p>" +
     '<div class="small-actions">' +
-    '<button type="button" class="text-btn" data-act="open-transfer">⇄ Transfer scoring</button>' +
+    (locked ? "" :
+      '<button type="button" class="text-btn" data-act="open-transfer">⇄ Transfer scoring</button>') +
     '<button type="button" class="text-btn" data-act="open-share">📡 Share live</button>' +
-    '<button type="button" class="text-btn" data-act="toggle-shot-prompt">' +
-    (ui.shotPrompt !== false ? "🎯 Shot prompts on" : "🎯 Shot prompts off") +
-    "</button>" +
-    '<button type="button" class="text-btn" data-act="open-shot-last">' +
-    "✏️ Map last ball</button>" +
+    (locked ? "" :
+      '<button type="button" class="text-btn" data-act="toggle-shot-prompt">' +
+      (ui.shotPrompt !== false ? "🎯 Shot prompts on" : "🎯 Shot prompts off") +
+      "</button>" +
+      '<button type="button" class="text-btn" data-act="open-shot-last">' +
+      "✏️ Map last ball</button>") +
     "</div></div>";
 
   h += '<div class="controls-extra">';
-  if (state.phase === "live") {
+  if (!locked) h += handbackHtml();
+  if (!locked && state.phase === "live") {
     h += '<button type="button" class="declare-btn" data-act="open-declare" ' +
       'aria-label="Declare innings — close this innings at the current score">' +
       "📣 Declare innings…</button>" +
       '<p class="small dim" style="text-align:center;margin:6px 0 0">The batting captain ' +
       "closes the innings now at " + current.runs + "/" + current.wickets + ".</p>";
   }
-  if (state.phase !== "finished") {
+  if (!locked && state.phase !== "finished") {
     h += '<button type="button" class="end-match-btn" data-act="open-end" ' +
       'aria-label="End match early — bad weather, bad light, time up and other reasons">' +
       "🏁 End match early…</button>" +
@@ -7036,14 +7636,24 @@ function qrFullHtml() {
 }
 
 function transferSheetHtml() {
+  if (isLockedOut()) {
+    return sheetShell("Transfer scoring",
+      '<p class="notice" style="margin-top:10px"><strong>Other scorer ' +
+      "is scoring — you're watching live.</strong> The score updates " +
+      "here automatically. When they hand scoring back, tap " +
+      "<strong>Resume scoring</strong> to take over.</p>");
+  }
   var body = '<p class="small dim">Hand scoring to the next scorer: they scan ' +
     "the QR code below, or open the transfer link — no app, no sign-in — and " +
     "continue from exactly where you left off: score, players, overs, " +
     "everything. The match keeps its identity, so their scoring publishes " +
     "to the same live link your watchers already have.</p>" +
     '<p class="notice" style="margin-top:10px"><strong>One scorer at a time.</strong> ' +
-    "Once they start, stop scoring on this phone so the scorebooks don't split. " +
-    "They can transfer it back the same way.</p>";
+    "As soon as they open it, this phone switches to watching live — " +
+    "the score keeps updating here, but the keypad locks so the " +
+    "scorebooks can't split. When they tap <strong>End scoring / " +
+    "Hand back</strong>, you'll get a <strong>Resume scoring</strong> " +
+    "button to take over from the latest score. Keep live sharing on while scoring so the other phone stays in sync.</p>";
   if (ui.transferLink) {
     body += transferQrHtml() +
       '<p class="notice" style="margin-top:14px">Or send the link. Shares as: <strong>' +
@@ -7175,7 +7785,10 @@ function shareSheetHtml() {
         'style="margin-top:10px;padding:14px;font-size:17px">Share live link</button>'
       : "") +
     liveStatusHtml();
-  if (livePub.stopped) {
+  if (isLockedOut()) {
+    body += '<p class="small dim">The other scorer is publishing ' +
+      "this feed — it keeps updating while they score.</p>";
+  } else if (livePub.stopped) {
     body += '<button type="button" class="btn btn-accent btn-block" data-act="resume-live" ' +
       'style="margin-top:14px;padding:14px;font-size:17px">Resume live sharing</button>';
   } else {
@@ -7395,6 +8008,23 @@ document.addEventListener("click", function (e) {
   if (!el) return;
   var act = el.getAttribute("data-act");
   var w = ui.wiz;
+
+  /* Handoff lock: while another scorer holds it (or we're still
+     checking), every scoring action is refused on this phone. */
+  var scoringActs = ["ball", "swap-strike", "undo", "sheet",
+    "extras-record", "extras-wicket", "custom-record", "wk-confirm",
+    "ret-confirm-batsman", "ret-confirm-bowler", "retire-bowler-mark",
+    "nb-pick", "nb-confirm", "si-start", "open-declare",
+    "declare-confirm", "open-end", "end-confirm", "resume-match",
+    "open-transfer", "open-shot-last", "shot-save", "stop-live",
+    "resume-live", "handback", "handback-confirm"];
+  if (match && (isLockedOut() || scorerLock.mode === "checking") &&
+      scoringActs.indexOf(act) !== -1) {
+    showToast(scorerLock.mode === "checking"
+      ? "🔎 Checking who's scoring…"
+      : "👀 Other scorer is scoring — you're watching live.");
+    return;
+  }
 
   switch (act) {
     /* home */
@@ -7691,6 +8321,21 @@ document.addEventListener("click", function (e) {
       ui.analysis.wicket = el.getAttribute("data-label") || "";
       ui.analysis.wicketMatch = el.getAttribute("data-match") || "";
       render(); break;
+    /* scorer handoff lock */
+    case "handback":
+      scorerLock.confirmHandback = true; render(); break;
+    case "handback-cancel":
+      scorerLock.confirmHandback = false; render(); break;
+    case "handback-confirm": handBackScoring(); break;
+    case "resume-scoring": resumeScoring(false); break;
+    case "takeover":
+      scorerLock.confirmTakeover = true; render(); break;
+    case "takeover-cancel":
+      scorerLock.confirmTakeover = false; render(); break;
+    case "takeover-confirm":
+      scorerLock.confirmTakeover = false;
+      resumeScoring(true);
+      break;
     /* transfer + live viewer link */
     case "open-transfer": openTransfer(); break;
     case "qr-enlarge": ui.qrFull = true; render(); break;
@@ -7734,21 +8379,10 @@ document.addEventListener("click", function (e) {
       var liveState = findSavedMatch(el.getAttribute("data-id") || "") || match;
       if (liveState && liveState === match) {
         resumeLiveSharing(); // copying the link turns publishing back on
-      } else if (liveState) {
-        if (livePub.stopped && livePub.stoppedFor === liveState.matchId) {
-          livePub.stopped = false; livePub.stoppedFor = "";
-        }
-        /* Dormant saved match: publish its snapshot once so its live
-           link is current, without disturbing the active match. */
-        try {
-          livePub.matchId = liveState.matchId;
-          livePub.pending = {
-            matchId: liveState.matchId,
-            state: liveStateJson(liveState),
-          };
-          flushPublish();
-        } catch (err) { /* link still copies */ }
       }
+      /* Dormant saved match: copy the link only. Publishing its
+         snapshot from here could overwrite the phone that is
+         actually scoring it, so a watcher never publishes. */
       copyText(liveState ? liveShareText(liveState) : GITHUB_LIVE_BASE)
         .then(function () {
           ui.liveCopied = true;
@@ -7773,6 +8407,9 @@ function loadTransferred(payload, fromPaste) {
   decodeTransferPayload(payload).then(function (state) {
     if (!state) throw new Error("invalid");
     ensureMatchId(state); // same match, same live link as the sender
+    var handoff = isPlainObject(state.scorerHandoff)
+      ? state.scorerHandoff : null;
+    delete state.scorerHandoff;
     var existing = findSavedMatch(state.matchId);
     var keptNewer = false;
     if (existing && totalEvents(existing) > totalEvents(state)) {
@@ -7796,8 +8433,15 @@ function loadTransferred(payload, fromPaste) {
     if (location.hash) {
       history.replaceState(null, "", location.pathname + location.search);
     }
-    schedulePublish(); // transferee takes over publishing this match
-    render();
+    if (handoff && handoff.from === scorerId()) {
+      beginLockCheck(); // own link reopened — no handoff to claim
+      render();
+    } else {
+      /* Opening a transfer link claims the scoring lock: publish
+         at once so the previous scorer's phone switches to
+         watching live and locks its keypad. */
+      claimScoring("🏏 You're scoring now — the other phone is watching live.");
+    }
   }).catch(function () {
     ui.notice = "That transfer link couldn't be read — it may have been cut off " +
       "while sending. Ask the scorer to send a fresh transfer link.";
@@ -7840,7 +8484,7 @@ function init() {
   }
   render(); // exact screen: scoring / tab / sheet / wizard step
   saveLocal(); // heal + migrate to the v2 envelope right away
-  if (match) schedulePublish(); // live publishing resumes, same matchId
+  if (match) beginLockCheck(); // resume scoring, or watching if handed over
   if (restoreTransferSheet && match && ui.view === "match") {
     restoreTransferSheet = false;
     openTransfer(); // regenerate the transfer link for the restored sheet
