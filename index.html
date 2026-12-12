@@ -541,10 +541,12 @@ td,th{overflow-wrap:anywhere}
   .wrap{max-width:820px}
   .match-wrap{max-width:1180px;display:grid;align-items:start;
     grid-template-columns:minmax(330px,5fr) minmax(330px,6fr);
-    grid-template-areas:"head side" "controls side";
+    grid-template-areas:"head side" "controls side" "extra side" "cextra side";
     column-gap:clamp(18px,3vw,32px)}
   .pane-head{grid-area:head}
   .pane-controls{grid-area:controls}
+  .head-extra{grid-area:extra}
+  .controls-extra{grid-area:cextra}
   .pane-side{grid-area:side;position:sticky;top:16px;
     max-height:calc(100dvh - 32px);overflow-y:auto;
     overscroll-behavior:contain;padding-bottom:4px}
@@ -613,9 +615,11 @@ td,th{overflow-wrap:anywhere}
     grid-template-columns:1fr 1fr;column-gap:24px;
     grid-template-columns:calc(var(--seg0w) - var(--gutter)) 1fr;
     column-gap:calc(max(var(--hinge),0px) + var(--gutter));
-    grid-template-areas:"head side" "controls side"}
+    grid-template-areas:"head side" "controls side" "extra side" "cextra side"}
   .pane-head{grid-area:head}
   .pane-controls{grid-area:controls}
+  .head-extra{grid-area:extra}
+  .controls-extra{grid-area:cextra}
   .pane-side{grid-area:side;position:sticky;top:16px;
     max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain}
   .match-wrap .tabs{display:none}
@@ -644,12 +648,14 @@ td,th{overflow-wrap:anywhere}
     --vhinge:calc(var(--seg1t) - var(--seg0h));
   }
   .match-wrap{max-width:720px;display:grid;grid-template-columns:1fr;
-    grid-template-areas:"head" "controls";
-    grid-template-rows:auto auto;row-gap:24px;
-    grid-template-rows:minmax(0,calc(var(--seg0h) - env(safe-area-inset-top,0px))) auto;
+    grid-template-areas:"head" "controls" "extra" "cextra";
+    grid-template-rows:auto auto auto auto;row-gap:24px;
+    grid-template-rows:minmax(0,calc(var(--seg0h) - env(safe-area-inset-top,0px))) auto auto auto;
     row-gap:calc(max(var(--vhinge),0px) + 12px)}
   .pane-head{grid-area:head;overflow-y:auto;overscroll-behavior:contain}
   .pane-controls{grid-area:controls}
+  .head-extra{grid-area:extra}
+  .controls-extra{grid-area:cextra}
   .pane-side{grid-area:controls;position:static;max-height:none;overflow:visible}
   .match-wrap .tabs{display:grid}
   .match-wrap[data-tab="score"] .pane-side{display:none}
@@ -660,6 +666,122 @@ td,th{overflow-wrap:anywhere}
   .match-wrap[data-tab="card"] .stats-stack{display:none}
   .match-wrap[data-tab="stats"] .card-stack{display:none}
   .sheet{max-height:60dvh;max-height:env(viewport-segment-height 0 1)}
+}
+
+/* ================================================================
+   Single-glance scoring (portrait phones)
+   The live Score tab is one screen: compact score header with the
+   basic stats (both batsmen, bowler, partnership, this over) at
+   the top and the scoring keypad pinned to the bottom of the
+   first viewport. Transfer / share / declare / end-match sit
+   below the fold; the full scorecard and player stats stay in
+   their tabs. Wide, landscape and foldable layouts keep the
+   panes above (.glance is display:contents there).
+   ================================================================ */
+.glance{display:contents}
+.head-extra,.controls-extra{min-width:0}
+.scorebug .bat-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px}
+.scorebug .bat{min-width:0}
+.scorebug .bat .nm{display:block;font-weight:700;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.scorebug .bat.on .nm{color:var(--gold)}
+.scorebug .bat .fig{display:block;font-size:13px;opacity:.85}
+.scorebug .bowl-line{display:flex;flex-wrap:wrap;gap:2px 14px;
+  justify-content:space-between;margin-top:8px}
+.scorebug .bowl-line .pship{opacity:.85}
+.scorebug-foot{display:flex;align-items:center;gap:10px;margin-top:10px}
+.scorebug-foot .this-over{flex:1;min-width:0;margin-top:0;min-height:28px}
+.scorebug-foot .swap-btn{margin-top:0;flex-shrink:0}
+.nb-actions{display:flex;gap:8px;margin-top:8px}
+/* Decluttered live sharing: a small indicator in the top bar
+   instead of a big Share button + printed URL. Tapping it opens
+   the share sheet (link, copy, stop/resume). Transfer scoring is
+   a small text button in the footer area below the fold. */
+.live-pill{flex-shrink:0;border:1px solid var(--border);background:var(--surface);
+  border-radius:999px;padding:6px 12px;min-height:44px;
+  font-family:var(--font-display);font-weight:800;font-size:13px;color:var(--dim)}
+.live-pill.is-live{color:var(--wicket);border-color:var(--wicket)}
+.live-pill.is-publishing{color:var(--text);border-color:var(--gold)}
+.small-actions{display:flex;flex-wrap:wrap;gap:2px 20px;margin-top:4px}
+.small-actions.center{justify-content:center}
+.text-btn{min-height:44px;padding:8px 2px;font-weight:700;font-size:14px;
+  color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+
+@media (max-width:699px) and (orientation:portrait){
+  .match-wrap{display:flex;flex-direction:column}
+  .glance{order:1;display:flex;flex-direction:column}
+  .pane-head,.pane-controls{display:contents}
+  .pane-side{order:2}
+  .head-extra{order:3;margin-top:18px}
+  .controls-extra{order:4}
+  /* One screen tall (svh so browser chrome collapsing mid-over
+     never resizes the keypad under the scorer's thumb), minus
+     the safe areas / host tab bar the pad must clear. */
+  .match-wrap[data-tab="score"][data-phase="live"] .glance{
+    min-height:calc(100vh - max(env(safe-area-inset-top,0px),0px)
+      - max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    min-height:calc(100svh - max(env(safe-area-inset-top,0px),0px)
+      - max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    padding-bottom:10px}
+  .topbar{padding-top:10px;gap:8px}
+  .topbar h1{font-size:17px}
+  .scorebug{margin-top:8px;padding:12px 14px}
+  .scorebug .line1{gap:2px 8px;flex-wrap:nowrap}
+  .scorebug .team{font-size:16px;max-width:44%;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .scorebug .score{font-size:clamp(32px,9vw,40px);line-height:1;white-space:nowrap}
+  .scorebug .overs{font-size:15px;white-space:nowrap}
+  .scorebug .sub{font-size:13px;margin-top:2px}
+  .scorebug .pair{margin-top:8px;font-size:14px}
+  .scorebug .bat .fig{font-size:12px}
+  .scorebug .bowl-line{margin-top:6px;font-size:13px}
+  .scorebug-foot{margin-top:8px}
+  .scorebug-foot .swap-btn{padding:8px 12px;min-height:44px;font-size:14px}
+  .scorebug-foot .swap-btn span{display:none}
+  .this-over{gap:4px}
+  .ball-pill{min-width:28px;padding:3px 5px;font-size:13px}
+  .tabs{margin-top:10px;margin-bottom:12px}
+  .tabs button{min-height:44px;padding-top:8px;padding-bottom:8px}
+  /* Keypad pinned to the bottom of the glance; button heights
+     scale with the viewport so the whole pad always fits. */
+  .pad{margin-top:auto}
+  .pad .freehit-note{display:none} /* FREE HIT badge is in the header */
+  .pad .runs{gap:8px}
+  .run-btn{height:clamp(56px,13svh,112px);min-height:56px;padding:0;font-size:26px}
+  .pad .extras{gap:8px;margin-top:8px}
+  .pad .extras button{height:clamp(48px,7.5svh,64px);min-height:48px;padding:0 2px;font-size:15px}
+  .pad .row3{gap:8px;margin-top:8px}
+  .pad .row3 button{height:clamp(52px,8svh,68px);min-height:52px;padding:0 4px}
+  .retire-btn{height:48px;min-height:44px;margin-top:8px;padding:0;font-size:14px}
+  /* Next-bowler picker takes the keypad's place: capped to the
+     glance with its own scroll, confirm row stuck to its foot. */
+  .next-bowler{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;
+    padding:12px 14px;
+    max-height:max(280px,calc(100svh - 330px));overflow-y:auto;
+    overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .next-bowler h2{font-size:17px}
+  .next-bowler .nb-hint{display:none}
+  .next-bowler .chips{gap:6px;margin-top:6px}
+  .next-bowler .bowler-chip{padding:8px 10px;min-height:44px;font-size:14px}
+  .next-bowler .retire-x{min-width:40px}
+  .next-bowler .nb-actions{position:sticky;bottom:0;background:var(--surface);
+    padding:8px 0 2px;margin-top:auto}
+}
+
+/* Short portrait phones (and host chrome eating height): shrink
+   the header and keypad a notch so the glance still fits. */
+@media (max-width:699px) and (orientation:portrait) and (max-height:740px){
+  .topbar{padding-top:6px}
+  .scorebug{padding:10px 12px}
+  .scorebug .score{font-size:32px}
+  .scorebug .pair{font-size:13px;margin-top:6px}
+  .scorebug .bowl-line{font-size:12px;margin-top:4px}
+  .scorebug-foot{margin-top:6px}
+  .tabs{margin-top:8px;margin-bottom:10px}
+  .run-btn{height:clamp(52px,10svh,76px);min-height:52px;font-size:24px}
+  .pad .extras button{height:clamp(46px,6.5svh,54px);min-height:46px}
+  .pad .row3 button{height:clamp(50px,7svh,58px);min-height:50px}
+  .retire-btn{height:44px}
 }
 </style>
 </head>
@@ -2121,7 +2243,7 @@ function restoreUiSnapshot(snap) {
     ? snap.tab : "score";
   var kind = isPlainObject(snap.sheet) ? snap.sheet.kind : "none";
   var kinds = ["none", "wide", "noball", "bye", "legbye", "custom",
-    "wicket", "retire", "declare", "end", "transfer"];
+    "wicket", "retire", "declare", "end", "transfer", "share"];
   ui.sheet = { kind: kinds.indexOf(kind) !== -1 ? kind : "none" };
   restoreTransferSheet = ui.sheet.kind === "transfer";
   ui.confirmNew = !!snap.confirmNew;
@@ -2423,12 +2545,17 @@ var livePub = {
   timer: 0,
   retryTimer: 0,
   attempts: 0,
+  stopped: false,   // scorer stopped live sharing for stoppedFor
+  stoppedFor: "",
 };
 function liveStatusClass() {
   return livePub.status === "live" ? "is-live"
     : livePub.status === "publishing" ? "is-publishing" : "is-offline";
 }
 function liveStatusText() {
+  if (livePub.stopped) {
+    return "⚪ Live sharing stopped — watchers see the last published score";
+  }
   var t = livePub.lastAt
     ? new Date(livePub.lastAt).toLocaleTimeString([],
         { hour: "numeric", minute: "2-digit", second: "2-digit" })
@@ -2450,6 +2577,23 @@ function liveStatusHtml() {
   return '<p class="live-status ' + liveStatusClass() +
     '" data-live-status role="status">' + esc(liveStatusText()) + "</p>";
 }
+/* Small top-bar indicator that replaces the big Share live button
+   and printed URL on the scoring screen. Tap opens the share
+   sheet: copy the link again, or stop / resume sharing. */
+function liveIndicatorLabel() {
+  if (livePub.stopped) return "○ Live off";
+  return (livePub.status === "live" || livePub.status === "publishing")
+    ? "● Live" : "○ Live";
+}
+function liveIndicatorClass() {
+  return livePub.stopped ? "is-stopped" : liveStatusClass();
+}
+function liveIndicatorHtml() {
+  return '<button type="button" class="live-pill ' + liveIndicatorClass() +
+    '" data-act="open-share" data-live-indicator ' +
+    'aria-label="Live sharing — tap to copy the live link or stop sharing">' +
+    liveIndicatorLabel() + "</button>";
+}
 /* Update indicators in place — a full render on publish completion
    would steal focus from name fields mid-typing. */
 function refreshLiveIndicator() {
@@ -2458,6 +2602,25 @@ function refreshLiveIndicator() {
     nodes[i].className = "live-status " + liveStatusClass();
     nodes[i].textContent = liveStatusText();
   }
+  var pills = document.querySelectorAll("[data-live-indicator]");
+  for (var j = 0; j < pills.length; j++) {
+    pills[j].className = "live-pill " + liveIndicatorClass();
+    pills[j].textContent = liveIndicatorLabel();
+  }
+}
+function stopLiveSharing() {
+  if (!match) return;
+  livePub.stopped = true;
+  livePub.stoppedFor = match.matchId;
+  livePub.pending = null;
+  if (livePub.timer) { clearTimeout(livePub.timer); livePub.timer = 0; }
+  if (livePub.retryTimer) { clearTimeout(livePub.retryTimer); livePub.retryTimer = 0; }
+  setLiveStatus("idle");
+}
+function resumeLiveSharing() {
+  livePub.stopped = false;
+  livePub.stoppedFor = "";
+  schedulePublish(true);
 }
 function setLiveStatus(status) {
   livePub.status = status;
@@ -2468,6 +2631,8 @@ function setLiveStatus(status) {
 function schedulePublish(immediate) {
   if (!match) return;
   ensureMatchId(match);
+  if (livePub.stopped && livePub.stoppedFor === match.matchId) return;
+  if (livePub.stopped) { livePub.stopped = false; livePub.stoppedFor = ""; }
   if (livePub.matchId !== match.matchId) {
     livePub.matchId = match.matchId;
     livePub.lastAt = 0;
@@ -2492,6 +2657,10 @@ function schedulePublishRetry(ms) {
 function flushPublish() {
   if (livePub.timer) { clearTimeout(livePub.timer); livePub.timer = 0; }
   if (!livePub.pending || livePub.inFlight) return;
+  if (livePub.stopped && livePub.stoppedFor === livePub.pending.matchId) {
+    livePub.pending = null;
+    return;
+  }
   if (!BRIDGE_URL) {
     setLiveStatus("offline");
     schedulePublishRetry(15000);
@@ -3872,7 +4041,8 @@ function scorebugHtml(d, current) {
       ? '<span class="freehit">FREE HIT</span>' : "") + "</div>";
   var sub;
   if (current.number === 1) {
-    sub = "Innings 1 · run rate " + d.runRate.toFixed(2);
+    sub = "Innings 1 · CRR " + d.runRate.toFixed(2) +
+      " · extras " + current.extras.total;
   } else if (d.matchComplete) {
     sub = d.result || "";
   } else {
@@ -3894,27 +4064,49 @@ function scorebugHtml(d, current) {
   if (state.phase === "finished" && current.declarationCommentary) {
     h += '<p class="gold-note">📣 ' + esc(current.declarationCommentary) + "</p>";
   }
-  h += '<div class="pair tnum"><p><strong>' + esc(current.striker) + "*</strong> " +
-    (strikerFig ? strikerFig.runs + " (" + strikerFig.balls + ")" : "") +
-    '<span style="opacity:.7"> · ' + esc(current.nonStriker) + " " +
-    (nonFig ? nonFig.runs + " (" + nonFig.balls + ")" : "") + "</span></p>" +
-    '<p style="opacity:.9">' +
+  /* Basic stats at a glance: both batsmen with strike rates, the
+     bowler's figures and the current partnership. */
+  function batCell(name, fig, onStrike) {
+    var sr = fig && fig.balls > 0 ? Math.round(fig.runs / fig.balls * 100) : 0;
+    return '<span class="bat' + (onStrike ? " on" : "") + '">' +
+      '<span class="nm">' + esc(name) + (onStrike ? " *" : "") + "</span>" +
+      '<span class="fig">' + (fig ? fig.runs + " (" + fig.balls + "b) · SR " + sr : "") +
+      "</span></span>";
+  }
+  var pship = current.partnerships[current.partnerships.length - 1];
+  h += '<div class="pair tnum"><div class="bat-grid">' +
+    batCell(current.striker, strikerFig, true) +
+    batCell(current.nonStriker, nonFig, false) + "</div>" +
+    '<p class="bowl-line"><span>' +
     (state.currentBowler
       ? esc(state.currentBowler) + " " + (bowlerFig
         ? bowlerFig.oversText + "-" + bowlerFig.maidens + "-" + bowlerFig.runs + "-" + bowlerFig.wickets
         : "")
-      : "Next bowler to be chosen") + "</p></div>";
+      : "Next bowler to be chosen") + "</span>" +
+    (pship ? '<span class="pship">P\'ship ' + pship.runs + " (" + pship.balls + "b)</span>" : "") +
+    "</p></div>";
+  /* This-over pills and swap share one row; the row is always
+     rendered while live so scoring a ball never shifts layout. */
   if (state.phase === "live" && !current.complete) {
-    h += '<button type="button" class="swap-btn" data-act="swap-strike" aria-label="Swap strike — switch batsmen sides, ' +
+    h += '<div class="scorebug-foot"><div class="this-over" aria-label="This over">' +
+      '<span class="cap">THIS OVER</span>' +
+      (current.thisOver.length > 0
+        ? current.thisOver.map(function (b) {
+            var cls = b.indexOf("W") !== -1 ? " w" : (b === "4" || b === "6") ? " b" : "";
+            return '<span class="ball-pill tnum' + cls + '">' + esc(b) + "</span>";
+          }).join("")
+        : '<span class="ball-pill tnum" aria-hidden="true">·</span>') +
+      "</div>" +
+      '<button type="button" class="swap-btn" data-act="swap-strike" aria-label="Swap strike — switch batsmen sides, ' +
       esc(current.nonStriker) + ' to face">⇄ Swap strike <span>' +
-      esc(current.nonStriker) + " to face</span></button>";
-  }
-  if (current.thisOver.length > 0) {
-    h += '<div class="this-over" aria-label="This over"><span class="cap">THIS OVER</span>' +
+      esc(current.nonStriker) + " to face</span></button></div>";
+  } else if (current.thisOver.length > 0) {
+    h += '<div class="scorebug-foot"><div class="this-over" aria-label="This over">' +
+      '<span class="cap">THIS OVER</span>' +
       current.thisOver.map(function (b) {
         var cls = b.indexOf("W") !== -1 ? " w" : (b === "4" || b === "6") ? " b" : "";
         return '<span class="ball-pill tnum' + cls + '">' + esc(b) + "</span>";
-      }).join("") + "</div>";
+      }).join("") + "</div></div>";
   }
   h += "</section>";
   return h;
@@ -4065,7 +4257,7 @@ function nextBowlerHtml(d, current) {
         return s + "</span>";
       }).join("") + "</div>";
   }
-  h += '<p class="small dim">Tap 🏥 beside a bowler to mark them retired/unavailable for ' +
+  h += '<p class="small dim nb-hint">Tap 🏥 beside a bowler to mark them retired/unavailable for ' +
     "this innings. Retired bowlers can be brought back with a confirming tap.</p>" +
     regNameField({
       label: "Or type a bowler name", field: "nb.name", value: nb.name,
@@ -4073,7 +4265,7 @@ function nextBowlerHtml(d, current) {
       exclude: current.lastOverBowler ? [current.lastOverBowler] : [],
     });
   if (nb.error) h += '<p class="err" role="alert">' + esc(nb.error) + "</p>";
-  h += '<div style="display:flex;gap:8px;margin-top:8px">' +
+  h += '<div class="nb-actions">' +
     '<button type="button" class="btn btn-accent" style="flex:1" data-act="nb-confirm">Bowl ' +
     esc(nb.name.trim() || "…") + "</button>" +
     '<button type="button" class="btn btn-ghost" data-act="undo">↩ Undo ball</button></div>';
@@ -4592,13 +4784,13 @@ function finishedHtml(d) {
     (ui.pdfStatus
       ? '<p class="small dim" role="status" style="margin:8px 0 0">' + esc(ui.pdfStatus) + "</p>"
       : "") +
-    '<div class="action-row">' +
     (totalEvents > 0
-      ? '<button type="button" class="btn btn-ghost" data-act="undo">Undo last ball</button>'
+      ? '<div class="action-row"><button type="button" class="btn btn-ghost" data-act="undo">Undo last ball</button></div>'
       : "") +
-    '<button type="button" class="btn btn-gold" data-act="open-transfer">⇄ Transfer scoring</button>' +
-    '<button type="button" class="btn btn-ghost" data-act="copy-live">' +
-    (ui.liveCopied ? "Live link copied!" : "📡 Share live") + "</button></div>" +
+    '<div class="small-actions center">' +
+    '<button type="button" class="text-btn" data-act="open-transfer">⇄ Transfer scoring</button>' +
+    '<button type="button" class="text-btn" data-act="open-share">📡 Share live</button>' +
+    "</div>" +
     "</section>";
   return h;
 }
@@ -4722,26 +4914,19 @@ function matchHtml() {
   var needBowler = state.phase === "live" && !current.complete && state.currentBowler === null;
   var totalEvents = state.innings.reduce(function (n, i) { return n + i.events.length; }, 0);
 
-  /* Three panes so wide / unfolded screens can split across the hinge:
+  /* Panes so wide / unfolded screens can split across the hinge:
      head (score header) + controls (keypad) on one side, batting &
-     bowling cards on the other. Narrow screens stack them and the
-     tabs pick which pane shows (see the responsive CSS). */
-  var h = '<main class="wrap match-wrap" data-tab="' + ui.tab + '">' +
-    '<div class="pane pane-head"><div class="topbar">' +
+     bowling cards on the other. On portrait phones the .glance
+     wrapper is exactly one screen — header, basic stats, tabs and
+     the keypad pinned to its foot — while transfer/share and
+     declare/end-match (head-extra / controls-extra) sit below the
+     fold and the tabs pick scorecard / stats (see responsive CSS). */
+  var h = '<main class="wrap match-wrap" data-tab="' + ui.tab +
+    '" data-phase="' + state.phase + '">' +
+    '<div class="glance"><div class="pane pane-head"><div class="topbar">' +
     '<button type="button" class="icon-btn" data-act="go-home" aria-label="Back to home">←</button>' +
-    "<h1>" + esc(state.teamA) + " vs " + esc(state.teamB) + "</h1></div>" +
-    '<p class="small dim" style="margin:4px 0 0">' + state.playersPerTeam + " a side · " +
-    state.oversPerInnings + " overs · max " + state.maxOversPerBowler + " per bowler" +
-    (state.toss ? " · " + esc(teamName(state, state.toss.winnerTeam)) +
-      " won the toss and chose to " + state.toss.decision : "") + "</p>" +
-    '<div class="action-row">' +
-    '<button type="button" class="btn btn-gold" data-act="open-transfer">⇄ Transfer scoring</button>' +
-    '<button type="button" class="btn btn-ghost" data-act="copy-live">' +
-    (ui.liveCopied ? "Live link copied!" : "📡 Share live") + "</button></div>" +
-    liveStatusHtml() +
-    '<p class="local-note">Anyone with this match\'s live link — <strong>' +
-    esc(liveUrlFor(state)) + "</strong> — follows ball by ball. The link " +
-    "stays the same if scoring is transferred.</p>";
+    "<h1>" + esc(state.teamA) + " vs " + esc(state.teamB) + "</h1>" +
+    liveIndicatorHtml() + "</div>";
 
   h += scorebugHtml(d, current);
 
@@ -4759,6 +4944,22 @@ function matchHtml() {
   if (needBowler) h += nextBowlerHtml(d, current);
   if (state.phase === "inningsBreak") h += secondInningsHtml(current);
   if (state.phase === "finished") h += finishedHtml(d);
+  h += "</div></div>";
+
+  /* Footer area below the fold: match meta plus small text
+     buttons. The live URL itself only appears in the share
+     sheet (tap the ● Live indicator up top). */
+  h += '<div class="head-extra">' +
+    '<p class="small dim" style="margin:4px 0 0">' + state.playersPerTeam + " a side · " +
+    state.oversPerInnings + " overs · max " + state.maxOversPerBowler + " per bowler" +
+    (state.toss ? " · " + esc(teamName(state, state.toss.winnerTeam)) +
+      " won the toss and chose to " + state.toss.decision : "") + "</p>" +
+    '<div class="small-actions">' +
+    '<button type="button" class="text-btn" data-act="open-transfer">⇄ Transfer scoring</button>' +
+    '<button type="button" class="text-btn" data-act="open-share">📡 Share live</button>' +
+    "</div></div>";
+
+  h += '<div class="controls-extra">';
   if (state.phase === "live") {
     h += '<button type="button" class="declare-btn" data-act="open-declare" ' +
       'aria-label="Declare innings — close this innings at the current score">' +
@@ -5225,6 +5426,31 @@ function declareSheetHtml() {
   return sheetShell("Declare innings", body);
 }
 
+function shareSheetHtml() {
+  var body = '<p class="small dim">Anyone with this link follows the match ' +
+    "ball by ball — no app, no sign-in. The link stays the same if " +
+    "scoring is transferred to another phone.</p>" +
+    '<div class="link-box"><span class="url">' + esc(liveUrlFor(match)) + "</span>" +
+    '<button type="button" class="btn btn-accent" data-act="copy-live">' +
+    (ui.liveCopied ? "Copied!" : "Copy link") + "</button></div>" +
+    (navigator.share
+      ? '<button type="button" class="btn btn-gold btn-block" data-act="share-live" ' +
+        'style="margin-top:10px;padding:14px;font-size:17px">Share live link</button>'
+      : "") +
+    liveStatusHtml();
+  if (livePub.stopped) {
+    body += '<button type="button" class="btn btn-accent btn-block" data-act="resume-live" ' +
+      'style="margin-top:14px;padding:14px;font-size:17px">Resume live sharing</button>';
+  } else {
+    body += '<button type="button" class="btn btn-block" data-act="stop-live" ' +
+      'style="margin-top:14px;border:1px solid var(--wicket);color:var(--wicket);background:var(--surface)">' +
+      "Stop live sharing</button>" +
+      '<p class="small dim">Watchers keep seeing the last published score. ' +
+      "Scoring continues as normal, and you can resume anytime.</p>";
+  }
+  return sheetShell("Share live", body);
+}
+
 function sheetHtml() {
   switch (ui.sheet.kind) {
     case "wide": case "noball": case "bye": case "legbye":
@@ -5235,6 +5461,7 @@ function sheetHtml() {
     case "declare": return declareSheetHtml();
     case "end": return endSheetHtml();
     case "transfer": return transferSheetHtml();
+    case "share": return shareSheetHtml();
     case "install": return installSheetHtml();
     default: return "";
   }
@@ -5254,14 +5481,51 @@ function openTransfer() {
 
 /* ------------------------------------------------------------ rendering */
 
+var lastRenderKey = "";
 function render() {
   nameFieldConfigs = {};
+  /* Scoring a ball re-renders the whole screen; keep the view
+     exactly where it was so the keypad never jumps under the
+     scorer's thumb. Switching view/tab starts at the top. */
+  var key = ui.view + "|" + ui.tab;
+  var sameScreen = key === lastRenderKey;
+  var scrollY = window.scrollY || 0;
+  var active = document.activeElement;
+  var refocus = null;
+  if (sameScreen && active && active.getAttribute &&
+      active.getAttribute("data-act")) {
+    try {
+      if (active.matches(":focus-visible")) {
+        refocus = {
+          act: active.getAttribute("data-act"),
+          runs: active.getAttribute("data-runs"),
+          sheet: active.getAttribute("data-sheet"),
+        };
+      }
+    } catch (e) { /* older browser: no refocus */ }
+  }
   var html;
   if (ui.view === "wizard") html = wizardHtml();
   else if (ui.view === "match" && match) html = matchHtml();
   else html = homeHtml();
   html += sheetHtml();
   $("#app").innerHTML = html;
+  lastRenderKey = key;
+  if (sameScreen) {
+    if ((window.scrollY || 0) !== scrollY) window.scrollTo(0, scrollY);
+    if (refocus) {
+      var sel = '[data-act="' + refocus.act + '"]' +
+        (refocus.runs != null ? '[data-runs="' + refocus.runs + '"]' : "") +
+        (refocus.sheet != null ? '[data-sheet="' + refocus.sheet + '"]' : "");
+      var next = document.querySelector(sel);
+      if (next) {
+        try { next.focus({ preventScroll: true }); }
+        catch (e) { next.focus(); }
+      }
+    }
+  } else if (scrollY) {
+    window.scrollTo(0, 0);
+  }
   syncWakeLock();
   scheduleSave(); // exact screen autosaved (debounced <=200ms)
 }
@@ -5564,6 +5828,21 @@ document.addEventListener("click", function (e) {
     }
     /* transfer + live viewer link */
     case "open-transfer": openTransfer(); break;
+    case "open-share":
+      ui.sheet = { kind: "share" }; ui.liveCopied = false; render(); break;
+    case "share-live":
+      if (match && navigator.share) {
+        resumeLiveSharing(); // sharing the link turns publishing back on
+        navigator.share({
+          title: match.teamA + " vs " + match.teamB + " — live",
+          text: "Follow the match live, ball by ball:",
+          url: liveUrlFor(match),
+        }).catch(function () { /* user dismissed the share sheet */ });
+        render();
+      }
+      break;
+    case "stop-live": stopLiveSharing(); render(); break;
+    case "resume-live": resumeLiveSharing(); render(); break;
     case "copy-transfer":
       if (ui.transferLink) {
         copyText(ui.transferLink).then(function () {
@@ -5584,8 +5863,11 @@ document.addEventListener("click", function (e) {
     case "copy-live": {
       var liveState = findSavedMatch(el.getAttribute("data-id") || "") || match;
       if (liveState && liveState === match) {
-        schedulePublish(true); // make sure the link opens fresh
+        resumeLiveSharing(); // copying the link turns publishing back on
       } else if (liveState) {
+        if (livePub.stopped && livePub.stoppedFor === liveState.matchId) {
+          livePub.stopped = false; livePub.stoppedFor = "";
+        }
         /* Dormant saved match: publish its snapshot once so its live
            link is current, without disturbing the active match. */
         try {
@@ -5605,8 +5887,8 @@ document.addEventListener("click", function (e) {
           setTimeout(function () {
             ui.liveCopied = false;
             ui.liveCopiedId = "";
-            if (ui.sheet.kind === "transfer" || ui.view === "match" ||
-                ui.view === "home") render();
+            if (ui.sheet.kind === "transfer" || ui.sheet.kind === "share" ||
+                ui.view === "match" || ui.view === "home") render();
           }, 2000);
         });
       break;
