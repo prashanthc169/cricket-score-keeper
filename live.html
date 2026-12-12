@@ -41,8 +41,8 @@
   img,svg,video{max-width:100%;height:auto}
   .wrap{
     width:100%;max-width:1320px;margin:0 auto;
-    padding-top:clamp(12px,2.5vw,22px);
-    padding-bottom:96px; /* room for the fixed sound toggle */
+    padding-top:max(clamp(10px,2vw,18px),env(safe-area-inset-top,0px));
+    padding-bottom:28px;
     padding-left:max(clamp(10px,3vw,28px),env(safe-area-inset-left,0px));
     padding-right:max(clamp(10px,3vw,28px),env(safe-area-inset-right,0px));
   }
@@ -356,15 +356,18 @@
   @keyframes spin{to{transform:rotate(360deg)}}
   @media (prefers-reduced-motion:reduce){.spinner{animation:none}}
   .foot{margin-top:26px;text-align:center;color:var(--muted);font-size:12.5px}
-  /* Sound toggle — fixed so it can be muted instantly from anywhere.
+  /* Sound toggle — a compact pill in the top bar, in normal flow so it
+     never floats over the score or commentary at any width.
      Sound stays off until tapped (browser autoplay rules). */
+  .top-bar{
+    display:flex;justify-content:flex-end;align-items:center;
+    min-height:40px;margin-bottom:2px;
+  }
   .sound-toggle{
-    position:fixed;right:max(14px,env(safe-area-inset-right,0px));
-    bottom:calc(14px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
-    z-index:70;appearance:none;cursor:pointer;font:inherit;font-weight:800;font-size:14.5px;
-    min-height:48px;padding:11px 18px;border-radius:999px;color:var(--ink);
-    background:rgba(7,39,26,.94);border:2px solid var(--gold);
-    box-shadow:0 14px 34px rgba(0,0,0,.5);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+    flex:none;appearance:none;cursor:pointer;font:inherit;font-weight:800;font-size:13.5px;
+    line-height:1.2;white-space:nowrap;
+    min-height:40px;padding:8px 14px;border-radius:999px;color:var(--ink);
+    background:rgba(255,255,255,.07);border:1.5px solid var(--gold);
   }
   .sound-toggle[aria-pressed="true"]{background:var(--gold);color:#231a02}
   .sound-toggle:focus-visible{outline:3px solid #fff;outline-offset:2px}
@@ -520,6 +523,7 @@
     .match-layout.tab-scorecard .pane-live,
     .match-layout.tab-teams .pane-live,
     .match-layout.tab-players .pane-live{display:block}
+    .top-bar{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
     .pane-main{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:16px}
     .pane-side{border-left:none;padding-left:16px;padding-right:max(16px,env(safe-area-inset-right,0px))}
     .pane-side .section-title:first-child{margin-top:10px}
@@ -545,9 +549,13 @@
 </style>
 </head>
 <body>
-<main class="wrap" id="app" aria-live="polite"></main>
-<button type="button" class="sound-toggle" id="soundToggle" aria-pressed="false"
-  aria-label="Enable match event sounds: coin toss, boundaries, wickets and the result">🔊 Enable sound</button>
+<div class="wrap">
+  <div class="top-bar">
+    <button type="button" class="sound-toggle" id="soundToggle" aria-pressed="false"
+      aria-label="Enable match event sounds: coin toss, boundaries, wickets and the result">🔊 Enable sound</button>
+  </div>
+  <main id="app" aria-live="polite"></main>
+</div>
 <div id="fx" aria-live="assertive" aria-atomic="true"></div>
 
 <script>
