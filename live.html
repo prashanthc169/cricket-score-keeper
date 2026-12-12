@@ -487,6 +487,30 @@
   .a-stat b{display:block;font-size:16px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
   .a-stat span{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
   .a-empty{color:var(--muted);font-size:14px;line-height:1.55;text-align:center;padding:6px 8px 2px}
+  /* Overs vs runs graph (cumulative worm / Manhattan) */
+  .viz.graph svg{max-width:640px}
+  .graph-legend{display:flex;gap:8px 18px;flex-wrap:wrap;margin-top:12px;font-size:14px;font-weight:700}
+  .graph-legend .gl{display:inline-flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
+  .graph-legend .gl-line{width:26px;height:5px;border-radius:999px;flex:none}
+  .graph-legend .gl-score{color:var(--muted);font-weight:650;font-variant-numeric:tabular-nums}
+  .graph-legend .gl-wicket{
+    width:21px;height:21px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;
+    background:#0a3526;border:2.5px solid #e5484d;color:#fff;font-size:11px;font-weight:850;
+  }
+  .wicket-list{margin-top:12px;display:grid;gap:8px}
+  .wicket-row{display:flex;gap:7px;flex-wrap:wrap;align-items:center;font-size:13px}
+  .wicket-row .wk-team{font-weight:800;display:inline-flex;align-items:center;gap:7px;margin-right:2px;overflow-wrap:anywhere}
+  .wicket-row .wk-dot{width:11px;height:11px;border-radius:50%;flex:none}
+  .wk-chip{
+    display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:999px;
+    background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--muted);
+    font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+  }
+  .wk-chip .wk-n{
+    width:20px;height:20px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;
+    background:#0a3526;color:#fff;font-size:11px;font-weight:850;
+  }
+  .wk-chip b{color:var(--ink)}
   /* AI commentary lines stand out in the feed */
   .comm-item.k-ai{background:linear-gradient(90deg,rgba(242,193,78,.2),rgba(242,193,78,.05));border-top-color:rgba(242,193,78,.45)}
   .comm-item.k-ai .comm-over{background:var(--gold);border-color:var(--gold);color:#231a02}
@@ -663,6 +687,7 @@
   var fxTimer = null;
   var activeTab = "live";        // live | scorecard | teams | players (in memory)
   var playerSort = "impact";     // impact | runs | wickets | sr | economy
+  var graphMode = "worm";        // overs-vs-runs graph: worm | manhattan (in memory)
   var wagonSel = "all";          // wagon-wheel batsman filter (in memory)
   var pitchSel = "all";          // pitch-map bowler filter (in memory)
   var seenTossKey = null;        // toss already announced (sound dedupe)
@@ -2080,10 +2105,20 @@
         '" fill="rgba(244,251,246,.62)" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="middle">' +
         l[1] + "</text>";
     });
-    var ox = cx, oy = 160; // striker's crease — batsman at the top
+    // Every shot line originates at the BATSMAN'S point — the striker's
+    // crease at the top of the pitch — never the centre of the pitch or
+    // field. Direction and distance are measured from that point: the
+    // endpoint sits dist of the way along the ray from the batsman to
+    // where that ray meets the boundary rope, so boundaries still reach
+    // the rope and each line leaves the bat at the tapped angle.
+    var ox = cx, oy = 152; // striker's crease — batsman at the top
     entries.forEach(function (e) {
       var rad = e.theta * Math.PI / 180;
-      var ex = cx + Math.cos(rad) * R * e.dist, ey = cy + Math.sin(rad) * R * e.dist;
+      var ux = Math.cos(rad), uy = Math.sin(rad);
+      var dx = ox - cx, dy = oy - cy; // batsman offset from field centre
+      var du = dx * ux + dy * uy;
+      var toRope = -du + Math.sqrt(Math.max(0, du * du - (dx * dx + dy * dy - R * R)));
+      var ex = ox + ux * toRope * e.dist, ey = oy + uy * toRope * e.dist;
       var col = runsColor(e);
       var w = e.runs >= 4 || e.wicket ? 3.4 : e.runs > 0 ? 2.4 : 1.6;
       s += '<line x1="' + ox + '" y1="' + oy + '" x2="' + ex.toFixed(1) + '" y2="' + ey.toFixed(1) +
@@ -2098,14 +2133,19 @@
           '" fill="#ff8a8e" font-size="12" font-weight="800" text-anchor="middle">W</text>';
       }
     });
-    s += '<circle cx="' + ox + '" cy="' + oy + '" r="5" fill="#fff" stroke="#0a3526" stroke-width="2"/>';
+    // Stumps behind the crease + a clear batsman marker at the exact
+    // point every line starts from, drawn over the lines.
+    [191.5, 198, 204.5].forEach(function (x) {
+      s += '<rect x="' + x + '" y="140" width="4" height="11" rx="1.5" fill="#ffd970" stroke="rgba(4,26,17,.55)" stroke-width=".8"/>';
+    });
+    s += '<circle cx="' + ox + '" cy="' + oy + '" r="6.5" fill="#fff" stroke="#f2c14e" stroke-width="3"/>';
     return s + "</svg>";
   }
   function wagonCard(d, innings) {
     var all = wagonEntries(d, innings);
     var head = '<section class="analysis-card" aria-label="Wagon wheel"><h3>🎯 Wagon Wheel</h3>' +
-      '<div class="a-sub">Where each shot went, line coloured by runs. Batsman at the top — ' +
-      "off side left, leg side right. Boundaries reach the rope.</div>";
+      '<div class="a-sub">Where each shot went, line coloured by runs. Every line starts ' +
+      "at the batsman at the top — off side left, leg side right. Boundaries reach the rope.</div>";
     if (!all.length) {
       return head + '<div class="viz">' + wagonSvg([]) + "</div>" +
         '<p class="a-empty">No shot locations recorded for this match yet. When the scorer ' +
@@ -2254,10 +2294,403 @@
         [bounds, "Boundaries"], [lenLabel, "Main length"]]) +
       "</section>";
   }
+  /* ----- overs vs runs graph: cumulative worm + Manhattan -----
+     Overs on the x axis, runs on the y axis, one colour per team
+     (gold = team A, sky = team B, matching the win-probability bar).
+     Data, in order of preference: the scorer's overByOver (per innings
+     or match level, read tolerantly), then the per-ball runs already
+     published in winProbHistory, then fall-of-wickets + the live total.
+     Wickets are numbered markers on the graph with a labelled list
+     under it, so every fall can be read off exactly. */
+  var TEAM_COLORS = { A: "#f2c14e", B: "#5ec8e6" };
+  function parseOversX(v) {
+    if (v == null || v === "") return null;
+    var s = String(v).trim();
+    var m = s.match(/^(\d+)(?:\.(\d))?$/);
+    if (m) return Number(m[1]) + (m[2] ? Math.min(5, Number(m[2])) / 6 : 0);
+    var n = Number(s);
+    return isFinite(n) ? n : null;
+  }
+  function oversLabel(x) {
+    var whole = Math.floor(x), balls = Math.round((x - whole) * 6);
+    if (balls === 6) { whole++; balls = 0; }
+    return balls ? whole + "." + balls : String(whole);
+  }
+  function overRawForInnings(d, inn, innIdx) {
+    var keys = ["overByOver", "over_by_over", "runsByOver", "overRuns", "manhattan", "overHistory"];
+    var i, k, v;
+    for (i = 0; i < keys.length; i++) {
+      if (Array.isArray(inn[keys[i]]) && inn[keys[i]].length) return inn[keys[i]];
+    }
+    var containers = [d, obj(d.analysis)];
+    for (var c = 0; c < containers.length; c++) {
+      for (i = 0; i < keys.length; i++) {
+        v = containers[c][keys[i]];
+        if (!v) continue;
+        if (!Array.isArray(v)) { // {A:[...], B:[...]} keyed by team
+          var byTeam = v[inn.battingTeam === "B" ? "B" : "A"];
+          if (Array.isArray(byTeam) && byTeam.length) return byTeam;
+          continue;
+        }
+        if (!v.length) continue;
+        if (Array.isArray(v[0])) { // one array per innings
+          if (Array.isArray(v[innIdx]) && v[innIdx].length) return v[innIdx];
+          continue;
+        }
+        var tagged = v.filter(function (e) {
+          e = obj(e);
+          return e.team || e.battingTeam || e.innings != null || e.inningsNumber != null;
+        });
+        if (tagged.length) {
+          var mine = v.filter(function (e) {
+            e = obj(e);
+            var t = e.team || e.battingTeam;
+            if (t) return t === (inn.battingTeam === "B" ? "B" : "A");
+            return num(e.innings != null ? e.innings : e.inningsNumber) === innIdx + 1;
+          });
+          if (mine.length) return mine;
+        } else if (innIdx === 0) {
+          return v; // untagged match-level list: first innings only
+        }
+      }
+    }
+    return null;
+  }
+  // Normalise raw over entries to points {x (overs), cum, cumWk}.
+  function pointsFromOverRaw(raw, inn) {
+    var entries = raw.map(function (e, i) {
+      if (typeof e === "number" || typeof e === "string") {
+        return { x: i + 1, runs: Number(e), cum: null, wk: null, cumWk: null };
+      }
+      e = obj(e);
+      var x = e.balls != null ? num(e.balls) / 6
+        : parseOversX(e.over != null ? e.over
+          : e.overNumber != null ? e.overNumber
+          : e.overNo != null ? e.overNo : e.number);
+      return {
+        x: x == null ? i + 1 : x,
+        runs: firstNum(e, ["runsInOver", "overRuns", "runsScored", "runs", "r"]),
+        cum: firstNum(e, ["cumulativeRuns", "cumulative", "cumRuns", "runningTotal", "totalRuns", "total", "score"]),
+        wk: firstNum(e, ["wicketsInOver", "wickets", "wkts", "w"]),
+        cumWk: firstNum(e, ["cumulativeWickets", "totalWickets", "wicketsLost", "cumWickets"])
+      };
+    }).filter(function (e) { return e.x > 0 && (e.runs != null || e.cum != null); });
+    if (!entries.length) return [];
+    // A bare "runs" column is per-over, unless it only ever climbs to
+    // exactly the innings total — then it is already cumulative.
+    var runsAreCum = entries.every(function (e) { return e.cum == null && e.runs != null; }) &&
+      entries.every(function (e, i) { return i === 0 || e.runs >= entries[i - 1].runs; }) &&
+      Math.abs(entries[entries.length - 1].runs - num(inn.runs)) < 0.5 &&
+      entries.reduce(function (s, e) { return s + e.runs; }, 0) > num(inn.runs);
+    var wkAreCum = entries.every(function (e) { return e.cumWk == null; }) &&
+      entries.some(function (e) { return e.wk != null; }) &&
+      entries.every(function (e, i) {
+        return i === 0 || (e.wk || 0) >= (entries[i - 1].wk || 0);
+      }) &&
+      Math.abs((entries[entries.length - 1].wk || 0) - num(inn.wickets)) < 0.5 &&
+      entries.reduce(function (s, e) { return s + (e.wk || 0); }, 0) > num(inn.wickets);
+    var cum = 0, cumWk = 0, points = [];
+    entries.sort(function (a, b) { return a.x - b.x; }).forEach(function (e) {
+      if (e.cum != null) cum = e.cum;
+      else if (runsAreCum) cum = e.runs;
+      else cum += e.runs || 0;
+      if (e.cumWk != null) cumWk = e.cumWk;
+      else if (wkAreCum) cumWk = e.wk || 0;
+      else cumWk += e.wk || 0;
+      var pt = { x: e.x, cum: cum, cumWk: cumWk };
+      if (points.length && Math.abs(points[points.length - 1].x - e.x) < 0.001) {
+        points[points.length - 1] = pt;
+      } else points.push(pt);
+    });
+    return points;
+  }
+  function pointsFromWinProbHistory(d, innIdx) {
+    var hist = arr(d.winProbHistory).length ? d.winProbHistory : arr(d.winProbabilityHistory);
+    var points = [];
+    hist.forEach(function (raw) {
+      var e = obj(raw);
+      if (e.innings != null && num(e.innings) !== innIdx + 1) return;
+      if (e.innings == null && innIdx > 0) return;
+      var x = parseOversX(e.over);
+      var cum = firstNum(e, ["runs", "score", "total"]);
+      if (x == null || cum == null) return;
+      var pt = { x: x, cum: cum, cumWk: num(e.wickets) };
+      if (points.length && Math.abs(points[points.length - 1].x - x) < 0.001) {
+        points[points.length - 1] = pt; // wide/no-ball at the same over mark
+      } else points.push(pt);
+    });
+    return points;
+  }
+  function graphSeries(d, match, innings) {
+    return ["A", "B"].map(function (key) {
+      var innIdx = -1, inn = null;
+      innings.forEach(function (candidate, i) {
+        if ((candidate.battingTeam === "B" ? "B" : "A") === key && !inn) {
+          inn = candidate; innIdx = i;
+        }
+      });
+      var s = {
+        key: key, name: teamName(match, key), color: TEAM_COLORS[key],
+        inn: inn, points: [], perOver: [], wickets: [], sparse: false
+      };
+      if (!inn) return s;
+      var raw = overRawForInnings(d, inn, innIdx);
+      if (raw) s.points = pointsFromOverRaw(raw, inn);
+      if (!s.points.length) s.points = pointsFromWinProbHistory(d, innIdx);
+      if (!s.points.length && (arr(inn.fallOfWickets).length || num(inn.balls) > 0)) {
+        s.sparse = true; // only wicket falls + live total are known
+        s.points = arr(inn.fallOfWickets).map(function (rawF) {
+          var f = obj(rawF);
+          return { x: parseOversX(f.over) || 0, cum: num(f.score), cumWk: num(f.wicket) };
+        }).filter(function (p) { return p.x > 0; });
+      }
+      // Live endpoint: the worm always ends at the current score.
+      var balls = num(inn.balls), liveX = balls / 6;
+      if (balls > 0) {
+        var last = s.points[s.points.length - 1];
+        if (!last || liveX > last.x + 0.001) {
+          s.points.push({ x: liveX, cum: num(inn.runs), cumWk: num(inn.wickets) });
+        } else if (Math.abs(liveX - last.x) <= 0.001) {
+          last.cum = num(inn.runs); last.cumWk = num(inn.wickets);
+        }
+      }
+      s.points.sort(function (a, b) { return a.x - b.x; });
+      // Manhattan buckets: runs scored within each over.
+      if (!s.sparse) {
+        var buckets = {}, order = [];
+        s.points.forEach(function (p) {
+          var over = Math.max(1, Math.ceil(p.x - 0.001));
+          if (!buckets[over]) { buckets[over] = p; order.push(over); }
+          else if (p.x >= buckets[over].x) buckets[over] = p;
+        });
+        var prevCum = 0, prevWk = 0;
+        order.sort(function (a, b) { return a - b; }).forEach(function (over) {
+          var end = buckets[over];
+          s.perOver.push({
+            over: over, runs: Math.max(0, end.cum - prevCum),
+            wickets: Math.max(0, end.cumWk - prevWk),
+            partial: balls % 6 !== 0 && over === Math.ceil(liveX - 0.001)
+          });
+          prevCum = end.cum; prevWk = end.cumWk;
+        });
+      }
+      // Numbered wicket markers, named from fall-of-wickets when known.
+      var fow = arr(inn.fallOfWickets).map(obj);
+      if (fow.length) {
+        s.wickets = fow.map(function (f, i) {
+          return {
+            n: num(f.wicket) || i + 1, x: parseOversX(f.over) || 0,
+            score: num(f.score), overLabel: f.over != null ? String(f.over) : "",
+            name: f.name ? String(f.name) : ""
+          };
+        }).filter(function (w) { return w.x > 0; });
+      } else {
+        var seen = 0;
+        s.points.forEach(function (p) {
+          while (seen < p.cumWk) {
+            seen++;
+            s.wickets.push({
+              n: seen, x: p.x, score: p.cum,
+              overLabel: oversLabel(p.x), name: ""
+            });
+          }
+        });
+      }
+      return s;
+    });
+  }
+  function wicketMarker(cx, cy, w, s, label) {
+    var r = 10;
+    return '<g><title>' + esc("Wicket " + w.n + " — " + s.name + " " + w.score + "/" + w.n +
+      (w.overLabel ? " (" + w.overLabel + " ov)" : "") + (w.name ? " · " + w.name : "")) + "</title>" +
+      '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + r +
+      '" fill="#0a3526" stroke="' + s.color + '" stroke-width="3"/>' +
+      '<text x="' + cx.toFixed(1) + '" y="' + (cy + 3.8).toFixed(1) +
+      '" fill="#fff" font-size="' + (w.n >= 10 ? 9.5 : 11) +
+      '" font-weight="850" text-anchor="middle">' + w.n + "</text>" +
+      (label ? '<text x="' + cx.toFixed(1) + '" y="' + (cy - r - 4).toFixed(1) +
+        '" fill="#ff8a8e" font-size="10.5" font-weight="850" text-anchor="middle">W' + w.n + "</text>" : "") +
+      "</g>";
+  }
+  function graphSvg(series, mode, match, d) {
+    var W = 480, H = 340, padL = 46, padR = 16, padT = 20, padB = 48;
+    var iw = W - padL - padR, ih = H - padT - padB;
+    var maxX = 0, maxY = 0;
+    series.forEach(function (s) {
+      s.points.forEach(function (p) { if (p.x > maxX) maxX = p.x; });
+      if (mode === "manhattan") {
+        s.perOver.forEach(function (o) { if (o.runs > maxY) maxY = o.runs; });
+      } else {
+        s.points.forEach(function (p) { if (p.cum > maxY) maxY = p.cum; });
+      }
+    });
+    var target = mode === "worm" && d.target != null && num(d.currentInnings) >= 2
+      ? num(d.target) : null;
+    if (target != null && target > maxY) maxY = target;
+    var formatOvers = num(match.oversPerInnings);
+    var domainX = Math.max(1, Math.ceil(maxX),
+      formatOvers > 0 && formatOvers <= 60 ? formatOvers : 0);
+    var steps = [5, 10, 20, 25, 50, 100, 200];
+    var stepY = steps[steps.length - 1];
+    for (var i = 0; i < steps.length; i++) {
+      if (Math.ceil(Math.max(maxY, 1) / steps[i]) <= 6) { stepY = steps[i]; break; }
+    }
+    var domainY = Math.max(stepY, Math.ceil(maxY / stepY) * stepY);
+    var x = function (v) { return padL + v / domainX * iw; };
+    var y = function (v) { return padT + (1 - v / domainY) * ih; };
+    var stepX = domainX <= 12 ? 1 : domainX <= 24 ? 2 : 5;
+    var s = "";
+    // Grid + y axis (runs)
+    for (var gy = 0; gy <= domainY; gy += stepY) {
+      s += '<line x1="' + padL + '" y1="' + y(gy).toFixed(1) + '" x2="' + (W - padR) +
+        '" y2="' + y(gy).toFixed(1) + '" stroke="rgba(255,255,255,' + (gy === 0 ? ".45" : ".12") +
+        ')" stroke-width="1"/>' +
+        '<text x="' + (padL - 7) + '" y="' + (y(gy) + 4).toFixed(1) +
+        '" fill="rgba(244,251,246,.65)" font-size="12" text-anchor="end">' + gy + "</text>";
+    }
+    // Grid + x axis (overs)
+    for (var gx = 0; gx <= domainX; gx += stepX) {
+      s += '<line x1="' + x(gx).toFixed(1) + '" y1="' + padT + '" x2="' + x(gx).toFixed(1) +
+        '" y2="' + (H - padB) + '" stroke="rgba(255,255,255,' + (gx === 0 ? ".45" : ".07") +
+        ')" stroke-width="1"/>' +
+        '<text x="' + x(gx).toFixed(1) + '" y="' + (H - padB + 18) +
+        '" fill="rgba(244,251,246,.65)" font-size="12" text-anchor="middle">' + gx + "</text>";
+    }
+    s += '<text x="' + (padL + iw / 2) + '" y="' + (H - 8) +
+      '" fill="rgba(244,251,246,.85)" font-size="13" font-weight="700" text-anchor="middle">Overs</text>' +
+      '<text x="14" y="' + (padT + ih / 2) + '" fill="rgba(244,251,246,.85)" font-size="13" ' +
+      'font-weight="700" text-anchor="middle" transform="rotate(-90 14 ' + (padT + ih / 2) + ')">Runs</text>';
+    if (target != null) {
+      s += '<line x1="' + padL + '" y1="' + y(target).toFixed(1) + '" x2="' + (W - padR) +
+        '" y2="' + y(target).toFixed(1) + '" stroke="rgba(255,255,255,.65)" stroke-width="1.6" ' +
+        'stroke-dasharray="6 5"/>' +
+        '<text x="' + (W - padR - 2) + '" y="' + (y(target) - 6).toFixed(1) +
+        '" fill="rgba(244,251,246,.85)" font-size="11.5" font-weight="700" text-anchor="end">Target ' +
+        target + "</text>";
+    }
+    if (mode === "manhattan") {
+      var groupW = iw / domainX;
+      var barW = Math.max(2, Math.min(16, groupW * 0.36));
+      series.forEach(function (sr, si) {
+        var offset = si === 0 ? -barW - 1 : 1;
+        sr.perOver.forEach(function (o) {
+          var bx = x(o.over - 0.5) + offset;
+          var bh = o.runs / domainY * ih;
+          s += '<rect x="' + bx.toFixed(1) + '" y="' + (y(o.runs)).toFixed(1) +
+            '" width="' + barW.toFixed(1) + '" height="' + Math.max(bh, o.runs === 0 ? 2.5 : 0).toFixed(1) +
+            '" rx="1.5" fill="' + sr.color + '" fill-opacity="' + (o.partial ? ".5" : ".92") + '"' +
+            (o.partial ? ' stroke="' + sr.color + '" stroke-dasharray="3 2"' : "") + ">" +
+            "<title>" + esc(sr.name + " · over " + o.over + ": " + o.runs +
+              (o.runs === 1 ? " run" : " runs") +
+              (o.wickets ? ", " + o.wickets + (o.wickets === 1 ? " wicket" : " wickets") : "") +
+              (o.partial ? " so far" : "")) + "</title></rect>";
+        });
+      });
+      // Numbered wicket markers above the bar they fell in.
+      series.forEach(function (sr, si) {
+        var offset = si === 0 ? -barW / 2 - 1 : barW / 2 + 1;
+        sr.wickets.forEach(function (w) {
+          var over = Math.max(1, Math.ceil(w.x - 0.001));
+          var bucket = sr.perOver.filter(function (o) { return o.over === over; })[0];
+          var top = bucket ? y(bucket.runs) : y(0);
+          s += wicketMarker(x(over - 0.5) + offset, Math.max(padT + 12, top - 15), w, sr, false);
+        });
+      });
+    } else {
+      var endLabels = [];
+      series.forEach(function (sr) {
+        if (!sr.points.length) return;
+        var pts = [{ x: 0, cum: 0 }].concat(sr.points);
+        var line = pts.map(function (p, pi) {
+          return (pi === 0 ? "M" : "L") + x(p.x).toFixed(1) + " " + y(p.cum).toFixed(1);
+        }).join(" ");
+        s += '<path d="' + line + '" fill="none" stroke="' + sr.color +
+          '" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>';
+        var last = sr.points[sr.points.length - 1];
+        s += '<circle cx="' + x(last.x).toFixed(1) + '" cy="' + y(last.cum).toFixed(1) +
+          '" r="5" fill="' + sr.color + '" stroke="#0a3526" stroke-width="2"><title>' +
+          esc(sr.name + " " + last.cum + "/" + last.cumWk + " (" + oversLabel(last.x) + " ov)") +
+          "</title></circle>";
+        endLabels.push({ sr: sr, px: x(last.x), py: y(last.cum), cum: last.cum });
+      });
+      // Endpoint run labels, nudged apart when the worms finish close.
+      endLabels.sort(function (a, b) { return a.py - b.py; });
+      endLabels.forEach(function (e, ei) {
+        if (ei > 0 && e.py - endLabels[ei - 1].py < 18) e.py = endLabels[ei - 1].py + 18;
+        var anchor = e.px > W - padR - 44 ? "end" : "start";
+        var lx = anchor === "end" ? e.px - 9 : e.px + 9;
+        s += '<text x="' + lx.toFixed(1) + '" y="' + (e.py + 5).toFixed(1) +
+          '" fill="' + e.sr.color + '" font-size="15" font-weight="850" text-anchor="' +
+          anchor + '">' + e.cum + "</text>";
+      });
+      series.forEach(function (sr) {
+        sr.wickets.forEach(function (w) {
+          s += wicketMarker(x(w.x), y(w.score), w, sr, true);
+        });
+      });
+    }
+    var summary = series.map(function (sr) {
+      return sr.inn
+        ? sr.name + " " + num(sr.inn.runs) + "/" + num(sr.inn.wickets) +
+          " (" + oversText(sr.inn) + " ov)"
+        : sr.name + " yet to bat";
+    }).join(", ");
+    return '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' +
+      esc((mode === "manhattan"
+        ? "Manhattan graph, runs per over. "
+        : "Cumulative runs graph, overs against runs. ") + summary) + '">' + s + "</svg>";
+  }
+  function graphCard(d, match, innings) {
+    var series = graphSeries(d, match, innings);
+    var hasData = series.some(function (sr) { return sr.points.length; });
+    var manhattanData = series.some(function (sr) { return sr.perOver.length; });
+    var head = '<section class="analysis-card" aria-label="Overs versus runs graph">' +
+      "<h3>📈 Overs vs Runs</h3>" +
+      '<div class="a-sub">' + (graphMode === "manhattan"
+        ? "Runs scored in each over, side by side. Numbered markers show the over each wicket fell in; a faded bar is the over in progress."
+        : "Cumulative runs as the overs go by — the higher line is ahead. Numbered markers show where each wicket fell.") +
+      "</div>";
+    var toggle = '<div class="selector-row" role="group" aria-label="Graph type">' +
+      [["worm", "Cumulative"], ["manhattan", "Manhattan (per over)"]].map(function (m) {
+        return '<button type="button" class="sel-btn" data-graph="' + m[0] +
+          '" aria-pressed="' + (graphMode === m[0]) + '">' + m[1] + "</button>";
+      }).join("") + "</div>";
+    var legend = '<div class="graph-legend">' + series.map(function (sr) {
+      return '<span class="gl"><span class="gl-line" style="background:' + sr.color + '"></span>' +
+        esc(sr.name) + ' <span class="gl-score">' + (sr.inn
+          ? num(sr.inn.runs) + "/" + num(sr.inn.wickets) + " (" + oversText(sr.inn) + " ov)"
+          : "yet to bat") + "</span></span>";
+    }).join("") +
+      '<span class="gl"><span class="gl-wicket">1</span>Wicket</span></div>';
+    var body;
+    if (!hasData) {
+      body = '<div class="viz graph">' + graphSvg(series, graphMode, match, d) + "</div>" +
+        '<p class="a-empty">No overs bowled yet — the graph builds here over by over as the match is scored.</p>';
+    } else if (graphMode === "manhattan" && !manhattanData) {
+      body = '<p class="a-empty">Per-over runs aren\'t available for this match yet — ' +
+        "the Cumulative view shows the scoring worm from the wickets and live total.</p>";
+    } else {
+      body = '<div class="viz graph">' + graphSvg(series, graphMode, match, d) + "</div>";
+    }
+    var wicketRows = series.filter(function (sr) { return sr.wickets.length; }).map(function (sr) {
+      return '<div class="wicket-row"><span class="wk-team">' +
+        '<span class="wk-dot" style="background:' + sr.color + '"></span>' + esc(sr.name) + "</span>" +
+        sr.wickets.map(function (w) {
+          return '<span class="wk-chip"><span class="wk-n" style="border:2.5px solid ' + sr.color +
+            '">' + w.n + "</span><b>" + w.score + "/" + w.n + "</b>" +
+            (w.overLabel ? " · " + esc(w.overLabel) + " ov" : "") +
+            (w.name ? " · " + esc(w.name) : "") + "</span>";
+        }).join("") + "</div>";
+    }).join("");
+    var wickets = wicketRows
+      ? '<div class="wicket-list" aria-label="Wickets by team">' + wicketRows + "</div>"
+      : (hasData ? '<p class="a-empty">No wickets have fallen yet.</p>' : "");
+    return head + toggle + legend + body + wickets + "</section>";
+  }
   function analysisView(d, match, innings) {
     return '<h2 class="section-title">Analysis</h2>' +
-      '<p class="section-sub">Shot and pitch locations recorded by the scorer, updated live.</p>' +
-      wagonCard(d, innings) + pitchCard(d, innings);
+      '<p class="section-sub">Overs-vs-runs graph, shot and pitch locations — updated live as the scorer records each ball.</p>' +
+      graphCard(d, match, innings) + wagonCard(d, innings) + pitchCard(d, innings);
   }
 
   /* ----- win probability bar + worm ----- */
@@ -2589,7 +3022,7 @@
   app.addEventListener("click", function (e) {
     var t = e.target;
     while (t && t !== app && !(t.getAttribute && (t.getAttribute("data-tab") || t.getAttribute("data-sort") ||
-        t.getAttribute("data-wagon") || t.getAttribute("data-pitch")))) {
+        t.getAttribute("data-wagon") || t.getAttribute("data-pitch") || t.getAttribute("data-graph")))) {
       t = t.parentNode;
     }
     if (!t || t === app || !t.getAttribute) return;
@@ -2597,6 +3030,10 @@
     var sort = t.getAttribute("data-sort");
     var wagon = t.getAttribute("data-wagon");
     var pitch = t.getAttribute("data-pitch");
+    var graph = t.getAttribute("data-graph");
+    if (graph && graph !== graphMode) {
+      var gy = window.scrollY; graphMode = graph; render(); window.scrollTo(0, gy); return;
+    }
     if (wagon && wagon !== wagonSel) {
       var wy = window.scrollY; wagonSel = wagon; render(); window.scrollTo(0, wy); return;
     }
