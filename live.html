@@ -32,7 +32,7 @@
   .wrap{
     width:100%;max-width:1320px;margin:0 auto;
     padding-top:clamp(12px,2.5vw,22px);
-    padding-bottom:44px;
+    padding-bottom:96px; /* room for the fixed sound toggle */
     padding-left:max(clamp(10px,3vw,28px),env(safe-area-inset-left,0px));
     padding-right:max(clamp(10px,3vw,28px),env(safe-area-inset-right,0px));
   }
@@ -346,6 +346,25 @@
   @keyframes spin{to{transform:rotate(360deg)}}
   @media (prefers-reduced-motion:reduce){.spinner{animation:none}}
   .foot{margin-top:26px;text-align:center;color:var(--muted);font-size:12.5px}
+  /* Sound toggle — fixed so it can be muted instantly from anywhere.
+     Sound stays off until tapped (browser autoplay rules). */
+  .sound-toggle{
+    position:fixed;right:max(14px,env(safe-area-inset-right,0px));
+    bottom:calc(14px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    z-index:70;appearance:none;cursor:pointer;font:inherit;font-weight:800;font-size:14.5px;
+    min-height:48px;padding:11px 18px;border-radius:999px;color:var(--ink);
+    background:rgba(7,39,26,.94);border:2px solid var(--gold);
+    box-shadow:0 14px 34px rgba(0,0,0,.5);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  }
+  .sound-toggle[aria-pressed="true"]{background:var(--gold);color:#231a02}
+  .sound-toggle:focus-visible{outline:3px solid #fff;outline-offset:2px}
+  .fx-toss .fx-flash,.fx-result .fx-flash{
+    background:radial-gradient(circle at 50% 42%,rgba(242,193,78,.58),rgba(53,199,89,.16) 48%,transparent 70%);
+  }
+  .fx-toss .fx-splash,.fx-result .fx-splash{border-color:var(--gold)}
+  .fx-result .fx-splash{animation-duration:3.4s;box-shadow:0 24px 80px rgba(242,193,78,.35)}
+  .fx-toss .fx-word,.fx-result .fx-word{color:var(--gold)}
+  .fx-result .fx-word{font-size:clamp(40px,12vw,84px)}
   /* View tabs */
   .tabs{
     position:sticky;top:max(0px,env(safe-area-inset-top,0px));z-index:40;
@@ -517,6 +536,8 @@
 </head>
 <body>
 <main class="wrap" id="app" aria-live="polite"></main>
+<button type="button" class="sound-toggle" id="soundToggle" aria-pressed="false"
+  aria-label="Enable match event sounds: coin toss, boundaries, wickets and the result">🔊 Enable sound</button>
 <div id="fx" aria-live="assertive" aria-atomic="true"></div>
 
 <script>
@@ -575,6 +596,262 @@
   var fxTimer = null;
   var activeTab = "live";        // live | scorecard | teams | players (in memory)
   var playerSort = "impact";     // impact | runs | wickets | sr | economy
+  var seenTossKey = null;        // toss already announced (sound dedupe)
+  var seenResultKey = null;      // result already announced (sound dedupe)
+
+  /* ---------- match event sounds (synthesized, no audio files) ----------
+     Off until the viewer taps "Enable sound" — browsers block audio
+     before a user gesture, and nobody wants a surprise cheer. Crowd
+     noise, claps, coin and fanfare are Web Audio synthesis; the
+     commentator is speechSynthesis. */
+  var soundOn = false;
+  var audioCtx = null;
+  var masterGain = null;
+  var noiseBuf = null;
+  var activeSources = [];
+  var soundTimers = [];
+  var soundBusyUntil = 0;
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      audioCtx = new AC();
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = 0.9;
+      // Gentle limiter so a big cheer + fanfare never clips harshly.
+      var comp = audioCtx.createDynamicsCompressor();
+      comp.threshold.value = -18; comp.ratio.value = 8;
+      masterGain.connect(comp); comp.connect(audioCtx.destination);
+      var len = audioCtx.sampleRate * 2;
+      noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      var data = noiseBuf.getChannelData(0);
+      var last = 0;
+      for (var i = 0; i < len; i++) {
+        // Slightly pink-ish noise reads as a crowd, not static.
+        var white = Math.random() * 2 - 1;
+        last = (last + 0.03 * white) / 1.03;
+        data[i] = (last * 3.2 + white * 0.35) * 0.8;
+      }
+    }
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    return true;
+  }
+
+  function track(src) {
+    activeSources.push(src);
+    src.onended = function () {
+      var i = activeSources.indexOf(src);
+      if (i >= 0) activeSources.splice(i, 1);
+    };
+    return src;
+  }
+
+  function later(fn, ms) {
+    var id = setTimeout(fn, ms);
+    soundTimers.push(id);
+    return id;
+  }
+
+  function stopAllSound() {
+    soundTimers.forEach(clearTimeout);
+    soundTimers = [];
+    soundBusyUntil = 0;
+    activeSources.slice().forEach(function (s) {
+      try { s.stop(); } catch (e) { /* already stopped */ }
+    });
+    activeSources = [];
+    if (window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch (e) { /* noop */ }
+    }
+  }
+
+  function panner() {
+    if (audioCtx.createStereoPanner) {
+      var p = audioCtx.createStereoPanner();
+      p.pan.value = Math.random() * 1.4 - 0.7;
+      p.connect(masterGain);
+      return p;
+    }
+    return masterGain;
+  }
+
+  // Crowd bed: filtered noise swelling up then settling.
+  function crowd(dur, peak, freqFrom, freqTo) {
+    var t = audioCtx.currentTime;
+    var src = track(audioCtx.createBufferSource());
+    src.buffer = noiseBuf; src.loop = true;
+    src.playbackRate.value = 0.9 + Math.random() * 0.2;
+    var bp = audioCtx.createBiquadFilter();
+    bp.type = "bandpass"; bp.Q.value = 0.55;
+    bp.frequency.setValueAtTime(freqFrom, t);
+    bp.frequency.exponentialRampToValueAtTime(Math.max(80, freqTo), t + dur * 0.7);
+    var g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + Math.min(0.35, dur * 0.25));
+    g.gain.setValueAtTime(peak, t + dur * 0.55);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(bp); bp.connect(g); g.connect(masterGain);
+    src.start(t); src.stop(t + dur + 0.1);
+    // Low rumble underneath for body.
+    var lp = audioCtx.createBiquadFilter();
+    lp.type = "lowpass"; lp.frequency.value = 320;
+    var g2 = audioCtx.createGain();
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.exponentialRampToValueAtTime(peak * 0.5, t + 0.3);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    var src2 = track(audioCtx.createBufferSource());
+    src2.buffer = noiseBuf; src2.loop = true;
+    src2.connect(lp); lp.connect(g2); g2.connect(masterGain);
+    src2.start(t); src2.stop(t + dur + 0.1);
+  }
+
+  function clap(at, peak) {
+    var src = track(audioCtx.createBufferSource());
+    src.buffer = noiseBuf;
+    src.playbackRate.value = 1.6 + Math.random() * 0.8;
+    var hp = audioCtx.createBiquadFilter();
+    hp.type = "highpass"; hp.frequency.value = 1400;
+    var g = audioCtx.createGain();
+    g.gain.setValueAtTime(peak, at);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.07);
+    src.connect(hp); hp.connect(g); g.connect(panner());
+    src.start(at, Math.random() * 1.5); src.stop(at + 0.1);
+  }
+
+  function applause(dur, count, peak) {
+    var t = audioCtx.currentTime;
+    for (var i = 0; i < count; i++) {
+      // Denser at the start, thinning out like a real crowd.
+      var at = t + Math.pow(Math.random(), 1.4) * dur;
+      clap(at, peak * (0.5 + Math.random() * 0.8));
+    }
+  }
+
+  function tone(freq, delay, dur, type, peak, glideTo) {
+    var t = audioCtx.currentTime + delay;
+    var osc = track(audioCtx.createOscillator());
+    osc.type = type || "sine";
+    osc.frequency.setValueAtTime(freq, t);
+    if (glideTo) osc.frequency.exponentialRampToValueAtTime(glideTo, t + dur);
+    var g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g); g.connect(masterGain);
+    osc.start(t); osc.stop(t + dur + 0.05);
+  }
+
+  // Coin flip: quickening metallic tinkles, then a landing ding.
+  function coinSound() {
+    var times = [0, 0.1, 0.19, 0.27, 0.34, 0.4, 0.45, 0.49];
+    var notes = [3136, 2637, 3520, 2960, 3729, 3136, 3951, 3322];
+    times.forEach(function (at, i) {
+      tone(notes[i], at, 0.16, "sine", 0.14);
+      tone(notes[i] * 1.5, at, 0.09, "sine", 0.05);
+    });
+    tone(2093, 0.62, 0.7, "sine", 0.2);
+    tone(3136, 0.62, 0.5, "sine", 0.09);
+    tone(4186, 0.62, 0.35, "sine", 0.05);
+  }
+
+  function fanfare() {
+    var notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach(function (f, i) {
+      tone(f, i * 0.17, 0.5, "sawtooth", 0.07);
+      tone(f / 2, i * 0.17, 0.5, "triangle", 0.12);
+    });
+    [523.25, 659.25, 783.99, 1046.5].forEach(function (f) {
+      tone(f, 0.72, 1.3, "sawtooth", 0.06);
+      tone(f / 2, 0.72, 1.3, "triangle", 0.1);
+    });
+  }
+
+  function speak(text, interrupt, delayMs) {
+    if (!text || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+    later(function () {
+      if (!soundOn) return;
+      try {
+        if (interrupt && window.speechSynthesis.speaking) {
+          window.speechSynthesis.cancel();
+        }
+        var u = new SpeechSynthesisUtterance(text);
+        u.rate = 1.04; u.pitch = 1.12; u.volume = 0.95;
+        var voices = window.speechSynthesis.getVoices() || [];
+        var pick = null;
+        ["en-IN", "en-GB", "en-US", "en"].forEach(function (lang) {
+          if (!pick) {
+            pick = voices.filter(function (v) {
+              return v.lang && v.lang.replace("_", "-").indexOf(lang) === 0;
+            })[0] || null;
+          }
+        });
+        if (pick) { u.voice = pick; u.lang = pick.lang; }
+        window.speechSynthesis.speak(u);
+      } catch (e) { /* speech is a bonus; never break the page */ }
+    }, delayMs || 0);
+  }
+
+  // One entry per event kind: synthesized bed + commentator line.
+  // Durations double as the cooldown so events never pile up.
+  var EVENT_SOUND = {
+    toss:        { dur: 1500, run: function (text) {
+                     coinSound(); speak(text || "The toss is done!", false, 750); } },
+    four:        { dur: 2100, run: function () {
+                     crowd(1.9, 0.5, 650, 950); applause(1.5, 42, 0.16);
+                     speak("FOUR!", true, 180); } },
+    six:         { dur: 3000, run: function () {
+                     crowd(2.7, 0.72, 600, 1150); applause(2.2, 80, 0.2);
+                     tone(1250, 0.05, 0.55, "sine", 0.045, 1850); // crowd whistle
+                     speak("SIX! That's huge!", true, 180); } },
+    wicket:      { dur: 2400, run: function () {
+                     crowd(1.7, 0.55, 950, 380); // the "oooh" gasp, pitch falling
+                     applause(1.4, 30, 0.12);
+                     tone(190, 0, 0.12, "square", 0.1, 90); // stumps clatter
+                     tone(150, 0.09, 0.12, "square", 0.08, 80);
+                     speak("WICKET!", true, 220); } },
+    milestone30: { dur: 2400, run: function (text) {
+                     crowd(2.1, 0.42, 650, 900); applause(2, 70, 0.17);
+                     speak(text || "Thirty runs!", true, 200); } },
+    milestone50: { dur: 3000, run: function (text) {
+                     crowd(2.6, 0.58, 620, 1020); applause(2.5, 110, 0.2);
+                     speak(text || "Fifty! What an innings!", true, 200); } },
+    milestone100:{ dur: 3800, run: function (text) {
+                     crowd(3.4, 0.75, 600, 1180); applause(3.2, 170, 0.22);
+                     fanfare();
+                     speak(text || "Century! Take a bow!", true, 250); } },
+    haul3:       { dur: 2600, run: function (text) {
+                     crowd(2.3, 0.5, 650, 950); applause(2.2, 90, 0.19);
+                     speak(text || "Three-wicket haul!", true, 200); } },
+    haul5:       { dur: 3600, run: function (text) {
+                     crowd(3.2, 0.7, 600, 1120); applause(3, 150, 0.22);
+                     fanfare();
+                     speak(text || "Five-wicket haul! Outstanding bowling!", true, 250); } },
+    innings:     { dur: 2400, run: function (text) {
+                     crowd(2.1, 0.4, 650, 880); applause(2, 65, 0.16);
+                     speak(text || "End of the innings.", false, 250); } },
+    result:      { dur: 4600, run: function (text) {
+                     fanfare();
+                     crowd(4.2, 0.78, 580, 1200); applause(3.8, 190, 0.22);
+                     speak("And that's the match! " + (text || ""), false, 500); } },
+    motm:        { dur: 3200, run: function (text) {
+                     crowd(2.8, 0.55, 620, 1000); applause(2.7, 130, 0.2);
+                     speak(text || "Man of the Match!", false, 300); } }
+  };
+
+  function playEventSound(kind, text) {
+    if (!soundOn || document.hidden) return;
+    var conf = EVENT_SOUND[kind];
+    if (!conf || !ensureAudio()) return;
+    var now = Date.now();
+    var wait = Math.max(0, soundBusyUntil - now);
+    if (wait > 6000) return; // queue is full — drop rather than spam late
+    soundBusyUntil = now + wait + conf.dur * 0.8;
+    later(function () {
+      if (!soundOn) return;
+      try { conf.run(text); } catch (e) { /* audio must never break scoring view */ }
+    }, wait);
+  }
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -1175,7 +1452,9 @@
     milestone100:{ word: "Century!", confetti: 150, ms: 3600 },
     haul3:       { word: "3-Wicket Haul!", confetti: 72,  ms: 2600 },
     haul5:       { word: "5-Wicket Haul!", confetti: 145, ms: 3400 },
-    motm:        { word: "Man of the Match!", confetti: 135, ms: 3400 }
+    motm:        { word: "Man of the Match!", confetti: 135, ms: 3400 },
+    toss:        { word: "Toss!",    confetti: 36,  ms: 2100 },
+    result:      { word: "Match Won!", confetti: 160, ms: 3600 }
   };
   var CONFETTI_COLORS = ["#f2c14e", "#35c759", "#ffffff", "#ffd970", "#7ee2a0"];
   var WICKET_COLORS = ["#e5484d", "#ffffff", "#f2c14e"];
@@ -1185,18 +1464,77 @@
       window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
 
+  // Scorer event kinds -> our visual/sound kinds (aliases tolerated).
+  function normalizeKind(kind) {
+    var k = String(kind || "").toLowerCase();
+    if (k === "coin" || k === "toss") return "toss";
+    if (k === "win" || k === "won" || k === "result" || k === "matchwon") return "result";
+    if (k === "manofthematch" || k === "motm") return "motm";
+    return k;
+  }
+  function tossKeyOf(payload) {
+    var t = payload && payload.match ? obj(obj(payload.match).toss) : null;
+    if (!t || !t.winnerTeam) return null;
+    return String(t.winnerTeam) + "|" + String(t.decision || "");
+  }
+  function tossTextOf(payload) {
+    var match = obj(payload && payload.match);
+    var t = obj(match.toss);
+    if (!t.winnerTeam) return "";
+    var decision = t.decision === "bowl" || t.decision === "field"
+      ? "chose to field" : "chose to bat";
+    return teamName(match, t.winnerTeam) + " won the toss and " + decision + ".";
+  }
+  function resultKeyOf(payload) {
+    if (!payload || !payload.match || payload.status !== "finished" || !payload.result) {
+      return null;
+    }
+    return String(payload.result);
+  }
+
   function maybeTriggerFx(payload) {
     var ev = payload && payload.match ? obj(payload.lastEvent) : null;
+    var kind = ev ? normalizeKind(ev.kind) : "";
     var ts = ev && ev.ts ? Date.parse(ev.ts) : NaN;
+    var tossKey = tossKeyOf(payload);
+    var resultKey = resultKeyOf(payload);
+    var handledToss = false, handledResult = false, handledMotm = false;
+    var wasPrimed = fxPrimed; // false only on the very first load
+
     if (!fxPrimed) {
       // First successful load: remember where we are, never replay an
       // event that happened before this page was opened.
       fxPrimed = true;
       if (isFinite(ts)) lastEventTs = ts;
-    } else if (ev && FX[ev.kind] && isFinite(ts) &&
-               (lastEventTs == null || ts > lastEventTs)) {
-      lastEventTs = ts;
-      showFx(ev.kind, ev.text || "");
+      seenTossKey = tossKey;
+      seenResultKey = resultKey;
+    } else {
+      if (ev && (FX[kind] || EVENT_SOUND[kind]) && isFinite(ts) &&
+          (lastEventTs == null || ts > lastEventTs)) {
+        lastEventTs = ts;
+        if (FX[kind]) showFx(kind, ev.text || "");
+        playEventSound(kind, ev.text || "");
+        if (kind === "toss") handledToss = true;
+        if (kind === "result") handledResult = true;
+        if (kind === "motm") handledMotm = true;
+      }
+      // Toss / result also detected from match state itself, in case
+      // the scorer publishes them without a lastEvent. Deduped by key
+      // so each is announced exactly once.
+      if (tossKey && tossKey !== seenTossKey) {
+        seenTossKey = tossKey;
+        if (!handledToss) {
+          showFx("toss", tossTextOf(payload));
+          playEventSound("toss", tossTextOf(payload));
+        }
+      }
+      if (resultKey && resultKey !== seenResultKey) {
+        seenResultKey = resultKey;
+        if (!handledResult) {
+          showFx("result", resultKey);
+          playEventSound("result", resultKey);
+        }
+      }
     }
 
     // Man of the Match: celebrate once, the first time it appears.
@@ -1209,6 +1547,14 @@
       if (key !== motmCelebratedKey) {
         motmCelebratedKey = key;
         showFx("motm", motm.name + (motm.summary ? " — " + motm.summary : ""));
+        // Applause only when it newly appears while viewing (queued
+        // after the fanfare if both land together). Opening an
+        // already-finished match shows the trophy but stays quiet.
+        if (wasPrimed && !handledMotm) {
+          playEventSound("motm",
+            "Man of the Match: " + motm.name +
+            (motm.summary ? ". " + motm.summary : ""));
+        }
       }
     }
   }
@@ -1498,6 +1844,39 @@
   setInterval(function () {
     if (state.phase === "live" && state.data && state.data.status !== "finished") render();
   }, 5000);
+
+  /* Sound toggle: the tap that browsers require before audio can play.
+     Preference is kept for this viewing session; sound always starts
+     off on a fresh open so a shared link never blasts anyone. */
+  var soundBtn = document.getElementById("soundToggle");
+  function paintSoundBtn() {
+    soundBtn.textContent = soundOn ? "🔊 Sound on" : "🔊 Enable sound";
+    soundBtn.setAttribute("aria-pressed", soundOn ? "true" : "false");
+    soundBtn.setAttribute("aria-label", soundOn
+      ? "Match event sounds are on. Tap to mute."
+      : "Enable match event sounds: coin toss, boundaries, wickets and the result");
+  }
+  soundBtn.addEventListener("click", function () {
+    if (soundOn) {
+      soundOn = false;
+      stopAllSound(); // instant mute: crowd, fanfare and commentator
+      paintSoundBtn();
+      return;
+    }
+    if (!ensureAudio()) {
+      soundBtn.textContent = "🔇 Sound unavailable";
+      return;
+    }
+    soundOn = true;
+    paintSoundBtn();
+    // Prime speech inside the tap (iOS requires it) and confirm audibly.
+    try { coinSound(); } catch (e) { /* noop */ }
+    speak("Sound on! Enjoy the match.", true, 450);
+    if (window.speechSynthesis) {
+      try { window.speechSynthesis.getVoices(); } catch (e) { /* noop */ }
+    }
+  });
+  paintSoundBtn();
 
   render();
   load();
