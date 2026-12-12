@@ -16,20 +16,39 @@
     --radius:16px;
   }
   *{box-sizing:border-box}
-  html{-webkit-text-size-adjust:100%}
+  html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  html,body{overflow-x:clip}
   body{
     margin:0; color:var(--ink);
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    font-size:clamp(15px,1.5vw + 11px,17px);
     background:
       radial-gradient(1100px 520px at 50% -180px, #14603f 0%, transparent 60%),
       linear-gradient(180deg,var(--bg2),var(--bg) 340px);
-    min-height:100vh;
+    min-height:100vh;min-height:100dvh;
     padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
   }
-  .wrap{max-width:980px;margin:0 auto;padding:18px 14px 44px}
+  img,svg,video{max-width:100%;height:auto}
+  .wrap{
+    width:100%;max-width:1320px;margin:0 auto;
+    padding-top:clamp(12px,2.5vw,22px);
+    padding-bottom:44px;
+    padding-left:max(clamp(10px,3vw,28px),env(safe-area-inset-left,0px));
+    padding-right:max(clamp(10px,3vw,28px),env(safe-area-inset-right,0px));
+  }
+  @media(min-width:1600px){.wrap{max-width:1420px}}
+  /* Two-pane match layout: score + commentary | scorecard / stats.
+     Single column (tabs pick the pane) until unfolded-fold / wide. */
+  .match-layout{display:grid;grid-template-columns:minmax(0,1fr);align-items:start}
+  .pane{min-width:0}
+  .pane-main,.pane-side{min-width:0}
+  .match-layout.tab-live .pane-side{display:none}
+  .match-layout.tab-scorecard .pane-live,
+  .match-layout.tab-teams .pane-live,
+  .match-layout.tab-players .pane-live{display:none}
   /* Header */
   .match-head{text-align:center;padding:8px 4px 2px}
-  .teams{font-size:clamp(22px,5.4vw,34px);font-weight:800;letter-spacing:.2px;line-height:1.15}
+  .teams{font-size:clamp(21px,4.6vw,36px);font-weight:800;letter-spacing:.2px;line-height:1.15;overflow-wrap:anywhere}
   .teams .vs{color:var(--gold);font-weight:700;font-size:.62em;vertical-align:.18em;margin:0 .35em}
   .format{color:var(--muted);margin-top:6px;font-size:14px}
   .toss{color:var(--muted);margin-top:3px;font-size:14px}
@@ -47,7 +66,7 @@
   /* Score hero */
   .hero{
     margin-top:16px;background:linear-gradient(160deg,#10513a,#0a3526);
-    border:1px solid var(--line);border-radius:20px;padding:20px 18px 16px;
+    border:1px solid var(--line);border-radius:20px;padding:clamp(14px,3vw,22px) clamp(14px,3vw,20px) 16px;
     box-shadow:0 18px 40px rgba(0,0,0,.35);
   }
   .hero-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
@@ -58,8 +77,8 @@
     padding:6px 12px;border-radius:999px;
   }
   .big-score{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-top:6px}
-  .score{font-size:clamp(56px,15vw,92px);font-weight:850;line-height:1;font-variant-numeric:tabular-nums}
-  .overs{font-size:clamp(18px,4.6vw,26px);color:var(--muted);font-variant-numeric:tabular-nums}
+  .score{font-size:clamp(50px,11vw,88px);font-weight:850;line-height:1;font-variant-numeric:tabular-nums}
+  .overs{font-size:clamp(17px,3.4vw,26px);color:var(--muted);font-variant-numeric:tabular-nums}
   .rates{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;color:var(--muted);font-size:14px}
   .rates b{color:var(--ink);font-variant-numeric:tabular-nums}
   .need{
@@ -77,7 +96,7 @@
   @media(min-width:720px){.now-grid{grid-template-columns:1.35fr 1fr}}
   .card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
   .card h2{margin:0 0 10px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}
-  .bat-row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:7px 0;border-top:1px solid var(--line)}
+  .bat-row{display:flex;justify-content:space-between;align-items:baseline;gap:4px 10px;flex-wrap:wrap;padding:7px 0;border-top:1px solid var(--line)}
   .bat-row:first-of-type{border-top:none}
   .bat-name{font-weight:700;font-size:16px;min-width:0;overflow-wrap:anywhere}
   .bat-name .star{color:var(--gold)}
@@ -110,7 +129,12 @@
   @media(min-width:820px){.tables{grid-template-columns:1.25fr 1fr;align-items:start}}
   .table-card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
   .table-card h3{margin:0;padding:12px 16px 4px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  /* Wide tables scroll inside their card only — never the page. */
+  .table-scroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:thin}
   table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  .table-scroll table{min-width:330px}
+  .table-scroll table.bowling{min-width:310px}
+  .h2h .table-scroll table{min-width:320px}
   th{color:var(--muted);font-size:12px;font-weight:600;text-align:right;padding:8px 10px 6px}
   th:first-child{text-align:left;padding-left:16px}
   th:last-child,td:last-child{padding-right:16px}
@@ -307,11 +331,12 @@
   }
   /* States */
   .state{
-    margin-top:26px;text-align:center;padding:44px 22px;border-radius:20px;
+    margin:26px auto 0;max-width:680px;text-align:center;
+    padding:clamp(30px,7vw,52px) clamp(18px,5vw,36px);border-radius:20px;
     background:var(--panel2);border:1px solid var(--line);
   }
-  .state .ball{font-size:44px;line-height:1}
-  .state h1{font-size:24px;margin:14px 0 8px}
+  .state .ball{font-size:clamp(38px,9vw,52px);line-height:1}
+  .state h1{font-size:clamp(21px,5vw,28px);margin:14px 0 8px;line-height:1.25}
   .state p{color:var(--muted);margin:0;line-height:1.55}
   .spinner{
     width:42px;height:42px;margin:0 auto;border-radius:50%;
@@ -323,20 +348,22 @@
   .foot{margin-top:26px;text-align:center;color:var(--muted);font-size:12.5px}
   /* View tabs */
   .tabs{
-    position:sticky;top:0;z-index:40;margin:16px -14px 4px;padding:10px 14px;
+    position:sticky;top:max(0px,env(safe-area-inset-top,0px));z-index:40;
+    margin:16px 0 4px;padding:6px;border-radius:999px;
     background:rgba(7,39,26,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
-    border-bottom:1px solid var(--line);
+    border:1px solid var(--line);
   }
-  .tabs-inner{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-width:980px;margin:0 auto}
+  .tabs-inner{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
   .tab-btn{
-    appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.06);
-    color:var(--muted);font:inherit;font-weight:750;font-size:13.5px;line-height:1.2;
-    padding:10px 4px;border-radius:999px;cursor:pointer;min-height:44px;
+    appearance:none;border:1px solid transparent;background:transparent;
+    color:var(--muted);font:inherit;font-weight:750;font-size:clamp(11.5px,2.8vw,14px);line-height:1.15;
+    padding:9px 3px;border-radius:999px;cursor:pointer;min-height:44px;min-width:0;
+    overflow-wrap:anywhere;
   }
   .tab-btn:hover{color:var(--ink)}
   .tab-btn:focus-visible,.sort-btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
   .tab-btn[aria-selected="true"]{background:var(--gold);border-color:var(--gold);color:#231a02}
-  @media(max-width:420px){.tab-btn{font-size:12.5px;padding:9px 2px}}
+  @media(max-width:420px){.tab-btn{padding:8px 2px}}
   .tab-panel{animation:tab-in .25s ease both}
   @keyframes tab-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
   @media (prefers-reduced-motion:reduce){.tab-panel{animation:none}}
@@ -389,6 +416,103 @@
   .yet-line b{color:var(--ink)}
   .total-line{display:flex;justify-content:space-between;gap:12px;padding:11px 16px;border-top:1px solid var(--line);font-weight:800;font-variant-numeric:tabular-nums}
   .total-line span{color:var(--muted);font-weight:650}
+
+  /* ---------- responsive: cover screens → desktop, foldables ---------- */
+  /* Compact single column: folded / cover screens (~320–390px). */
+  @media(max-width:420px){
+    .card,.team-card,.player-card{padding:12px 13px}
+    .rates{gap:8px 14px;font-size:13.5px}
+    .need{font-size:14px;padding:10px 12px}
+    .pill{font-size:12px;padding:5px 10px}
+    .chip{min-width:33px;height:33px;font-size:13px;padding:0 7px}
+    .chips{gap:6px}
+    th{padding:7px 6px 5px}
+    td{padding:7px 6px;font-size:13.5px}
+    th:first-child,td:first-child{padding-left:12px}
+    th:last-child,td:last-child{padding-right:12px}
+    .extras-line,.fow-line,.yet-line{padding:9px 12px}
+    .table-card h3{padding:11px 12px 3px}
+    .mini-grid{gap:4px}
+    .mini-cell b{font-size:14px}
+    .team-score{font-size:26px}
+    .sort-btn{min-height:40px;padding:8px 11px}
+    .fx-splash{padding:14px 12px 12px;border-radius:20px}
+  }
+  @media(max-width:350px){
+    .teams{font-size:20px}
+    .score{font-size:48px}
+    .bat-name{font-size:15px}
+    .bat-fig .r{font-size:17px}
+    .comm-over{min-width:38px;font-size:12px}
+    .comm-text{font-size:14px}
+    .innings-head h2,.commentary-head h2,.section-title{font-size:17px}
+    .impact{padding:5px 8px}
+    .player-name{font-size:16px}
+  }
+  /* Tablet (portrait): single column, roomier inner grids. */
+  @media(min-width:640px) and (max-width:859px){
+    .tables{grid-template-columns:1.25fr 1fr;align-items:start}
+  }
+  /* Unfolded foldables (iPhone Duo / Samsung Fold inner screen, ~884px),
+     landscape tablets and desktop: two panes side by side. The tabs now
+     choose what the right pane shows; score + commentary stay on the left. */
+  @media(min-width:860px){
+    .match-layout{
+      grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);
+      column-gap:clamp(18px,3vw,34px);
+    }
+    .match-layout.tab-live .pane-side{display:block}
+    .match-layout.tab-scorecard .pane-live,
+    .match-layout.tab-teams .pane-live,
+    .match-layout.tab-players .pane-live{display:block}
+    .pane-side{border-left:1px solid var(--line);padding-left:clamp(16px,2.4vw,28px)}
+    .pane-side .section-title:first-child{margin-top:10px}
+    .pane-side .innings-block:first-of-type{margin-top:14px}
+    /* Each pane is ~400–500px here: stack the inner grids. */
+    .now-grid,.tables,.team-grid,.player-grid{grid-template-columns:minmax(0,1fr)}
+    .teams{font-size:clamp(26px,3.4vw,36px)}
+    .score{font-size:clamp(64px,8vw,88px)}
+  }
+  /* Wide desktop: panes are roomy enough for paired inner cards again. */
+  @media(min-width:1280px){
+    .now-grid{grid-template-columns:1.2fr 1fr}
+    .player-grid{grid-template-columns:1fr 1fr;align-items:start}
+  }
+  /* Foldables with a real hinge (viewport segments): keep every pane
+     clear of the fold — left pane in segment 0, right pane in segment 1,
+     the hinge itself as the gutter. */
+  @media (horizontal-viewport-segments:2){
+    .wrap{max-width:none;padding-left:0;padding-right:0}
+    .match-layout{
+      grid-template-columns:env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+      column-gap:calc(env(viewport-segment-left 1 0) - env(viewport-segment-width 0 0));
+    }
+    .match-layout.tab-live .pane-side{display:block}
+    .match-layout.tab-scorecard .pane-live,
+    .match-layout.tab-teams .pane-live,
+    .match-layout.tab-players .pane-live{display:block}
+    .pane-main{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:16px}
+    .pane-side{border-left:none;padding-left:16px;padding-right:max(16px,env(safe-area-inset-right,0px))}
+    .pane-side .section-title:first-child{margin-top:10px}
+    .now-grid,.tables,.team-grid,.player-grid{grid-template-columns:minmax(0,1fr)}
+    .state{width:min(680px,calc(env(viewport-segment-width 0 0) - 32px));margin-left:16px;margin-right:0}
+    .foot{width:env(viewport-segment-width 0 0)}
+    .fx-splash{left:calc(env(viewport-segment-width 0 0) / 2)}
+  }
+  /* Tabletop / half-open fold: keep the celebration in the top segment. */
+  @media (vertical-viewport-segments:2){
+    .fx-splash{top:calc(env(viewport-segment-height 0 0) / 2)}
+    .fx-rope,.fx-confetti{top:calc(env(viewport-segment-height 0 0) / 2)}
+  }
+  /* Short landscape screens (folded phone rotated, small windows). */
+  @media (max-height:500px) and (orientation:landscape){
+    .hero{padding-top:12px}
+    .score{font-size:clamp(42px,12vh,60px)}
+    .fx-splash{top:50%;padding:10px 16px}
+    .fx-word{font-size:clamp(38px,14vh,72px)}
+    .fx-six .fx-word{font-size:clamp(44px,16vh,84px)}
+    .fx-stumps{display:none}
+  }
 </style>
 </head>
 <body>
@@ -644,9 +768,9 @@
       yet = '<div class="yet-line"><b>Yet to bat</b><br>' +
         yetNames.map(function (n) { return esc(n); }).join(", ") + "</div>";
     }
-    return '<section class="table-card"><h3>Batting</h3><table>' +
+    return '<section class="table-card"><h3>Batting</h3><div class="table-scroll"><table>' +
       "<thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr></thead>" +
-      "<tbody>" + rows + "</tbody></table>" + extras + total + yet + fow + "</section>";
+      "<tbody>" + rows + "</tbody></table></div>" + extras + total + yet + fow + "</section>";
   }
 
   function bowlingTable(inn) {
@@ -661,9 +785,9 @@
         "<td>" + economy(num(b.runs), num(b.balls)) + "</td></tr>";
     }).join("");
     if (!rows) rows = '<tr><td colspan="6" class="empty-note">No bowling yet.</td></tr>';
-    return '<section class="table-card"><h3>Bowling</h3><table>' +
+    return '<section class="table-card"><h3>Bowling</h3><div class="table-scroll"><table class="bowling">' +
       "<thead><tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr></thead>" +
-      "<tbody>" + rows + "</tbody></table></section>";
+      "<tbody>" + rows + "</tbody></table></div></section>";
   }
 
   /* ---------- team & player stats (derived if scorer omits them) ---------- */
@@ -870,7 +994,7 @@
     }
     var A = sums[0], B = sums[1];
     var h2h = '<h2 class="section-title">Head to head</h2>' +
-      '<section class="h2h"><table><thead><tr><th></th><th>' + esc(A.name) +
+      '<section class="h2h"><div class="table-scroll"><table><thead><tr><th></th><th>' + esc(A.name) +
       "</th><th>" + esc(B.name) + "</th></tr></thead><tbody>" +
       cmp("Runs", A.batInn ? num(A.batInn.runs) : "—", B.batInn ? num(B.batInn.runs) : "—",
         A.batInn ? num(A.batInn.runs) : null, B.batInn ? num(B.batInn.runs) : null) +
@@ -891,7 +1015,7 @@
       cmp("Top score",
         A.topScorer ? A.topScorer.batting.runs : "—", B.topScorer ? B.topScorer.batting.runs : "—",
         A.topScorer ? A.topScorer.batting.runs : null, B.topScorer ? B.topScorer.batting.runs : null) +
-      "</tbody></table></section>";
+      "</tbody></table></div></section>";
 
     return '<h2 class="section-title">Team Stats</h2>' +
       '<div class="team-grid" style="margin-top:0">' + cards + "</div>" + h2h;
@@ -1288,27 +1412,34 @@
           '" aria-selected="' + (activeTab === t[0]) + '">' + t[1] + "</button>";
       }).join("") + "</div></nav>";
 
-    var panel;
-    if (activeTab === "scorecard") {
+    // Two panes: live score + commentary, and scorecard / stats. On a
+    // single-column screen the tabs show one pane at a time; unfolded
+    // foldables and wide screens show both (CSS decides).
+    var livePane = hero + result + motmSection(d, match) + now + commentary;
+    var sidePane;
+    if (activeTab === "teams") {
+      sidePane = teamStatsView(d, match, innings, players);
+    } else if (activeTab === "players") {
+      sidePane = playerStatsView(match, players);
+    } else {
       var cards = innings.length
         ? innings.map(function (inn) { return inningsBlock(match, inn, d, players); }).join("")
         : '<div class="card" style="margin-top:16px"><div class="empty-note">No innings yet.</div></div>';
-      panel = '<h2 class="section-title">Scorecard</h2>' + cards;
-    } else if (activeTab === "teams") {
-      panel = teamStatsView(d, match, innings, players);
-    } else if (activeTab === "players") {
-      panel = playerStatsView(match, players);
-    } else {
-      panel = hero + result + motmSection(d, match) + now + commentary;
+      sidePane = '<h2 class="section-title">Scorecard</h2>' + cards;
     }
 
-    return '<header class="match-head">' +
+    return '<div class="match-layout tab-' + activeTab + '">' +
+      '<div class="pane pane-main">' +
+      '<header class="match-head">' +
       '<div class="teams">' + esc(match.teamA || "Team A") + '<span class="vs">vs</span>' + esc(match.teamB || "Team B") + "</div>" +
       (formatBits.length ? '<div class="format">' + esc(formatBits.join(" · ")) + "</div>" : "") +
       tossLine +
       '<div class="pill-row">' + pill + "</div></header>" +
       tabBar +
-      '<div class="tab-panel" role="tabpanel">' + panel + "</div>" +
+      '<div class="pane-live tab-panel" role="tabpanel">' + livePane + "</div>" +
+      "</div>" +
+      '<aside class="pane pane-side" aria-label="Scorecard and stats">' + sidePane + "</aside>" +
+      "</div>" +
       '<div class="foot">Scores refresh automatically every 10 seconds.</div>';
   }
 
@@ -1349,8 +1480,12 @@
     if (tab && tab !== activeTab) {
       activeTab = tab;
       render();
+      // Single-column only: bring the tab bar back into view. In the
+      // two-pane layout both panes stay put, so don't yank the scroll.
       var bar = app.querySelector(".tabs");
-      if (bar && window.scrollY > bar.offsetTop) window.scrollTo(0, bar.offsetTop);
+      if (bar && window.innerWidth < 860 && window.scrollY > bar.offsetTop) {
+        window.scrollTo(0, bar.offsetTop);
+      }
     } else if (sort && sort !== playerSort) {
       var y = window.scrollY;
       playerSort = sort;
