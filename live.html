@@ -55,7 +55,8 @@
   .match-layout.tab-live .pane-side{display:none}
   .match-layout.tab-scorecard .pane-live,
   .match-layout.tab-teams .pane-live,
-  .match-layout.tab-players .pane-live{display:none}
+  .match-layout.tab-players .pane-live,
+  .match-layout.tab-analysis .pane-live{display:none}
   /* Header */
   .match-head{text-align:center;padding:8px 4px 2px}
   .teams{font-size:clamp(21px,4.6vw,36px);font-weight:800;letter-spacing:.2px;line-height:1.15;overflow-wrap:anywhere}
@@ -385,7 +386,7 @@
     background:rgba(7,39,26,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
     border:1px solid var(--line);
   }
-  .tabs-inner{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+  .tabs-inner{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
   .tab-btn{
     appearance:none;border:1px solid transparent;background:transparent;
     color:var(--muted);font:inherit;font-weight:750;font-size:clamp(11.5px,2.8vw,14px);line-height:1.15;
@@ -449,6 +450,51 @@
   .total-line{display:flex;justify-content:space-between;gap:12px;padding:11px 16px;border-top:1px solid var(--line);font-weight:800;font-variant-numeric:tabular-nums}
   .total-line span{color:var(--muted);font-weight:650}
 
+
+  /* Win probability + worm */
+  .winprob{margin-top:12px;background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+  .winprob-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .winprob-head h2{margin:0;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .winprob-head .wp-note{color:var(--muted);font-size:12.5px}
+  .wp-labels{display:flex;justify-content:space-between;gap:12px;margin-top:12px;font-weight:800;font-size:15px}
+  .wp-labels .wp-a{color:var(--gold);min-width:0;overflow-wrap:anywhere}
+  .wp-labels .wp-b{color:#5ec8e6;text-align:right;min-width:0;overflow-wrap:anywhere}
+  .wp-labels .wp-pct{font-variant-numeric:tabular-nums}
+  .wp-bar{display:flex;height:16px;border-radius:999px;overflow:hidden;margin-top:7px;background:rgba(94,200,230,.85);border:1px solid var(--line)}
+  .wp-bar .wp-fill-a{background:linear-gradient(90deg,#d99a16,var(--gold));height:100%;transition:width .8s ease}
+  .wp-bar .wp-fill-b{background:linear-gradient(90deg,#5ec8e6,#2f9ec4);height:100%;transition:width .8s ease}
+  @media (prefers-reduced-motion:reduce){.wp-bar .wp-fill-a,.wp-bar .wp-fill-b{transition:none}}
+  .worm{margin-top:12px}
+  .worm svg{display:block;width:100%;height:auto}
+  .worm-cap{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:4px}
+  /* Analysis: wagon wheel + pitch map */
+  .analysis-card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-top:12px}
+  .analysis-card h3{margin:0;font-size:17px}
+  .analysis-card .a-sub{color:var(--muted);font-size:13.5px;line-height:1.5;margin-top:4px}
+  .selector-row{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
+  .sel-btn{appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--muted);
+    font:inherit;font-size:13px;font-weight:700;padding:8px 12px;border-radius:999px;cursor:pointer;min-height:38px;max-width:100%;overflow-wrap:anywhere}
+  .sel-btn[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:#231a02}
+  .sel-btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+  .viz{margin-top:10px;text-align:center}
+  .viz svg{display:block;width:100%;max-width:460px;height:auto;margin:0 auto}
+  .viz.pitch svg{max-width:380px}
+  .legend{display:flex;gap:8px 14px;flex-wrap:wrap;justify-content:center;margin-top:10px;color:var(--muted);font-size:12.5px}
+  .legend .lg{display:inline-flex;align-items:center;gap:6px}
+  .legend .sw{width:11px;height:11px;border-radius:50%;flex:none;border:1px solid rgba(255,255,255,.35)}
+  .a-stats{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .a-stat{flex:1 1 70px;background:rgba(255,255,255,.05);border-radius:10px;padding:8px 6px;text-align:center}
+  .a-stat b{display:block;font-size:16px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  .a-stat span{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  .a-empty{color:var(--muted);font-size:14px;line-height:1.55;text-align:center;padding:6px 8px 2px}
+  /* AI commentary lines stand out in the feed */
+  .comm-item.k-ai{background:linear-gradient(90deg,rgba(242,193,78,.2),rgba(242,193,78,.05));border-top-color:rgba(242,193,78,.45)}
+  .comm-item.k-ai .comm-over{background:var(--gold);border-color:var(--gold);color:#231a02}
+  .comm-item.k-ai .comm-text{font-size:16px;font-weight:650;line-height:1.55}
+  .comm-item.ai-featured .comm-text{font-size:17.5px}
+  .comm-kind.k-ai{background:var(--gold);color:#231a02;display:inline-block}
+  .comm-orig{display:block;color:var(--muted);font-size:13px;font-weight:400;margin-top:3px}
+
   /* ---------- responsive: cover screens → desktop, foldables ---------- */
   /* Compact single column: folded / cover screens (~320–390px). */
   @media(max-width:420px){
@@ -496,7 +542,8 @@
     .match-layout.tab-live .pane-side{display:block}
     .match-layout.tab-scorecard .pane-live,
     .match-layout.tab-teams .pane-live,
-    .match-layout.tab-players .pane-live{display:block}
+    .match-layout.tab-players .pane-live,
+    .match-layout.tab-analysis .pane-live{display:block}
     .pane-side{border-left:1px solid var(--line);padding-left:clamp(16px,2.4vw,28px)}
     .pane-side .section-title:first-child{margin-top:10px}
     .pane-side .innings-block:first-of-type{margin-top:14px}
@@ -522,7 +569,8 @@
     .match-layout.tab-live .pane-side{display:block}
     .match-layout.tab-scorecard .pane-live,
     .match-layout.tab-teams .pane-live,
-    .match-layout.tab-players .pane-live{display:block}
+    .match-layout.tab-players .pane-live,
+    .match-layout.tab-analysis .pane-live{display:block}
     .top-bar{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
     .pane-main{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:16px}
     .pane-side{border-left:none;padding-left:16px;padding-right:max(16px,env(safe-area-inset-right,0px))}
@@ -615,6 +663,8 @@
   var fxTimer = null;
   var activeTab = "live";        // live | scorecard | teams | players (in memory)
   var playerSort = "impact";     // impact | runs | wickets | sr | economy
+  var wagonSel = "all";          // wagon-wheel batsman filter (in memory)
+  var pitchSel = "all";          // pitch-map bowler filter (in memory)
   var seenTossKey = null;        // toss already announced (sound dedupe)
   var seenResultKey = null;      // result already announced (sound dedupe)
 
@@ -1563,25 +1613,66 @@
 
   /* ---------- live commentary ---------- */
   var COMM_KIND_LABEL = {
-    four: "Four", six: "Six", wicket: "Wicket", milestone: "Milestone"
+    four: "Four", six: "Six", wicket: "Wicket", milestone: "Milestone",
+    ai: "✨ AI commentary"
   };
+  function isAiLine(c) {
+    return !!(c.ai === true || c.isAI === true || c.kind === "ai" ||
+      String(c.source || "").toLowerCase() === "ai" || c.aiText);
+  }
   function commentarySection(d) {
     var items = arr(d.commentary).map(obj).filter(function (c) {
-      return c.text != null && String(c.text).trim() !== "";
-    }).slice(0, 40);
+      return (c.text != null && String(c.text).trim() !== "") ||
+        (c.aiText != null && String(c.aiText).trim() !== "");
+    });
+    // A scorer may also publish AI lines separately (aiCommentary):
+    // merge them in, newest first, without duplicating feed lines.
+    var aiRaw = d.aiCommentary;
+    var aiList = typeof aiRaw === "string" && aiRaw.trim()
+      ? [{ text: aiRaw, ai: true }]
+      : arr(aiRaw).map(function (x) {
+          return typeof x === "string" ? { text: x, ai: true } : obj(x);
+        });
+    if (aiList.length) {
+      var have = {};
+      items.forEach(function (c) {
+        have[String(c.ts || "") + "|" + String(c.aiText || c.text || "")] = true;
+      });
+      var extra = aiList.filter(function (c) {
+        var t = c.aiText || c.text;
+        return t != null && String(t).trim() !== "" &&
+          !have[String(c.ts || "") + "|" + String(t)];
+      }).map(function (c) {
+        var copy = {}; for (var k in c) copy[k] = c[k];
+        copy.ai = true; return copy;
+      });
+      items = extra.concat(items);
+      // If every line carries a timestamp, order strictly newest-first.
+      var allTs = items.every(function (c) { return c.ts && isFinite(Date.parse(c.ts)); });
+      if (allTs) items.sort(function (a, b) { return Date.parse(b.ts) - Date.parse(a.ts); });
+    }
+    items = items.slice(0, 40);
     if (!items.length) return ""; // older scorer state: hide gracefully
 
+    var aiSeen = 0;
     var rows = items.map(function (c) {
-      var kind = ["ball", "four", "six", "wicket", "milestone", "over", "innings", "result"]
-        .indexOf(c.kind) >= 0 ? c.kind : "ball";
-      var key = String(c.ts || "") + "|" + String(c.over || "") + "|" + String(c.text || "");
+      var ai = isAiLine(c);
+      var kind = ai ? "ai"
+        : (["ball", "four", "six", "wicket", "milestone", "over", "innings", "result"]
+          .indexOf(c.kind) >= 0 ? c.kind : "ball");
+      var mainText = ai && c.aiText ? c.aiText : c.text;
+      var key = String(c.ts || "") + "|" + String(c.over || "") + "|" + String(mainText || "");
       var isNew = commentaryPrimed && !seenCommentary[key];
       seenCommentary[key] = true;
+      var featured = ai && aiSeen++ === 0; // newest AI line, biggest
       var label = COMM_KIND_LABEL[kind]
         ? '<span class="comm-kind k-' + kind + '">' + COMM_KIND_LABEL[kind] + "</span>" : "";
-      return '<div class="comm-item k-' + kind + (isNew ? " comm-new" : "") + '">' +
-        '<span class="comm-over">' + esc(c.over != null && c.over !== "" ? c.over : "•") + "</span>" +
-        '<span class="comm-text">' + esc(c.text) + "</span>" + label + "</div>";
+      var orig = ai && c.aiText && c.text && String(c.text) !== String(c.aiText)
+        ? '<span class="comm-orig">' + esc(c.text) + "</span>" : "";
+      return '<div class="comm-item k-' + kind + (featured ? " ai-featured" : "") +
+        (isNew ? " comm-new" : "") + '">' +
+        '<span class="comm-over">' + esc(c.over != null && c.over !== "" ? c.over : (ai ? "✨" : "•")) + "</span>" +
+        '<span class="comm-text">' + esc(mainText) + orig + "</span>" + label + "</div>";
     }).join("");
     commentaryPrimed = true;
 
@@ -1786,6 +1877,448 @@
     fxTimer = setTimeout(function () { fx.innerHTML = ""; }, conf.ms);
   }
 
+  /* ---------- analysis: win probability, wagon wheel, pitch map ----------
+     All three read optional arrays the scorer may publish
+     (winProb / winProbHistory, wagonWheel, pitchMap — at match level,
+     under analysis{}, or per innings). Field names are read tolerantly
+     and anything missing degrades to a graceful empty state or is
+     hidden, so older matches keep rendering exactly as before. */
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function firstNum(e, fields) {
+    for (var i = 0; i < fields.length; i++) {
+      if (e[fields[i]] != null && isFinite(Number(e[fields[i]]))) return Number(e[fields[i]]);
+    }
+    return null;
+  }
+  function firstStr(e, fields) {
+    for (var i = 0; i < fields.length; i++) {
+      if (e[fields[i]] != null && String(e[fields[i]]).trim() !== "") return String(e[fields[i]]).trim();
+    }
+    return "";
+  }
+  function collectEntries(d, innings, keys) {
+    var out = [];
+    function take(src) {
+      keys.forEach(function (k) {
+        if (src && Array.isArray(src[k])) out = out.concat(src[k].map(obj));
+      });
+    }
+    take(d); take(obj(d.analysis));
+    innings.forEach(function (inn) { take(inn); });
+    return out;
+  }
+  function outcomeOf(e) {
+    var runs = firstNum(e, ["runsOffBat", "batRuns", "runs", "score", "runsScored"]);
+    var tag = String(e.outcome || e.result || e.kind || e.type || "").toLowerCase();
+    var wicket = e.wicket === true || e.isWicket === true || e.out === true ||
+      /wicket|dismiss|bowled|caught|lbw|run.?out|stumped/.test(tag);
+    var extra = /wide|no.?ball|bye/.test(tag) || e.extra === true;
+    return { runs: runs == null ? 0 : runs, wicket: wicket, extra: extra };
+  }
+  function runsColor(o) {
+    if (o.wicket) return "#e5484d";
+    if (o.extra) return "#b388ff";
+    if (o.runs >= 6) return "#35c759";
+    if (o.runs === 4) return "#f2c14e";
+    if (o.runs === 3) return "#ff9f43";
+    if (o.runs === 2) return "#2fd4c4";
+    if (o.runs === 1) return "#e8f4ec";
+    return "rgba(220,235,225,.45)"; // dot ball
+  }
+  function outcomeLegend() {
+    var items = [["Dot", "rgba(220,235,225,.45)"], ["1", "#e8f4ec"], ["2", "#2fd4c4"],
+      ["3", "#ff9f43"], ["Four", "#f2c14e"], ["Six", "#35c759"], ["Wicket", "#e5484d"]];
+    return '<div class="legend">' + items.map(function (i) {
+      return '<span class="lg"><span class="sw" style="background:' + i[1] + '"></span>' + i[0] + "</span>";
+    }).join("") + "</div>";
+  }
+  function selectorRow(entries, sel, attr, allLabel) {
+    var counts = {}, names = [];
+    entries.forEach(function (e) {
+      if (!counts[e.name]) { counts[e.name] = 0; names.push(e.name); }
+      counts[e.name]++;
+    });
+    var btn = function (val, label) {
+      return '<button type="button" class="sel-btn" ' + attr + '="' + esc(val) +
+        '" aria-pressed="' + (sel === val) + '">' + esc(label) + "</button>";
+    };
+    return '<div class="selector-row" role="group" aria-label="Filter">' +
+      btn("all", allLabel + " (" + entries.length + ")") +
+      names.map(function (n) { return btn(n, n + " (" + counts[n] + ")"); }).join("") +
+      "</div>";
+  }
+  function statTiles(tiles) {
+    return '<div class="a-stats">' + tiles.map(function (t) {
+      return '<div class="a-stat"><b>' + esc(t[0]) + "</b><span>" + esc(t[1]) + "</span></div>";
+    }).join("") + "</div>";
+  }
+  // Coordinate mode for a whole dataset: centered (-1..1), unit (0..1),
+  // percent (0..100) or raw pixels on a ~400 box.
+  function coordMode(vals) {
+    var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+    if (mn < 0) return "centered";
+    if (mx <= 1) return "unit";
+    if (mx <= 100) return "percent";
+    return "pixels";
+  }
+  function normCentered(v, mode) { // -> -1..1
+    if (mode === "unit") return v * 2 - 1;
+    if (mode === "percent") return v / 50 - 1;
+    if (mode === "pixels") return v / 200 - 1;
+    return v;
+  }
+  function normUnit(v, mode) { // -> 0..1
+    if (mode === "centered") return (v + 1) / 2;
+    if (mode === "percent") return v / 100;
+    if (mode === "pixels") return v / 400;
+    return v;
+  }
+
+  /* ----- wagon wheel ----- */
+  var ZONE_ANGLE = { // screen-polar degrees: 0 right, 90 straight (down)
+    straight: 90, longoff: 62, midoff: 72, cover: 35, extracover: 48,
+    point: 5, backwardpoint: -25, thirdman: -52, gully: -18, slips: -72,
+    fineleg: 232, legglance: 215, squareleg: 185, midwicket: 145,
+    cowcorner: 128, longon: 115, midon: 108, deepmidwicket: 145,
+    deepcover: 35, deepextracover: 48, deeppoint: 5, deepfineleg: 232,
+    deepsquareleg: 185, longleg: 232
+  };
+  function zoneNameFor(theta) {
+    var names = [[90, "Straight"], [62, "Long-off"], [35, "Cover"], [5, "Point"],
+      [-52, "Third man"], [232, "Fine leg"], [185, "Square leg"],
+      [145, "Midwicket"], [115, "Long-on"]];
+    var best = names[0], bd = 999;
+    names.forEach(function (n) {
+      var d = Math.abs(((theta - n[0] + 540) % 360) - 180);
+      if (d < bd) { bd = d; best = n; }
+    });
+    return best[1];
+  }
+  function wagonEntries(d, innings) {
+    var raw = collectEntries(d, innings, ["wagonWheel", "wagon_wheel", "shots"]);
+    var xs = [], ys = [];
+    raw.forEach(function (e) {
+      var x = firstNum(e, ["x", "shotX", "endX"]), y = firstNum(e, ["y", "shotY", "endY"]);
+      if (x != null && y != null) { xs.push(x); ys.push(y); }
+    });
+    var mode = xs.length ? coordMode(xs.concat(ys)) : "unit";
+    var out = [];
+    raw.forEach(function (e, i) {
+      var name = firstStr(e, ["batsman", "batter", "batsmanName", "batterName", "striker", "player", "name"]) || "Unknown";
+      var o = outcomeOf(e);
+      var theta = null, dist = null;
+      var x = firstNum(e, ["x", "shotX", "endX"]), y = firstNum(e, ["y", "shotY", "endY"]);
+      if (x != null && y != null) {
+        var nx = clamp(normCentered(x, mode), -1, 1);
+        var ny = clamp(normCentered(y, mode), -1, 1);
+        theta = Math.atan2(ny, nx) * 180 / Math.PI;
+        dist = clamp(Math.sqrt(nx * nx + ny * ny), 0.08, 1);
+      } else {
+        var zone = firstStr(e, ["zone", "area", "direction", "shot", "region"])
+          .toLowerCase().replace(/[^a-z]/g, "");
+        var ang = firstNum(e, ["angle", "degrees", "shotAngle", "directionAngle"]);
+        if (zone && ZONE_ANGLE[zone] != null) theta = ZONE_ANGLE[zone];
+        else if (ang != null) {
+          // Radians if it looks like them; 0 = straight, + toward off side.
+          if (Math.abs(ang) <= Math.PI * 2 && ang % 1 !== 0) ang = ang * 180 / Math.PI;
+          theta = 90 - ang;
+        }
+        if (theta != null) {
+          dist = firstNum(e, ["distance", "radius", "length"]);
+          if (dist != null && dist > 1) dist = dist / 100;
+          if (dist == null) {
+            dist = o.wicket ? 0.45 : [0.3, 0.56, 0.7, 0.84, 0.97, 0.9, 1][clamp(Math.round(o.runs), 0, 6)];
+          }
+          dist = clamp(dist, 0.08, 1);
+          // Deterministic spread so repeated shots to one zone fan out.
+          theta += Math.sin(i * 12.9898) * 7;
+        }
+      }
+      if (theta == null) return; // no location recorded for this ball
+      out.push({ name: name, runs: o.runs, wicket: o.wicket, extra: o.extra,
+        theta: theta, dist: dist, over: firstStr(e, ["over", "overBall"]) });
+    });
+    return out;
+  }
+  function wagonSvg(entries) {
+    var cx = 200, cy = 202, R = 182;
+    var labels = [[90, "Straight"], [35, "Cover"], [5, "Point"], [-52, "Third man"],
+      [232, "Fine leg"], [185, "Square leg"], [145, "Midwicket"], [115, "Long-on"], [62, "Long-off"]];
+    var s = '<svg viewBox="0 0 400 404" role="img" aria-label="Wagon wheel: ' +
+      entries.length + ' shots plotted by direction">';
+    s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + R + '" fill="#0e4d31" stroke="rgba(255,255,255,.55)" stroke-width="2.5"/>';
+    [140, 105, 68].forEach(function (r) {
+      s += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1.5"' +
+        (r === 105 ? ' stroke-dasharray="5 5"' : "") + "/>";
+    });
+    // pitch strip + creases, batter at the lower crease
+    s += '<rect x="188" y="140" width="24" height="124" rx="3" fill="#d9c08a" opacity=".9"/>';
+    s += '<line x1="182" y1="152" x2="218" y2="152" stroke="#fff" stroke-width="2"/>';
+    s += '<line x1="182" y1="252" x2="218" y2="252" stroke="#fff" stroke-width="2"/>';
+    labels.forEach(function (l) {
+      var rad = l[0] * Math.PI / 180, lr = R - 20;
+      s += '<text x="' + (cx + Math.cos(rad) * lr).toFixed(1) + '" y="' + (cy + Math.sin(rad) * lr).toFixed(1) +
+        '" fill="rgba(244,251,246,.62)" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="middle">' +
+        l[1] + "</text>";
+    });
+    var ox = cx, oy = 246; // striker's crease
+    entries.forEach(function (e) {
+      var rad = e.theta * Math.PI / 180;
+      var ex = cx + Math.cos(rad) * R * e.dist, ey = cy + Math.sin(rad) * R * e.dist;
+      var col = runsColor(e);
+      var w = e.runs >= 4 || e.wicket ? 3.4 : e.runs > 0 ? 2.4 : 1.6;
+      s += '<line x1="' + ox + '" y1="' + oy + '" x2="' + ex.toFixed(1) + '" y2="' + ey.toFixed(1) +
+        '" stroke="' + col + '" stroke-width="' + w + '" stroke-linecap="round" opacity="' +
+        (e.runs === 0 && !e.wicket ? 0.55 : 0.92) + '"' + (e.wicket ? ' stroke-dasharray="6 4"' : "") + ">" +
+        "<title>" + esc(e.name + (e.over ? " · " + e.over : "") + " · " +
+          (e.wicket ? "wicket" : e.runs + (e.runs === 1 ? " run" : " runs"))) + "</title></line>";
+      s += '<circle cx="' + ex.toFixed(1) + '" cy="' + ey.toFixed(1) + '" r="' +
+        (e.runs >= 4 || e.wicket ? 5 : 3.6) + '" fill="' + col + '" stroke="rgba(4,26,17,.7)" stroke-width="1.2"/>';
+      if (e.wicket) {
+        s += '<text x="' + ex.toFixed(1) + '" y="' + (ey - 9).toFixed(1) +
+          '" fill="#ff8a8e" font-size="12" font-weight="800" text-anchor="middle">W</text>';
+      }
+    });
+    s += '<circle cx="' + ox + '" cy="' + oy + '" r="5" fill="#fff" stroke="#0a3526" stroke-width="2"/>';
+    return s + "</svg>";
+  }
+  function wagonCard(d, innings) {
+    var all = wagonEntries(d, innings);
+    var head = '<section class="analysis-card" aria-label="Wagon wheel"><h3>🎯 Wagon Wheel</h3>' +
+      '<div class="a-sub">Where each shot went, line coloured by runs. Boundaries reach the rope.</div>';
+    if (!all.length) {
+      return head + '<div class="viz">' + wagonSvg([]) + "</div>" +
+        '<p class="a-empty">No shot locations recorded for this match yet. When the scorer ' +
+        "taps where each shot went, the wagon wheel builds here ball by ball.</p></section>";
+    }
+    if (wagonSel !== "all" && !all.some(function (e) { return e.name === wagonSel; })) wagonSel = "all";
+    var entries = wagonSel === "all" ? all : all.filter(function (e) { return e.name === wagonSel; });
+    var runs = 0, fours = 0, sixes = 0, dots = 0, zones = {};
+    entries.forEach(function (e) {
+      runs += e.runs;
+      if (e.runs === 4) fours++; if (e.runs >= 6) sixes++;
+      if (e.runs === 0 && !e.wicket) dots++;
+      if (e.runs > 0) { var z = zoneNameFor(e.theta); zones[z] = (zones[z] || 0) + e.runs; }
+    });
+    var topZone = Object.keys(zones).sort(function (a, b) { return zones[b] - zones[a]; })[0];
+    return head + selectorRow(all, wagonSel, "data-wagon", "All batters") +
+      '<div class="viz">' + wagonSvg(entries) + "</div>" + outcomeLegend() +
+      statTiles([[entries.length, "Shots"], [runs, "Runs"], [fours + "×4 · " + sixes + "×6", "Boundaries"],
+        [dots, "Dots"], [topZone ? topZone + " (" + zones[topZone] + ")" : "—", "Top zone"]]) +
+      "</section>";
+  }
+
+  /* ----- pitch map ----- */
+  var LENGTH_Y = { yorker: 64, full: 112, good: 182, goodlength: 182, short: 262, bouncer: 306, backofalength: 228 };
+  var LINE_X = { wideoff: 242, wideoutsideoff: 242, outsideoff: 208, off: 180, offstump: 180,
+    middle: 160, middlestump: 160, leg: 140, legstump: 140, outsideleg: 114, downleg: 100, wideleg: 82, widedownleg: 82 };
+  function pitchEntries(d, innings) {
+    var raw = collectEntries(d, innings, ["pitchMap", "pitch_map", "pitchLocations"]);
+    var xs = [], ys = [];
+    raw.forEach(function (e) {
+      var x = firstNum(e, ["x", "pitchX"]), y = firstNum(e, ["y", "pitchY"]);
+      if (x != null) xs.push(x); if (y != null) ys.push(y);
+    });
+    var xMode = xs.length ? coordMode(xs) : "unit";
+    var yMode = ys.length ? coordMode(ys) : "unit";
+    var out = [];
+    raw.forEach(function (e, i) {
+      var name = firstStr(e, ["bowler", "bowlerName", "player", "name"]) || "Unknown";
+      var o = outcomeOf(e);
+      var jitterX = Math.sin(i * 78.233) * 9, jitterY = Math.cos(i * 39.425) * 11;
+      var px = null, py = null, lengthName = "";
+      var x = firstNum(e, ["x", "pitchX"]), y = firstNum(e, ["y", "pitchY"]);
+      if (x != null) px = 40 + clamp(normUnit(x, xMode), 0, 1) * 240;
+      if (y != null) py = 34 + clamp(normUnit(y, yMode), 0, 1) * 352;
+      var line = firstStr(e, ["line"]).toLowerCase().replace(/[^a-z]/g, "");
+      var len = firstStr(e, ["length", "pitchLength"]).toLowerCase().replace(/[^a-z]/g, "");
+      if (px == null && LINE_X[line] != null) px = LINE_X[line] + jitterX;
+      if (py == null && LENGTH_Y[len] != null) { py = LENGTH_Y[len] + jitterY; lengthName = len; }
+      if (px == null && py == null) return; // nothing recorded
+      if (px == null) px = 160 + jitterX;
+      if (py == null) py = 182 + jitterY;
+      if (!lengthName) {
+        lengthName = py < 88 ? "yorker" : py < 148 ? "full" : py < 218 ? "goodlength" : py < 288 ? "short" : "bouncer";
+      }
+      out.push({ name: name, runs: o.runs, wicket: o.wicket, extra: o.extra,
+        px: clamp(px, 26, 294), py: clamp(py, 30, 390), length: lengthName,
+        batsman: firstStr(e, ["batsman", "batter", "striker"]),
+        over: firstStr(e, ["over", "overBall"]) });
+    });
+    return out;
+  }
+  function pitchSvg(entries) {
+    var s = '<svg viewBox="0 0 320 420" role="img" aria-label="Pitch map: ' +
+      entries.length + ' deliveries plotted by where they pitched">';
+    s += '<rect x="8" y="8" width="304" height="404" rx="14" fill="#0e4d31"/>';
+    // length bands (batter's stumps at the top)
+    var bands = [[34, 88, "Yorker", "rgba(229,72,77,.16)"], [88, 148, "Full", "rgba(242,193,78,.15)"],
+      [148, 218, "Good", "rgba(53,199,89,.17)"], [218, 288, "Short", "rgba(94,200,230,.13)"],
+      [288, 386, "Bouncer", "rgba(255,255,255,.05)"]];
+    bands.forEach(function (b) {
+      s += '<rect x="92" y="' + b[0] + '" width="136" height="' + (b[1] - b[0]) + '" fill="' + b[3] + '"/>';
+      s += '<text x="238" y="' + ((b[0] + b[1]) / 2) + '" fill="rgba(244,251,246,.66)" font-size="12" ' +
+        'font-weight="600" dominant-baseline="middle">' + b[2] + "</text>";
+    });
+    s += '<rect x="92" y="34" width="136" height="352" fill="none" stroke="rgba(255,255,255,.4)" stroke-width="1.6"/>';
+    // stump lines + creases, both ends
+    [58, 362].forEach(function (y) {
+      s += '<line x1="92" y1="' + y + '" x2="228" y2="' + y + '" stroke="rgba(255,255,255,.75)" stroke-width="2"/>';
+    });
+    [84, 336].forEach(function (y) {
+      s += '<line x1="92" y1="' + y + '" x2="228" y2="' + y + '" stroke="rgba(255,255,255,.35)" stroke-width="1.4" stroke-dasharray="4 4"/>';
+    });
+    // stumps: batter (top), bowler (bottom)
+    [146, 157, 168].forEach(function (x) {
+      s += '<rect x="' + x + '" y="40" width="6" height="18" rx="2" fill="#ffd970"/>';
+      s += '<rect x="' + x + '" y="362" width="6" height="18" rx="2" fill="#ffd970" opacity=".75"/>';
+    });
+    s += '<text x="160" y="26" fill="rgba(244,251,246,.75)" font-size="12" font-weight="700" text-anchor="middle">Batter</text>';
+    s += '<text x="160" y="406" fill="rgba(244,251,246,.6)" font-size="12" font-weight="600" text-anchor="middle">Bowler</text>';
+    s += '<text x="52" y="210" fill="rgba(244,251,246,.55)" font-size="11.5" font-weight="600" text-anchor="middle" transform="rotate(-90 52 210)">Leg side</text>';
+    s += '<text x="268" y="210" fill="rgba(244,251,246,.55)" font-size="11.5" font-weight="600" text-anchor="middle" transform="rotate(90 268 210)">Off side</text>';
+    entries.forEach(function (e) {
+      var col = runsColor(e);
+      s += '<circle cx="' + e.px.toFixed(1) + '" cy="' + e.py.toFixed(1) + '" r="' +
+        (e.wicket ? 8 : e.runs >= 4 ? 7 : 5.6) + '" fill="' + col + '" fill-opacity=".92" ' +
+        'stroke="' + (e.wicket ? "#fff" : "rgba(4,26,17,.65)") + '" stroke-width="' + (e.wicket ? 2 : 1.2) + '">' +
+        "<title>" + esc(e.name + (e.batsman ? " to " + e.batsman : "") + (e.over ? " · " + e.over : "") +
+          " · " + (e.wicket ? "WICKET" : e.runs + (e.runs === 1 ? " run" : " runs"))) + "</title></circle>";
+      if (e.wicket) {
+        s += '<text x="' + e.px.toFixed(1) + '" y="' + (e.py + 3.6).toFixed(1) +
+          '" fill="#fff" font-size="10" font-weight="900" text-anchor="middle">W</text>';
+      }
+    });
+    return s + "</svg>";
+  }
+  function pitchCard(d, innings) {
+    var all = pitchEntries(d, innings);
+    var head = '<section class="analysis-card" aria-label="Pitch map"><h3>🏏 Pitch Map</h3>' +
+      '<div class="a-sub">Where each delivery pitched, dot coloured by outcome. ' +
+      "Batter's stumps at the top.</div>";
+    if (!all.length) {
+      return head + '<div class="viz pitch">' + pitchSvg([]) + "</div>" +
+        '<p class="a-empty">No pitch locations recorded for this match yet. When the scorer ' +
+        "taps where each ball pitched, the pitch map builds here ball by ball.</p></section>";
+    }
+    if (pitchSel !== "all" && !all.some(function (e) { return e.name === pitchSel; })) pitchSel = "all";
+    var entries = pitchSel === "all" ? all : all.filter(function (e) { return e.name === pitchSel; });
+    var wkts = 0, dots = 0, bounds = 0, runs = 0, lengths = {};
+    entries.forEach(function (e) {
+      runs += e.runs;
+      if (e.wicket) wkts++;
+      if (e.runs === 0 && !e.wicket && !e.extra) dots++;
+      if (e.runs >= 4) bounds++;
+      lengths[e.length] = (lengths[e.length] || 0) + 1;
+    });
+    var topLen = Object.keys(lengths).sort(function (a, b) { return lengths[b] - lengths[a]; })[0];
+    var lenLabel = { yorker: "Yorker", full: "Full", goodlength: "Good length", short: "Short", bouncer: "Bouncer" }[topLen] || "—";
+    return head + selectorRow(all, pitchSel, "data-pitch", "All bowlers") +
+      '<div class="viz pitch">' + pitchSvg(entries) + "</div>" + outcomeLegend() +
+      statTiles([[entries.length, "Balls"], [wkts, "Wickets"], [dots, "Dots"],
+        [bounds, "Boundaries"], [lenLabel, "Main length"]]) +
+      "</section>";
+  }
+  function analysisView(d, match, innings) {
+    return '<h2 class="section-title">Analysis</h2>' +
+      '<p class="section-sub">Shot and pitch locations recorded by the scorer, updated live.</p>' +
+      wagonCard(d, innings) + pitchCard(d, innings);
+  }
+
+  /* ----- win probability bar + worm ----- */
+  function probAOf(e, d) {
+    if (typeof e === "number") return e > 1 ? e / 100 : e;
+    e = obj(e);
+    var a = firstNum(e, ["teamA", "probA", "winProbA", "a", "A", "home"]);
+    if (a != null) return a > 1 ? a / 100 : a;
+    var b = firstNum(e, ["teamB", "probB", "winProbB", "b", "B", "away"]);
+    if (b != null) return 1 - (b > 1 ? b / 100 : b);
+    var p = firstNum(e, ["prob", "winProb", "probability", "pct", "percent", "value"]);
+    if (p == null) return null;
+    if (p > 1) p = p / 100;
+    var team = firstStr(e, ["team", "battingTeam", "favoredTeam", "favourite", "favorite"]);
+    if (team === "B") return 1 - p;
+    if (team === "A" || !team) return p;
+    var match = obj(d.match);
+    if (team === match.teamB) return 1 - p;
+    return p;
+  }
+  function winProbPoints(d) {
+    var hist = null;
+    [d.winProbHistory, d.winProbabilityHistory, d.worm, d.winProbabilities,
+     obj(d.winProb).history, obj(d.winProbability).history,
+     Array.isArray(d.winProb) ? d.winProb : null,
+     Array.isArray(d.winProbability) ? d.winProbability : null]
+      .forEach(function (h) { if (!hist && Array.isArray(h) && h.length) hist = h; });
+    var points = [];
+    if (hist) {
+      hist.forEach(function (e, i) {
+        var p = probAOf(e, d);
+        if (p == null || !isFinite(p)) return;
+        var over = typeof e === "object" && e
+          ? firstStr(e, ["over", "overBall", "label"]) : "";
+        points.push({ p: clamp(p, 0, 1), over: over, i: i });
+      });
+    }
+    if (!points.length) {
+      var cur = probAOf(obj(d.winProb).teamA != null || obj(d.winProb).prob != null
+        ? d.winProb : d.winProbability, d);
+      if (cur != null && isFinite(cur)) points.push({ p: clamp(cur, 0, 1), over: "", i: 0 });
+    }
+    return points;
+  }
+  function winProbSection(d, match) {
+    var points = winProbPoints(d);
+    if (!points.length) return ""; // scorer didn't publish it: stay hidden
+    var cur = points[points.length - 1].p;
+    var pctA = Math.round(cur * 100), pctB = 100 - pctA;
+    var nameA = match.teamA || "Team A", nameB = match.teamB || "Team B";
+    var worm = "";
+    if (points.length > 1) {
+      var W = 640, H = 190, padL = 34, padR = 14, padT = 14, padB = 24;
+      var iw = W - padL - padR, ih = H - padT - padB;
+      var x = function (i) { return padL + (points.length === 1 ? iw / 2 : i / (points.length - 1) * iw); };
+      var y = function (p) { return padT + (1 - p) * ih; };
+      var line = points.map(function (pt, i) {
+        return (i === 0 ? "M" : "L") + x(i).toFixed(1) + " " + y(pt.p).toFixed(1);
+      }).join(" ");
+      var area = line + " L" + x(points.length - 1).toFixed(1) + " " + y(0.5).toFixed(1) +
+        " L" + x(0).toFixed(1) + " " + y(0.5).toFixed(1) + " Z";
+      var grid = [0, 0.25, 0.5, 0.75, 1].map(function (g) {
+        return '<line x1="' + padL + '" y1="' + y(g).toFixed(1) + '" x2="' + (W - padR) +
+          '" y2="' + y(g).toFixed(1) + '" stroke="rgba(255,255,255,' + (g === 0.5 ? ".4" : ".12") +
+          ')" stroke-width="1"' + (g === 0.5 ? ' stroke-dasharray="5 5"' : "") + "/>" +
+          '<text x="' + (padL - 6) + '" y="' + (y(g) + 4).toFixed(1) +
+          '" fill="rgba(244,251,246,.55)" font-size="11" text-anchor="end">' + Math.round(g * 100) + "</text>";
+      }).join("");
+      var lastPt = points[points.length - 1];
+      worm = '<div class="worm"><svg viewBox="0 0 ' + W + " " + H + '" role="img" ' +
+        'aria-label="Win probability worm graph for ' + esc(nameA) + '">' + grid +
+        '<path d="' + area + '" fill="rgba(242,193,78,.16)"/>' +
+        '<path d="' + line + '" fill="none" stroke="#f2c14e" stroke-width="3" ' +
+        'stroke-linejoin="round" stroke-linecap="round"/>' +
+        '<circle cx="' + x(points.length - 1).toFixed(1) + '" cy="' + y(lastPt.p).toFixed(1) +
+        '" r="5.5" fill="#f2c14e" stroke="#0a3526" stroke-width="2"/>' +
+        '<text x="' + (padL + 4) + '" y="' + (padT + 12) + '" fill="#f2c14e" font-size="12" font-weight="700">' +
+        esc(nameA) + '</text>' +
+        '<text x="' + (padL + 4) + '" y="' + (H - padB - 6) + '" fill="#5ec8e6" font-size="12" font-weight="700">' +
+        esc(nameB) + "</text></svg>" +
+        '<div class="worm-cap"><span>' + esc(points[0].over ? "Over " + points[0].over : "Start") +
+        "</span><span>Win % worm</span><span>" +
+        esc(lastPt.over ? "Over " + lastPt.over : "Now") + "</span></div></div>";
+    }
+    return '<section class="winprob" aria-label="Win probability">' +
+      '<div class="winprob-head"><h2>Win Probability</h2>' +
+      '<span class="wp-note">Live estimate, ball by ball</span></div>' +
+      '<div class="wp-labels"><span class="wp-a">' + esc(nameA) +
+      ' <span class="wp-pct">' + pctA + '%</span></span>' +
+      '<span class="wp-b"><span class="wp-pct">' + pctB + "%</span> " + esc(nameB) + "</span></div>" +
+      '<div class="wp-bar" role="img" aria-label="' + esc(nameA) + " " + pctA + " percent, " +
+      esc(nameB) + " " + pctB + ' percent">' +
+      '<div class="wp-fill-a" style="width:' + pctA + '%"></div>' +
+      '<div class="wp-fill-b" style="width:' + pctB + '%"></div></div>' + worm + "</section>";
+  }
+
   function renderMatch(d) {
     var match = obj(d.match);
     var innings = arr(d.innings).map(obj);
@@ -1898,8 +2431,8 @@
     var commentary = commentarySection(d);
 
     var tabs = [
-      ["live", "Live"], ["scorecard", "Scorecard"],
-      ["teams", "Team Stats"], ["players", "Player Stats"]
+      ["live", "Live"], ["scorecard", "Scorecard"], ["teams", "Teams"],
+      ["players", "Players"], ["analysis", "Analysis"]
     ];
     var tabBar = '<nav class="tabs" aria-label="Match views"><div class="tabs-inner" role="tablist">' +
       tabs.map(function (t) {
@@ -1910,12 +2443,14 @@
     // Two panes: live score + commentary, and scorecard / stats. On a
     // single-column screen the tabs show one pane at a time; unfolded
     // foldables and wide screens show both (CSS decides).
-    var livePane = hero + result + motmSection(d, match) + now + commentary;
+    var livePane = hero + result + motmSection(d, match) + winProbSection(d, match) + now + commentary;
     var sidePane;
     if (activeTab === "teams") {
       sidePane = teamStatsView(d, match, innings, players);
     } else if (activeTab === "players") {
       sidePane = playerStatsView(match, players);
+    } else if (activeTab === "analysis") {
+      sidePane = analysisView(d, match, innings);
     } else {
       var cards = innings.length
         ? innings.map(function (inn) { return inningsBlock(match, inn, d, players); }).join("")
@@ -2018,12 +2553,21 @@
   // Tab / sort switching is in-memory only; polling and effects keep running.
   app.addEventListener("click", function (e) {
     var t = e.target;
-    while (t && t !== app && !(t.getAttribute && (t.getAttribute("data-tab") || t.getAttribute("data-sort")))) {
+    while (t && t !== app && !(t.getAttribute && (t.getAttribute("data-tab") || t.getAttribute("data-sort") ||
+        t.getAttribute("data-wagon") || t.getAttribute("data-pitch")))) {
       t = t.parentNode;
     }
     if (!t || t === app || !t.getAttribute) return;
     var tab = t.getAttribute("data-tab");
     var sort = t.getAttribute("data-sort");
+    var wagon = t.getAttribute("data-wagon");
+    var pitch = t.getAttribute("data-pitch");
+    if (wagon && wagon !== wagonSel) {
+      var wy = window.scrollY; wagonSel = wagon; render(); window.scrollTo(0, wy); return;
+    }
+    if (pitch && pitch !== pitchSel) {
+      var py2 = window.scrollY; pitchSel = pitch; render(); window.scrollTo(0, py2); return;
+    }
     if (tab && tab !== activeTab) {
       activeTab = tab;
       render();
