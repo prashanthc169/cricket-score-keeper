@@ -398,6 +398,39 @@
   @keyframes spin{to{transform:rotate(360deg)}}
   @media (prefers-reduced-motion:reduce){.spinner{animation:none}}
   .foot{margin-top:26px;text-align:center;color:var(--muted);font-size:12.5px}
+  /* TEST/PPE environment banner: striped gold, sticky, impossible to
+     mistake for the live match (matches the scorer app's banner). */
+  .env-banner{
+    position:sticky;top:max(6px,env(safe-area-inset-top,0px));z-index:45;
+    text-align:center;font-weight:850;font-size:14px;line-height:1.45;
+    color:#231a04;padding:10px 14px;margin-bottom:10px;border-radius:12px;
+    background:repeating-linear-gradient(45deg,#f2c14e 0 18px,#eab63f 18px 36px);
+    border:2px solid #231a04;box-shadow:0 10px 26px rgba(0,0,0,.35);
+  }
+  .env-banner .env-sub{font-weight:650;font-size:13px}
+  .env-banner a{color:#231a04;font-weight:900;white-space:nowrap}
+  .env-banner a:focus-visible{outline:3px solid #231a04;outline-offset:2px}
+  /* Standard site footer: tagline, domain links, privacy, version. */
+  .site-footer{
+    margin-top:28px;padding-top:16px;border-top:1px solid var(--line);
+    text-align:center;color:var(--muted);
+  }
+  .site-footer .witty{margin:0;color:var(--ink);font-weight:750;font-size:14.5px;line-height:1.45}
+  .domain-links{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:13px}
+  .domain-links a{
+    display:inline-flex;align-items:center;min-height:40px;padding:8px 15px;
+    border-radius:999px;border:1px solid rgba(242,193,78,.55);
+    background:rgba(242,193,78,.08);color:var(--gold);
+    font-size:13.5px;font-weight:750;text-decoration:none;overflow-wrap:anywhere;
+  }
+  .domain-links a:hover{background:rgba(242,193,78,.16)}
+  .domain-links a:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+  .site-footer .privacy{
+    max-width:680px;margin:13px auto 0;text-align:left;
+    font-size:12.5px;line-height:1.55;
+  }
+  .site-footer .privacy strong{color:var(--ink)}
+  .site-footer .app-version{margin:12px 0 0;font-size:12.5px}
   /* Sound toggle — a compact pill in the top bar, in normal flow so it
      never floats over the score or commentary at any width.
      Sound stays off until tapped (browser autoplay rules). */
@@ -642,7 +675,9 @@
     .pane-side .section-title:first-child{margin-top:10px}
     .now-grid,.tables,.team-grid,.player-grid{grid-template-columns:minmax(0,1fr)}
     .state{width:min(680px,calc(env(viewport-segment-width 0 0) - 32px));margin-left:16px;margin-right:0}
-    .foot{width:env(viewport-segment-width 0 0)}
+    .foot,.site-footer{width:env(viewport-segment-width 0 0)}
+    .site-footer{padding-left:16px;padding-right:16px}
+    .env-banner{width:calc(env(viewport-segment-width 0 0) - 32px);margin-left:16px}
     .fx-splash{left:calc(env(viewport-segment-width 0 0) / 2)}
   }
   /* Tabletop / half-open fold: keep the celebration in the top segment. */
@@ -663,45 +698,61 @@
 </head>
 <body>
 <div class="wrap">
+  <div id="envBanner" class="env-banner" role="status" hidden></div>
   <div class="top-bar">
     <button type="button" class="sound-toggle" id="soundToggle" aria-pressed="false"
       aria-label="Enable loud crowd cheering and match event sounds: coin toss, boundaries, wickets and the result">🔊 Enable sound</button>
   </div>
   <main id="app" aria-live="polite"></main>
+  <footer id="siteFooter" class="site-footer"></footer>
 </div>
 <div id="fx" aria-live="assertive" aria-atomic="true"></div>
 
 <script>
 (function () {
   "use strict";
-  var SHEET_ID = "186bvfSD-ekdN1HbeXh8WhwnihvnYnlm4aXF-iY2uOyc";
+  /* Environment, chosen by the URL — two completely separate sheets:
+       (default)   Live — the real match, players and stats
+       ?env=ppe    PPE  — a testing sheet, so test matches can never
+                   touch live data. A striped TEST banner stays on
+                   screen and every domain link keeps ?env=ppe. */
+  var LIVE_SHEET_ID = "186bvfSD-ekdN1HbeXh8WhwnihvnYnlm4aXF-iY2uOyc";
+  var PPE_SHEET_ID = "1P-COe_yFVpFX82wwn8u2mFCFAhp5r4gvVDFFJTt7oXU";
+  function queryParam(name) {
+    var search = "";
+    try { search = window.location.search || ""; } catch (e) { search = ""; }
+    var pairs = search.replace(/^\?/, "").split("&");
+    for (var i = 0; i < pairs.length; i++) {
+      if (!pairs[i]) continue;
+      var eq = pairs[i].indexOf("=");
+      var key = eq >= 0 ? pairs[i].slice(0, eq) : pairs[i];
+      if (key === name) {
+        var raw = eq >= 0 ? pairs[i].slice(eq + 1) : "";
+        try { return decodeURIComponent(raw.replace(/\+/g, " ")); }
+        catch (e) { return raw; }
+      }
+    }
+    return null;
+  }
+  var APP_ENV = String(queryParam("env") || "").trim().toLowerCase() === "ppe"
+    ? "ppe" : "live";
+  var IS_PPE = APP_ENV === "ppe";
+  var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.7";
-  var APP_VERSION_DATE = "Dec 12, 2026";
-  var BASE_TITLE = "🏏 Check out live scoring · Cricket Live Scoreboard";
-  var BASE_DESCRIPTION = "Check out live cricket scoring — ball-by-ball score, commentary, scorecard and stats for this match.";
+  var APP_VERSION = "v1.8";
+  var APP_VERSION_DATE = "Dec 13, 2026";
+  var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
+    "🏏 Check out live scoring · Cricket Live Scoreboard";
+  var BASE_DESCRIPTION = (IS_PPE ? "TEST/PPE testing data — " : "") +
+    "Check out live cricket scoring — ball-by-ball score, commentary, scorecard and stats for this match.";
 
   // Per-match live URLs: ?m=<matchId> reads the Sheet tab named exactly
   // <matchId> (cell A1 holds the match JSON). No m param = legacy Sheet1
   // tab, so the original single live link keeps working. A malformed id
   // is treated as "no live match" without hitting the Sheet.
   function matchIdFromUrl() {
-    var search = "";
-    try { search = window.location.search || ""; } catch (e) { search = ""; }
-    var m = null;
-    var pairs = search.replace(/^\?/, "").split("&");
-    for (var i = 0; i < pairs.length; i++) {
-      if (!pairs[i]) continue;
-      var eq = pairs[i].indexOf("=");
-      var key = eq >= 0 ? pairs[i].slice(0, eq) : pairs[i];
-      if (key === "m") {
-        var raw = eq >= 0 ? pairs[i].slice(eq + 1) : "";
-        try { m = decodeURIComponent(raw.replace(/\+/g, " ")); }
-        catch (e) { m = raw; }
-        break;
-      }
-    }
+    var m = queryParam("m");
     if (m == null || String(m).trim() === "") return null; // legacy link
     m = String(m).trim();
     // Sheet tab names from the scorer are short codes; anything else
@@ -711,6 +762,62 @@
   }
   var MATCH_ID = matchIdFromUrl();          // null = legacy, "" = invalid
   var SHEET_NAME = MATCH_ID ? MATCH_ID : "Sheet1";
+
+  /* "?env=ppe" / "&env=ppe" for generated links; "" on live, so
+     following a domain link from PPE stays in the testing sheet. */
+  function envQuerySuffix(sep) {
+    return IS_PPE ? sep + "env=ppe" : "";
+  }
+
+  /* TEST banner (PPE only) and the standard footer — tagline, domain
+     links, privacy notice, version. Both live outside #app so they
+     stay put across score re-renders and in every state (connecting,
+     no match, error, live). */
+  function paintEnvChrome() {
+    var banner = document.getElementById("envBanner");
+    if (banner && IS_PPE) {
+      banner.innerHTML = "🧪 TEST / PPE " +
+        '<span class="env-sub">— testing sheet only; this is not the ' +
+        "live match, and live players, matches &amp; stats are not " +
+        'touched.</span> <a href="?' +
+        (MATCH_ID ? "m=" + encodeURIComponent(MATCH_ID) : "") +
+        '">Switch to Live</a>';
+      banner.hidden = false;
+    }
+    var footer = document.getElementById("siteFooter");
+    if (footer) {
+      footer.innerHTML =
+        '<p class="witty">Created for the love of cricket — and the ' +
+        "bragging rights that follow. 🏏</p>" +
+        '<nav class="domain-links" aria-label="Fun Cricket links">' +
+        '<a href="https://redmondfuncricket.com/' + envQuerySuffix("?") +
+        '">🏏 All matches &amp; stats · redmondfuncricket.com</a>' +
+        '<a href="https://redmondfuncricket.com/?register=1' +
+        envQuerySuffix("&") + '">Register to play</a></nav>' +
+        '<p class="privacy"><strong>Privacy notice.</strong> Fun ' +
+        "Cricket at redmondfuncricket.com is a community scoreboard " +
+        "with no accounts or passwords: anyone who can open this link " +
+        "can see the player names, matches and stats shown here, so " +
+        "only names and scores the group is happy to share belong on " +
+        "it — never contact details, passwords or other sensitive " +
+        "information. Scores are read from a shared Google Sheet so " +
+        "every phone sees the same match." +
+        (IS_PPE
+          ? " You are viewing the TEST/PPE sheet; test names and " +
+            "scores are kept separate from live data."
+          : "") +
+        " This page sets no advertising or analytics cookies. " +
+        "Hosting and Google Sheets may process standard technical " +
+        "data such as IP address and browser type under their own " +
+        "privacy policies. To correct or remove a player or match, " +
+        "ask the group organiser.</p>" +
+        '<p class="app-version">Cricket Live Scoreboard ' +
+        APP_VERSION + " · " + APP_VERSION_DATE +
+        " · redmondfuncricket.com" + (IS_PPE ? " · TEST/PPE" : "") +
+        "</p>";
+    }
+  }
+  paintEnvChrome();
   var POLL_MS = 10000;
   var TIMEOUT_MS = 8000;
 
@@ -3582,7 +3689,8 @@
 
     var pill = finished
       ? '<span class="pill finished"><span class="dot"></span>Match finished</span>'
-      : '<span class="pill"><span class="dot pulse"></span>Live · updated ' + esc(updatedAgo()) + "</span>";
+      : '<span class="pill"><span class="dot pulse"></span>' +
+        (IS_PPE ? "TEST" : "Live") + " · updated " + esc(updatedAgo()) + "</span>";
     if (MATCH_ID) {
       pill += '<span class="pill">Match ' + esc(MATCH_ID) + "</span>";
     }
@@ -3754,9 +3862,7 @@
       "</div>" +
       '<aside class="pane pane-side" aria-label="Scorecard and stats">' + sidePane + "</aside>" +
       "</div>" +
-      '<div class="foot">Scores refresh automatically every 10 seconds.<br>' +
-      "Cricket Live Scoreboard " + APP_VERSION + " · " + APP_VERSION_DATE +
-      "</div>";
+      '<div class="foot">Scores refresh automatically every 10 seconds.</div>';
   }
 
   /* ---------- page title + share meta ----------
@@ -3775,6 +3881,12 @@
     if (el.getAttribute("content") !== value) el.setAttribute("content", value);
   }
   function setPageMeta(title, description) {
+    if (IS_PPE) {
+      if (title.indexOf("🧪") !== 0) title = "🧪 TEST/PPE · " + title;
+      if (description.indexOf("TEST/PPE") !== 0) {
+        description = "TEST/PPE testing data — " + description;
+      }
+    }
     if (document.title !== title) document.title = title;
     setMeta("property", "og:title", title);
     setMeta("name", "twitter:title", title);
@@ -3818,29 +3930,25 @@
     }
   }
 
-  function versionFoot() {
-    return '<div class="foot">Cricket Live Scoreboard ' + APP_VERSION +
-      " · " + APP_VERSION_DATE + "</div>";
-  }
   function render() {
     if (state.phase === "connecting") {
       app.innerHTML = '<div class="state"><div class="spinner" role="status" aria-label="Loading"></div>' +
-        "<h1>Connecting to the scoreboard…</h1><p>Fetching the latest score.</p></div>" +
-        versionFoot();
+        "<h1>Connecting to the scoreboard…</h1><p>Fetching the latest score.</p></div>";
     } else if (state.phase === "error") {
       setPageMeta(BASE_TITLE, BASE_DESCRIPTION);
       app.innerHTML = '<div class="state"><div class="ball" aria-hidden="true">🏏</div>' +
         "<h1>Couldn't reach the scoreboard — retrying…</h1>" +
-        "<p>Check your connection. This page keeps trying on its own and will show the score as soon as it connects.</p></div>" +
-        versionFoot();
+        "<p>Check your connection. This page keeps trying on its own and will show the score as soon as it connects.</p></div>";
     } else if (state.phase === "empty") {
       setPageMeta(BASE_TITLE, BASE_DESCRIPTION);
       app.innerHTML = '<div class="state"><div class="ball" aria-hidden="true">🏏</div>' +
-        "<h1>No live match</h1>" +
-        (MATCH_ID !== null
-          ? "<p>This match link isn't live right now. If the game is about to start, keep this page open — the score will appear here automatically, no need to refresh.</p>"
-          : "<p>There's no match being scored right now. When a game starts, the live score will appear here automatically — no need to refresh.</p>") +
-        "</div>" + versionFoot();
+        "<h1>" + (IS_PPE ? "No test match" : "No live match") + "</h1>" +
+        (IS_PPE
+          ? "<p>There's no match in the TEST/PPE sheet right now. Start a test match in the scorer with ?env=ppe and it will appear here automatically — live data is not touched.</p>"
+          : MATCH_ID !== null
+            ? "<p>This match link isn't live right now. If the game is about to start, keep this page open — the score will appear here automatically, no need to refresh.</p>"
+            : "<p>There's no match being scored right now. When a game starts, the live score will appear here automatically — no need to refresh.</p>") +
+        "</div>";
     } else {
       updateMatchTitle(state.data);
       app.innerHTML = renderMatch(state.data);

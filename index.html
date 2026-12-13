@@ -50,7 +50,8 @@
    later, and mirror them onto the parent document when same-origin access
    allows it. Cross-origin parents throw on access and are skipped. */
 (function () {
-  var NAME = "Fun Cricket";
+  var NAME = /[?&]env=ppe(?:&|$)/i.test(location.search)
+    ? "Fun Cricket \u2014 TEST/PPE" : "Fun Cricket";
   /* Two layouts, one page: GitHub Pages (and any plain static host /
      local preview) serves manifest.json, sw.js and the icons beside
      index.html; the Muse host only serves index.html + assets/, so
@@ -483,6 +484,14 @@ textarea.text-input{font-family:inherit;resize:vertical;min-height:76px}
   border:1px solid var(--border);background:var(--surface);color:var(--dim);
   font-family:var(--font-display);font-weight:800}
 .install-intro{margin:8px 0 0;font-size:15px;color:var(--dim)}
+.install-section{margin-top:22px;padding-top:18px;border-top:1px solid var(--border)}
+.install-section:first-of-type{margin-top:16px}
+.install-section h3{font-family:var(--font-display);font-size:18px;font-weight:800;
+  margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.install-section .this-device{border-radius:999px;background:var(--gold);color:#231a04;
+  padding:3px 10px;font-size:12px;font-weight:900;letter-spacing:.02em}
+.install-section .install-intro{margin-top:6px}
+.install-section .install-steps{margin-top:12px}
 .install-steps{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-direction:column;gap:14px}
 .install-steps li{display:flex;gap:12px;align-items:flex-start;font-size:16px}
 .install-steps .step-num{flex-shrink:0;width:32px;height:32px;border-radius:999px;
@@ -1029,6 +1038,15 @@ td,th{overflow-wrap:anywhere}
   max-width:640px;text-align:left}
 .site-footer .privacy strong{color:var(--text)}
 .site-footer .app-version{margin-top:12px}
+/* TEST/PPE environment banner: impossible to mistake for live.
+   Sticky so it stays visible while scoring/scrolling. */
+.env-banner{position:sticky;top:0;z-index:35;text-align:center;
+  font-family:var(--font-display);font-weight:800;font-size:14px;
+  color:#231a04;padding:calc(9px + env(safe-area-inset-top,0px)) 14px 9px;
+  background:repeating-linear-gradient(45deg,var(--gold) 0 18px,#f2c14e 18px 36px);
+  border-bottom:3px solid #231a04}
+.env-banner .env-sub{font-weight:600;font-size:13px}
+.env-banner a{color:#231a04;font-weight:900;white-space:nowrap}
 .all-matches-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .all-matches-actions .btn{flex:1 1 140px;min-width:0;text-decoration:none}
 @media (min-width:700px){.timing-summary{grid-template-columns:repeat(4,1fr)}}
@@ -1202,10 +1220,42 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.7";
+var APP_VERSION = "v2.9";
 var APP_VERSION_DATE = "Dec 13, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
+}
+
+/* ---------------------------------------------------------- environment
+   Two completely separate scorebooks, chosen by the URL:
+     (default)   Live \u2014 the real players, matches and stats
+     ?env=ppe    PPE  \u2014 a testing scorebook on its own Google
+                 Sheet, with its own on-device storage, so test
+                 players/matches can never touch live data.
+   Every sheet read uses the environment's sheet id, every bridge
+   write carries env, every localStorage key is namespaced, and
+   every link the app generates preserves ?env=ppe. */
+var APP_ENV = (function () {
+  try {
+    var v = new URLSearchParams(location.search).get("env");
+    return v && v.toLowerCase() === "ppe" ? "ppe" : "live";
+  } catch (e) { return "live"; }
+})();
+var IS_PPE = APP_ENV === "ppe";
+/** localStorage key for this environment (live keys unchanged). */
+function envStorageKey(base) {
+  return IS_PPE ? base + "-ppe" : base;
+}
+/** "?env=ppe" / "&env=ppe" for generated links; "" on live. */
+function envQuerySuffix(sep) {
+  return IS_PPE ? sep + "env=ppe" : "";
+}
+function envBannerHtml() {
+  if (!IS_PPE) return "";
+  return '<div class="env-banner" role="status">\uD83E\uDDEA TEST / PPE' +
+    ' <span class="env-sub">\u2014 testing sheet only; live players, ' +
+    'matches &amp; stats are not touched.</span> ' +
+    '<a href="?">Switch to Live</a></div>';
 }
 function appVersionFooterHtml() {
   /* Standard site footer on every screen: the witty line, the
@@ -1239,7 +1289,8 @@ function appVersionFooterHtml() {
     'remove a player or match, use the controls in the app or ask ' +
     'the group organiser.</p>' +
     '<p class="app-version">Fun Cricket \u00b7 Cricket Score Keeper ' +
-    appVersionText() + ' \u00b7 redmondfuncricket.com</p></footer>';
+    appVersionText() + ' \u00b7 redmondfuncricket.com' +
+    (IS_PPE ? ' \u00b7 TEST/PPE' : '') + '</p></footer>';
 }
 
 /* ---------------------------------------------------------- timing
@@ -3606,6 +3657,7 @@ function liveStateJson(state) {
   var obo = overByOver(state);
   var payload = {
     version: 1,
+    env: APP_ENV,
     appVersion: APP_VERSION,
     appVersionDate: APP_VERSION_DATE,
     matchId: state.matchId || null,
@@ -3936,15 +3988,15 @@ function siteBaseUrl() {
   }
   return SITE_URL;
 }
-var STORAGE_KEY = "cricket-scorer-shared-match-v1"; // legacy single match
+var STORAGE_KEY = envStorageKey("cricket-scorer-shared-match-v1"); // legacy single match
 /* Refresh-proof storage (v2 envelope): every saved match on this
    device + the exact screen (view/tab/sheet/wizard draft) in one
    versioned record, mirrored to a backup key and to the legacy
    single-match key above. Corrupt data is preserved under the
    corrupt key and recovered from the backup / legacy copy. */
-var STATE_KEY = "cricket-scorer-shared-state-v2";
-var STATE_BACKUP_KEY = "cricket-scorer-shared-state-backup-v2";
-var STATE_CORRUPT_KEY = "cricket-scorer-shared-state-corrupt-v2";
+var STATE_KEY = envStorageKey("cricket-scorer-shared-state-v2");
+var STATE_BACKUP_KEY = envStorageKey("cricket-scorer-shared-state-backup-v2");
+var STATE_CORRUPT_KEY = envStorageKey("cricket-scorer-shared-state-corrupt-v2");
 var STATE_VERSION = 2;
 
 /* ---------------------------------------------------------- utilities */
@@ -4019,7 +4071,7 @@ function transferLinkFor(state) {
   return encodeTransferPayload(outgoing).then(function (payload) {
     /* Canonical scorer URL on the Fun Cricket domain, so the
        next scorer opens the same shared scorebook. */
-    return siteBaseUrl() + "#s=" + payload;
+    return siteBaseUrl() + envQuerySuffix("?") + "#s=" + payload;
   });
 }
 
@@ -4598,14 +4650,14 @@ function ensureMatchId(state) {
  *  redmondfuncricket.com/live.html?m=<matchId>. */
 function liveUrlFor(state) {
   var id = ensureMatchId(state || match || {});
-  return siteBaseUrl() + "live.html?m=" + id;
+  return siteBaseUrl() + "live.html?m=" + id + envQuerySuffix("&");
 }
 /** Deep link that opens this match in the scorer itself, for
  *  anyone using the domain: redmondfuncricket.com/?match=<id>. */
 function matchPageUrl(stateOrId) {
   var id = typeof stateOrId === "string" ? stateOrId
     : ensureMatchId(stateOrId || match || {});
-  return siteBaseUrl() + "?match=" + id;
+  return siteBaseUrl() + "?match=" + id + envQuerySuffix("&");
 }
 
 /* Share wording: when the live link is shared (native share sheet or
@@ -4635,12 +4687,12 @@ function liveShareText(state) {
    full link is used instead. Results are cached per URL in
    localStorage; failures fall back to the full link and are not
    retried for a minute, so scoring never waits on a shortener. */
-var SCORER_SHORT_URL = SITE_URL;
+var SCORER_SHORT_URL = SITE_URL + envQuerySuffix("?");
 function scorerShareText() {
   return "🏏 Fun Cricket — score the match ball by ball, stats tracked for every player: " +
     SCORER_SHORT_URL;
 }
-var SHORT_CACHE_KEY = "cricket-short-links-v1";
+var SHORT_CACHE_KEY = envStorageKey("cricket-short-links-v1");
 var shortCache = null;    // {fullUrl: shortUrl}, loaded lazily
 var shortPending = {};    // fullUrl -> Promise<shortUrl|null>
 var shortFailedAt = {};   // fullUrl -> ms epoch of last failure
@@ -4983,6 +5035,7 @@ function flushPublish() {
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify({
       token: BRIDGE_TOKEN,
+      env: APP_ENV,
       matchId: payload.matchId,
       state: payload.state,
     }),
@@ -5089,9 +5142,15 @@ window.addEventListener("pagehide", function () {
      be taken over (with an inline confirm), so a dead phone never
      bricks the scorebook. */
 
+/* Sheet ids: Live is the real scorebook; PPE is the testing
+   scorebook. All reads (players, matches, archives, live
+   snapshots, scorer lock) go through fetchLivePayload, so
+   this one switch routes every read. */
 var LIVE_SHEET_ID = "186bvfSD-ekdN1HbeXh8WhwnihvnYnlm4aXF-iY2uOyc";
-var SCORER_ID_KEY = "cricket-scorer-device-id-v1";
-var LOCK_STORE_KEY = "cricket-scorer-lock-v1";
+var PPE_SHEET_ID = "1P-COe_yFVpFX82wwn8u2mFCFAhp5r4gvVDFFJTt7oXU";
+var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
+var SCORER_ID_KEY = envStorageKey("cricket-scorer-device-id-v1");
+var LOCK_STORE_KEY = envStorageKey("cricket-scorer-lock-v1");
 var LOCK_POLL_MS = 7000;
 var LOCK_HEARTBEAT_MS = 30000;
 var LOCK_STALE_MS = 120000;
@@ -5328,7 +5387,7 @@ function fetchLivePayload(matchId, cb) {
     } catch (e) { finish(null, false); }
   };
   script.onerror = function () { finish(null, true); };
-  script.src = "https://docs.google.com/spreadsheets/d/" + LIVE_SHEET_ID +
+  script.src = "https://docs.google.com/spreadsheets/d/" + SHEET_ID +
     "/gviz/tq?tqx=out:json;responseHandler:" + callbackName +
     "&headers=0&sheet=" + encodeURIComponent(matchId) +
     "&range=A1&_=" + Date.now();
@@ -5701,7 +5760,7 @@ function playCoinFlipSound(durationMs) {
   } catch (e) { /* sound is a nicety, never block the toss */ }
 }
 
-var INSTALL_DISMISSED_KEY = "cricket-scorer-install-dismissed-v1";
+var INSTALL_DISMISSED_KEY = envStorageKey("cricket-scorer-install-dismissed-v1");
 var deferredInstallPrompt = null;
 var installDone = false;
 
@@ -5738,7 +5797,9 @@ function installBannerHtml() {
     '<img src="' + assetUrl("icon-192.png") + '" alt="" width="52" height="52">' +
     '<div class="body"><h2>Keep Fun Cricket on your home screen</h2>' +
     "<p>Install it like an app — one tap to score, full-screen, works offline " +
-    "after the first load, and your match auto-saves on this phone.</p>" +
+    "after the first load, and your match auto-saves on this phone. " +
+    "Step-by-step instructions for <strong>iPhone Safari</strong> and " +
+    "<strong>Android Chrome</strong>.</p>" +
     '<button type="button" class="btn btn-gold" data-act="install-app" ' +
     'aria-haspopup="dialog">📲 Install app</button>' +
     "</div>" +
@@ -5760,40 +5821,54 @@ function installStep(num, body) {
     '<span class="step-body">' + body + "</span></li>";
 }
 
-/* Manual-install overlay. iOS Safari has no install prompt a page can
-   trigger, so tapping Install must visibly do something: this sheet,
-   with the Share button pictured and an arrow pointing at Safari's
-   toolbar. Android reaches here only when beforeinstallprompt never
-   fired or was dismissed. */
-function installSheetHtml() {
-  var body;
-  if (isIosDevice()) {
-    var ipad = /iPad/.test(navigator.userAgent || "") ||
-      (/Macintosh/.test(navigator.userAgent || "") && navigator.maxTouchPoints > 1);
-    var where = ipad
+/* Manual-install overlay. Always gives BOTH sets of instructions —
+   iPhone/iPad Safari and Android Chrome — so whoever taps Install
+   can follow their own steps and show the other set to a teammate,
+   whatever phone they are holding. The section for this device
+   comes first and is badged; Android/Chrome's one-tap native prompt
+   (when the browser offered one) sits inside the Android section
+   instead of replacing the instructions. */
+function installSectionHtml(title, isThisDevice, inner) {
+  return '<section class="install-section"><h3>' + title +
+    (isThisDevice
+      ? ' <span class="this-device">On this device</span>' : "") +
+    "</h3>" + inner + "</section>";
+}
+
+function safariInstallHtml(isThisDevice) {
+  var ipad = /iPad/.test(navigator.userAgent || "") ||
+    (/Macintosh/.test(navigator.userAgent || "") &&
+      navigator.maxTouchPoints > 1);
+  var where = !isThisDevice
+    ? "in Safari's toolbar (at the very bottom on iPhone, " +
+      "at the top on iPad)"
+    : ipad
       ? "in Safari's toolbar at the top of the screen"
       : "in Safari's toolbar at the very bottom of the screen";
-    body =
-      '<p class="install-intro">iPhone and iPad don\'t let a page install ' +
-      "itself — Safari does it in three taps:</p>" +
-      '<ol class="install-steps">' +
-      installStep(1, "Tap the " + SHARE_GLYPH + " <strong>Share</strong> button " +
-        where + ".") +
-      installStep(2, "Scroll down the list and tap " +
-        "<strong>Add to Home Screen</strong>." +
-        '<span class="sub">It sits below Copy, Bookmark and the other actions.</span>') +
-      installStep(3, "Tap <strong>Add</strong> in the top-right corner." +
-        '<span class="sub">The name should read ' +
-        "<strong>Fun Cricket</strong> with the bat-and-ball icon. " +
-        "If the name shows anything else, tap it and type " +
-        "Fun Cricket before tapping Add.</span>") +
-      "</ol>" +
-      (PWA.rootHost ? "" :
-        '<p class="small dim" style="margin-top:12px">Already added it and ' +
-        "got a \u201cmuse\u201d icon instead? Delete that old icon first, " +
-        "then add it again from this page \u2014 home-screen icons don't " +
-        "update themselves.</p>") +
-      '<div class="safari-cue" aria-hidden="true">' +
+  var inner =
+    '<p class="install-intro">iPhone and iPad don\'t let a page install ' +
+    "itself — Safari does it in three taps:</p>" +
+    '<ol class="install-steps">' +
+    installStep(1, "Open <strong>redmondfuncricket.com</strong> in " +
+      "<strong>Safari</strong>, then tap the " + SHARE_GLYPH +
+      " <strong>Share</strong> button " + where + ".") +
+    installStep(2, "Scroll down the list and tap " +
+      "<strong>Add to Home Screen</strong>." +
+      '<span class="sub">It sits below Copy, Bookmark and the other actions.</span>') +
+    installStep(3, "Tap <strong>Add</strong> in the top-right corner." +
+      '<span class="sub">The name should read ' +
+      "<strong>Fun Cricket</strong> with the bat-and-ball icon. " +
+      "If the name shows anything else, tap it and type " +
+      "Fun Cricket before tapping Add.</span>") +
+    "</ol>";
+  if (isThisDevice && !PWA.rootHost) {
+    inner += '<p class="small dim" style="margin-top:12px">Already added it and ' +
+      "got a \u201cmuse\u201d icon instead? Delete that old icon first, " +
+      "then add it again from this page \u2014 home-screen icons don't " +
+      "update themselves.</p>";
+  }
+  if (isThisDevice) {
+    inner += '<div class="safari-cue" aria-hidden="true">' +
       '<div class="bar">' +
       '<span class="tool">‹<span class="cap">Back</span></span>' +
       '<span class="tool">›<span class="cap">Forward</span></span>' +
@@ -5805,39 +5880,84 @@ function installSheetHtml() {
       (ipad ? "up there, in the top toolbar" : "down there, below this sheet") +
       "</p>" +
       (ipad ? "" : '<span class="cue-arrow">↓</span>') +
-      "</div>" +
-      '<p class="small dim" style="margin-top:16px">No ' +
-      "<strong>Add to Home Screen</strong> in the list? This page is probably " +
-      "open inside another app's browser — open the same link in " +
-      "<strong>Safari</strong> and try again. If a match in progress doesn't " +
-      "carry over, open its transfer link inside the installed app once.</p>";
-  } else if (isAndroidDevice()) {
-    body =
-      '<p class="install-intro">Your browser didn\'t offer its one-tap ' +
-      "install, so add it from the menu instead:</p>" +
-      '<ol class="install-steps">' +
-      installStep(1, "Tap the <strong>⋮</strong> menu in the top-right of Chrome.") +
-      installStep(2, "Tap <strong>Install app</strong> — or " +
-        "<strong>Add to Home screen</strong> if that's what's shown.") +
-      installStep(3, "Confirm with <strong>Install</strong> / <strong>Add</strong>." +
-        '<span class="sub">The Fun Cricket icon lands on your home screen ' +
-        "and opens full-screen, like an app.</span>") +
-      "</ol>" +
-      '<p class="small dim" style="margin-top:16px">No install option in the ' +
-      "menu? This page is probably open inside another app's browser — open " +
-      "the same link in <strong>Chrome</strong> and try again.</p>";
-  } else {
-    body =
-      '<p class="install-intro">Add Fun Cricket from your browser:</p>' +
-      '<ol class="install-steps">' +
-      installStep(1, "Click the <strong>install icon</strong> in the address " +
-        "bar, or open the browser menu (<strong>⋮</strong> or <strong>…</strong>).") +
-      installStep(2, "Choose <strong>Install app</strong> or " +
-        "<strong>Add to Home screen</strong>.") +
-      installStep(3, "Confirm — Fun Cricket opens in its own window, " +
-        "like an app.") +
-      "</ol>";
+      "</div>";
   }
+  inner += '<p class="small dim" style="margin-top:16px">No ' +
+    "<strong>Add to Home Screen</strong> in the list? The page is probably " +
+    "open inside another app's browser (WhatsApp, Instagram, …) — open the " +
+    "same link in <strong>Safari</strong> and try again. If a match in " +
+    "progress doesn't carry over, open its transfer link inside the " +
+    "installed app once.</p>";
+  return installSectionHtml("iPhone &amp; iPad — Safari",
+    isThisDevice, inner);
+}
+
+function androidInstallHtml(isThisDevice) {
+  var inner =
+    '<p class="install-intro">On Android, Chrome installs it from ' +
+    "its menu in three taps:</p>";
+  if (isThisDevice && deferredInstallPrompt) {
+    inner += '<button type="button" class="btn btn-gold btn-block" ' +
+      'data-act="install-native" style="margin-top:12px">' +
+      "📲 Install now on this device</button>" +
+      '<p class="small dim" style="margin-top:8px;text-align:center">' +
+      "…or add it manually:</p>";
+  }
+  inner += '<ol class="install-steps">' +
+    installStep(1, "Open <strong>redmondfuncricket.com</strong> in " +
+      "<strong>Chrome</strong>, then tap the <strong>⋮</strong> menu " +
+      "in the top-right corner.") +
+    installStep(2, "Tap <strong>Install app</strong> — or " +
+      "<strong>Add to Home screen</strong> if that's what's shown." +
+      '<span class="sub">Samsung Internet instead? Tap the ' +
+      "<strong>☰</strong> menu, then <strong>Add page to</strong> → " +
+      "<strong>Home screen</strong>.</span>") +
+    installStep(3, "Confirm with <strong>Install</strong> / <strong>Add</strong>." +
+      '<span class="sub">The Fun Cricket icon lands on your home screen ' +
+      "and opens full-screen, like an app.</span>") +
+    "</ol>" +
+    '<p class="small dim" style="margin-top:16px">No install option in the ' +
+    "menu? The page is probably open inside another app's browser " +
+    "(WhatsApp, Instagram, …) — open the same link in " +
+    "<strong>Chrome</strong> and try again.</p>";
+  return installSectionHtml("Android — Chrome", isThisDevice, inner);
+}
+
+function computerInstallHtml() {
+  var inner =
+    '<p class="install-intro">Add Fun Cricket from your browser:</p>' +
+    '<ol class="install-steps">' +
+    installStep(1, "Click the <strong>install icon</strong> in the address " +
+      "bar, or open the browser menu (<strong>⋮</strong> or <strong>…</strong>).") +
+    installStep(2, "Choose <strong>Install app</strong> or " +
+      "<strong>Add to Home screen</strong>.") +
+    installStep(3, "Confirm — Fun Cricket opens in its own window, " +
+      "like an app.") +
+    "</ol>";
+  return installSectionHtml("Computer", false, inner);
+}
+
+function installSheetHtml() {
+  var ios = isIosDevice();
+  var android = isAndroidDevice();
+  var safari = safariInstallHtml(ios);
+  var androidSection = androidInstallHtml(android);
+  var body =
+    '<p class="install-intro">' +
+    (isStandaloneApp()
+      ? "Fun Cricket is already installed on this device. " +
+        "Here are the instructions for both phones — pass them on " +
+        "to a teammate:"
+      : "Instructions for <strong>both</strong> phones are here" +
+        (ios || android
+          ? " — yours first. Follow your section, or show the " +
+            "other one to a teammate:"
+          : " — follow the section for your phone:")) +
+    "</p>" +
+    /* This device first; on a computer, Safari then Android,
+       with the computer steps last. */
+    (android ? androidSection + safari : safari + androidSection) +
+    (ios || android ? "" : computerInstallHtml());
   body += '<button type="button" class="btn btn-accent btn-block" ' +
     'data-act="install-close" style="margin-top:20px;padding:14px;font-size:17px">' +
     "Got it</button>";
@@ -5896,14 +6016,14 @@ function setupPwa() {
   }
 
   /* Service worker: root sw.js on GitHub Pages (scope = this scorer,
-     precached shell, fully offline after first load); data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MTAiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmU6IGEgc2luZ2xlIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdAogICAgICAgICBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lIHNoZWxsLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdDogYSBmcmVzaCBwYWdlIChhbmQgYW55IHRyYW5zZmVyLWxpbmsgaGFzaCwgd2hpY2gKICAgICAgIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspIGFsd2F5cyB3aW5zOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzCiAgICAgICB0aGUgb2ZmbGluZSBmYWxsYmFjay4gKi8KICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocHJlbG9hZGVkKSB7IHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2gocmVxKTsgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=
+     precached shell, fully offline after first load); data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MTIiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmU6IGEgc2luZ2xlIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdAogICAgICAgICBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lIHNoZWxsLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdDogYSBmcmVzaCBwYWdlIChhbmQgYW55IHRyYW5zZmVyLWxpbmsgaGFzaCwgd2hpY2gKICAgICAgIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspIGFsd2F5cyB3aW5zOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzCiAgICAgICB0aGUgb2ZmbGluZSBmYWxsYmFjay4gKi8KICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocHJlbG9hZGVkKSB7IHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2gocmVxKTsgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=
      with the page directory as scope on assets/-only hosts. If the
      preferred copy is missing, fall back to the other layout. */
   if ("serviceWorker" in navigator &&
       (location.protocol === "https:" || location.protocol === "http:")) {
     var registration = PWA.rootHost
       ? navigator.serviceWorker.register("sw.js")
-      : navigator.serviceWorker.register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MTAiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmU6IGEgc2luZ2xlIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdAogICAgICAgICBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lIHNoZWxsLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdDogYSBmcmVzaCBwYWdlIChhbmQgYW55IHRyYW5zZmVyLWxpbmsgaGFzaCwgd2hpY2gKICAgICAgIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspIGFsd2F5cyB3aW5zOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzCiAgICAgICB0aGUgb2ZmbGluZSBmYWxsYmFjay4gKi8KICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocHJlbG9hZGVkKSB7IHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2gocmVxKTsgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=", { scope: "./" });
+      : navigator.serviceWorker.register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MTIiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmU6IGEgc2luZ2xlIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdAogICAgICAgICBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lIHNoZWxsLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdDogYSBmcmVzaCBwYWdlIChhbmQgYW55IHRyYW5zZmVyLWxpbmsgaGFzaCwgd2hpY2gKICAgICAgIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspIGFsd2F5cyB3aW5zOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzCiAgICAgICB0aGUgb2ZmbGluZSBmYWxsYmFjay4gKi8KICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocHJlbG9hZGVkKSB7IHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2gocmVxKTsgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=", { scope: "./" });
     registration.then(function (reg) {
       try {
         var updating = reg.update();
@@ -5924,7 +6044,7 @@ function setupPwa() {
     }).catch(function () {
       if (!PWA.rootHost) return; /* no offline shell; autosave still applies */
       return navigator.serviceWorker
-        .register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MTAiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmU6IGEgc2luZ2xlIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdAogICAgICAgICBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lIHNoZWxsLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdDogYSBmcmVzaCBwYWdlIChhbmQgYW55IHRyYW5zZmVyLWxpbmsgaGFzaCwgd2hpY2gKICAgICAgIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspIGFsd2F5cyB3aW5zOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzCiAgICAgICB0aGUgb2ZmbGluZSBmYWxsYmFjay4gKi8KICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocHJlbG9hZGVkKSB7IHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2gocmVxKTsgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=", { scope: "./" })
+        .register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MTIiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmU6IGEgc2luZ2xlIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdAogICAgICAgICBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lIHNoZWxsLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdDogYSBmcmVzaCBwYWdlIChhbmQgYW55IHRyYW5zZmVyLWxpbmsgaGFzaCwgd2hpY2gKICAgICAgIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspIGFsd2F5cyB3aW5zOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzCiAgICAgICB0aGUgb2ZmbGluZSBmYWxsYmFjay4gKi8KICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocHJlbG9hZGVkKSB7IHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2gocmVxKTsgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=", { scope: "./" })
         .catch(function () { /* scoring still works; shell just won't cache */ });
     });
   }
@@ -6334,6 +6454,7 @@ function registryPayload() {
     matchId: "_players",
     kind: "players",
     app: "fun-cricket",
+    env: APP_ENV,
     updatedAt: new Date().toISOString(),
     players: playerRegistry,
     aliases: playerAliases,
@@ -6458,7 +6579,8 @@ function bridgePost(tabId, stateString) {
     mode: "no-cors",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify({
-      token: BRIDGE_TOKEN, matchId: tabId, state: stateString,
+      token: BRIDGE_TOKEN, env: APP_ENV,
+      matchId: tabId, state: stateString,
     }),
     keepalive: true,
   });
@@ -6722,6 +6844,7 @@ function archivePayload(archive) {
   payload.sourceMatchId = archive.matchId;
   payload.kind = "archive";
   payload.app = "fun-cricket";
+  payload.env = APP_ENV;
   return payload;
 }
 function upsertArchiveIndex(archive) {
@@ -6777,6 +6900,7 @@ function indexPayload() {
     matchId: "_index",
     kind: "index",
     app: "fun-cricket",
+    env: APP_ENV,
     updatedAt: new Date().toISOString(),
     matches: archiveIndex,
   };
@@ -6844,6 +6968,7 @@ function directoryPayload() {
     matchId: "_matches",
     kind: "matches",
     app: "fun-cricket",
+    env: APP_ENV,
     updatedAt: new Date().toISOString(),
     matches: matchDirectory,
   };
@@ -7256,7 +7381,7 @@ function finishedArchiveCount() {
    link to join the pool. */
 
 function registerPageUrl() {
-  return siteBaseUrl() + "?register=1";
+  return siteBaseUrl() + "?register=1" + envQuerySuffix("&");
 }
 function registerShareText() {
   var url = registerPageUrl();
@@ -8866,7 +8991,8 @@ function allMatchesHtml() {
         '<p class="saved-meta">' + esc(fmtDirectoryDate(entry)) +
         (fmtDirectoryDate(entry) ? " · " : "") +
         "live page <strong>" + esc(siteBaseUrl()) +
-        "live.html?m=" + esc(entry.matchId) + "</strong></p>" +
+        "live.html?m=" + esc(entry.matchId) +
+        esc(envQuerySuffix("&")) + "</strong></p>" +
         '<div class="all-matches-actions">' +
         '<button type="button" class="btn btn-accent" ' +
         'data-act="open-shared" data-id="' + esc(entry.matchId) +
@@ -8875,7 +9001,8 @@ function allMatchesHtml() {
           : finished ? "Open match & stats"
           : "Open match") + "</button>" +
         '<a class="btn btn-ghost" href="' +
-        esc(siteBaseUrl() + "live.html?m=" + entry.matchId) +
+        esc(siteBaseUrl() + "live.html?m=" + entry.matchId +
+          envQuerySuffix("&")) +
         '" target="_blank" rel="noreferrer">📡 Watch live</a>' +
         "</div></li>";
     });
@@ -9097,7 +9224,7 @@ function exportBackup() {
   var url = URL.createObjectURL(blob);
   var a = document.createElement("a");
   a.href = url;
-  a.download = "cricket-matches-backup-" +
+  a.download = "cricket-matches-backup-" + (IS_PPE ? "ppe-" : "") +
     new Date().toISOString().slice(0, 10) + ".json";
   document.body.appendChild(a);
   a.click();
@@ -9290,7 +9417,10 @@ function homeHtml() {
 
   h += '<div class="small-actions center" style="margin-top:16px">' +
     '<button type="button" class="text-btn" data-act="share-scorer">' +
-    "🏏 Share scorer app — redmondfuncricket.com</button></div>";
+    "🏏 Share scorer app — redmondfuncricket.com</button>" +
+    '<button type="button" class="text-btn" data-act="install-app" ' +
+    'aria-haspopup="dialog">' +
+    "📲 Install instructions — Safari &amp; Android</button></div>";
   h += '<p class="small dim" style="margin-top:8px">Watching instead of scoring? ' +
     (match
       ? '<a href="' + esc(liveShareUrl(match)) + '" target="_blank" rel="noreferrer">' +
@@ -12887,7 +13017,7 @@ function render() {
   else if (ui.view === "players") html = playersHtml();
   else if (ui.view === "register") html = registerHtml();
   else html = homeHtml();
-  html += sheetHtml();
+  html = envBannerHtml() + html + sheetHtml();
   lastRenderedSheetKind = ui.sheet.kind;
   $("#app").innerHTML = html;
   refreshEnterKeyHints();
@@ -13483,32 +13613,38 @@ document.addEventListener("click", function (e) {
   switch (act) {
     /* home */
     case "install-app":
-      /* Android/Chrome with a captured prompt: native one-tap install.
-         Everywhere else (all of iOS, or no prompt offered) open the
-         step-by-step overlay — the tap must always visibly respond. */
+      /* Always open the instructions sheet — it carries both the
+         Safari and the Android steps. Android/Chrome's one-tap
+         native prompt lives inside that sheet (install-native),
+         so it never replaces the instructions. */
+      ui.sheet = { kind: "install" };
+      render();
+      break;
+    case "install-native":
+      /* Android/Chrome with a captured prompt: native one-tap
+         install, from the button in the Android section. */
       if (deferredInstallPrompt) {
         var promptEvent = deferredInstallPrompt;
         deferredInstallPrompt = null;
         try {
           promptEvent.prompt();
         } catch (err) {
-          ui.sheet = { kind: "install" }; render(); break;
+          render(); break;
         }
         if (promptEvent.userChoice) {
           promptEvent.userChoice.then(function (choice) {
             if (choice && choice.outcome === "accepted") {
               installDone = true;
-              render();
-            } else {
-              ui.sheet = { kind: "install" };
-              render();
+              ui.sheet = { kind: "none" };
             }
-          }).catch(function () {
-            ui.sheet = { kind: "install" }; render();
-          });
+            /* Dismissed: stay on the sheet — the manual Android
+               steps (and the Safari ones) are right there. */
+            render();
+          }).catch(function () { render(); });
+        } else {
+          render();
         }
       } else {
-        ui.sheet = { kind: "install" };
         render();
       }
       break;
@@ -13694,6 +13830,17 @@ document.addEventListener("click", function (e) {
       var m = raw.match(/#s=([A-Za-z0-9._-]+)/) || raw.match(/^([gp]\.[A-Za-z0-9_-]+)$/);
       if (!m) {
         ui.notice = "That doesn't look like a transfer link — paste the full link, including the part after #s=.";
+        render(); break;
+      }
+      /* A full transfer URL names its environment: never load a
+         PPE match into Live (or a live match into PPE) by paste —
+         opening the link itself lands in the right scorebook. */
+      var pastedEnv = /[?&]env=ppe(?:&|#|$)/i.test(raw) ? "ppe"
+        : /^https?:\/\//i.test(raw) ? "live" : APP_ENV;
+      if (pastedEnv !== APP_ENV) {
+        ui.notice = pastedEnv === "ppe"
+          ? "That transfer link is for the TEST/PPE scorebook — open the link itself (it carries ?env=ppe) instead of pasting it here, so the test match never touches live data."
+          : "That transfer link is for the Live scorebook — open the link itself instead of pasting it here in TEST/PPE.";
         render(); break;
       }
       loadTransferred(m[1], true);
@@ -14199,7 +14346,8 @@ function init() {
   }
   if (action === "new-match") {
     try {
-      history.replaceState(null, "", location.pathname + location.hash);
+      history.replaceState(null, "", location.pathname +
+        envQuerySuffix("?") + location.hash);
     } catch (e) { /* URL tidy-up only */ }
     if (!ui.wiz || wizIsPristine(ui.wiz)) ui.wiz = freshWizard();
     ui.view = "wizard";
