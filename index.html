@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<title>Cricket Score Keeper</title>
-<meta name="description" content="Cricket Score Keeper — score the match ball by ball with ICC rules, hand the scorebook over anytime with a transfer link, share each match on its own live link, and keep scoring offline after the first load.">
-<meta name="application-name" content="Cricket Score Keeper">
+<title>Fun Cricket — Cricket Score Keeper</title>
+<meta name="description" content="Fun Cricket — one pool of registered players, divided into sides each game, with career stats tracked every match. Ball-by-ball scoring with ICC rules, a live link per match, and scoring handover anytime.">
+<meta name="application-name" content="Fun Cricket">
 <meta name="format-detection" content="telephone=no">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Cricket Score Keeper">
-<meta property="og:description" content="Ball-by-ball cricket scoring with ICC rules — every match gets its own live link, and scoring can be handed over anytime.">
+<meta property="og:title" content="Fun Cricket">
+<meta property="og:description" content="Register once, play every game: Fun Cricket tracks every player's career stats across matches, whichever side they play for.">
 <meta property="og:image" content="icon-512.png">
 <meta name="twitter:card" content="summary">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef3ec">
@@ -17,7 +17,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Cricket Score Keeper">
+<meta name="apple-mobile-web-app-title" content="Fun Cricket">
 <!-- PWA identity. On GitHub Pages (the app's home) manifest.json, sw.js
      and the icons sit beside this page; hosts that only serve an
      assets/ folder get the same files from there — the script below
@@ -48,7 +48,7 @@
    later, and mirror them onto the parent document when same-origin access
    allows it. Cross-origin parents throw on access and are skipped. */
 (function () {
-  var NAME = "Cricket Score Keeper";
+  var NAME = "Fun Cricket";
   /* Two layouts, one page: GitHub Pages (and any plain static host /
      local preview) serves manifest.json, sw.js and the icons beside
      index.html; the Muse host only serves index.html + assets/, so
@@ -69,7 +69,7 @@
     if (rootHost) return;
     var manifest = document.head.querySelector('link[rel="manifest"]');
     if (manifest && manifest.getAttribute("href") === "manifest.json") {
-      manifest.setAttribute("href", "data:application/octet-stream;base64,eyJiYWNrZ3JvdW5kX2NvbG9yIjoiIzBiM2QyYSIsImNhdGVnb3JpZXMiOlsic3BvcnRzIl0sImRlc2NyaXB0aW9uIjoiQmFsbC1ieS1iYWxsIGNyaWNrZXQgc2NvcmluZyB3aXRoIElDQyBydWxlcyDigJQgc2NvcmUgdGhlIG1hdGNoIGFuZCBoYW5kIGl0IG92ZXIgYW55dGltZSB3aXRoIGEgdHJhbnNmZXIgbGluay4gV29ya3Mgb2ZmbGluZSBhZnRlciB0aGUgZmlyc3QgbG9hZC4iLCJkaXIiOiJsdHIiLCJkaXNwbGF5Ijoic3RhbmRhbG9uZSIsImRpc3BsYXlfb3ZlcnJpZGUiOlsic3RhbmRhbG9uZSIsIm1pbmltYWwtdWkiXSwiaWNvbnMiOlt7InB1cnBvc2UiOiJhbnkiLCJzaXplcyI6IjE5MngxOTIiLCJzcmMiOiJpY29uLTE5Mi5wbmciLCJ0eXBlIjoiaW1hZ2UvcG5nIn0seyJwdXJwb3NlIjoiYW55Iiwic2l6ZXMiOiI1MTJ4NTEyIiwic3JjIjoiaWNvbi01MTIucG5nIiwidHlwZSI6ImltYWdlL3BuZyJ9LHsicHVycG9zZSI6Im1hc2thYmxlIiwic2l6ZXMiOiI1MTJ4NTEyIiwic3JjIjoibWFza2FibGUtNTEyLnBuZyIsInR5cGUiOiJpbWFnZS9wbmcifV0sImlkIjoiLi4vIiwibGFuZyI6ImVuIiwibGF1bmNoX2hhbmRsZXIiOnsiY2xpZW50X21vZGUiOiJmb2N1cy1leGlzdGluZyJ9LCJuYW1lIjoiQ3JpY2tldCBTY29yZSBLZWVwZXIiLCJvcmllbnRhdGlvbiI6ImFueSIsInNjb3BlIjoiLi4vIiwic2hvcnRfbmFtZSI6IkNyaWNrZXQgU2NvcmVyIiwic2hvcnRjdXRzIjpbeyJkZXNjcmlwdGlvbiI6IlNldCB1cCBhbmQgc3RhcnQgc2NvcmluZyBhIG5ldyBtYXRjaCIsImljb25zIjpbeyJwdXJwb3NlIjoiYW55Iiwic2l6ZXMiOiIxOTJ4MTkyIiwic3JjIjoiaWNvbi0xOTIucG5nIiwidHlwZSI6ImltYWdlL3BuZyJ9XSwibmFtZSI6Ik5ldyBtYXRjaCIsInNob3J0X25hbWUiOiJOZXcgbWF0Y2giLCJ1cmwiOiIuLi8/YWN0aW9uPW5ldy1tYXRjaCJ9XSwic3RhcnRfdXJsIjoiLi4vIiwidGhlbWVfY29sb3IiOiIjMGIzZDJhIn0=");
+      manifest.setAttribute("href", "data:application/octet-stream;base64,eyJiYWNrZ3JvdW5kX2NvbG9yIjoiIzBiM2QyYSIsImNhdGVnb3JpZXMiOlsic3BvcnRzIl0sImRlc2NyaXB0aW9uIjoiRnVuIENyaWNrZXQgXHUyMDE0IHJlZ2lzdGVyZWQgcGxheWVycywgY2FyZWVyIHN0YXRzIGV2ZXJ5IGdhbWUsIGJhbGwtYnktYmFsbCBzY29yaW5nIHdpdGggYSBsaXZlIGxpbmsgcGVyIG1hdGNoLiBXb3JrcyBvZmZsaW5lIGFmdGVyIHRoZSBmaXJzdCBsb2FkLiIsImRpciI6Imx0ciIsImRpc3BsYXkiOiJzdGFuZGFsb25lIiwiZGlzcGxheV9vdmVycmlkZSI6WyJzdGFuZGFsb25lIiwibWluaW1hbC11aSJdLCJpY29ucyI6W3sicHVycG9zZSI6ImFueSIsInNpemVzIjoiMTkyeDE5MiIsInNyYyI6Imljb24tMTkyLnBuZyIsInR5cGUiOiJpbWFnZS9wbmcifSx7InB1cnBvc2UiOiJhbnkiLCJzaXplcyI6IjUxMng1MTIiLCJzcmMiOiJpY29uLTUxMi5wbmciLCJ0eXBlIjoiaW1hZ2UvcG5nIn0seyJwdXJwb3NlIjoibWFza2FibGUiLCJzaXplcyI6IjUxMng1MTIiLCJzcmMiOiJtYXNrYWJsZS01MTIucG5nIiwidHlwZSI6ImltYWdlL3BuZyJ9XSwiaWQiOiIuLi8iLCJsYW5nIjoiZW4iLCJsYXVuY2hfaGFuZGxlciI6eyJjbGllbnRfbW9kZSI6ImZvY3VzLWV4aXN0aW5nIn0sIm5hbWUiOiJGdW4gQ3JpY2tldCIsIm9yaWVudGF0aW9uIjoiYW55Iiwic2NvcGUiOiIuLi8iLCJzaG9ydF9uYW1lIjoiRnVuIENyaWNrZXQiLCJzaG9ydGN1dHMiOlt7ImRlc2NyaXB0aW9uIjoiU2V0IHVwIGFuZCBzdGFydCBzY29yaW5nIGEgbmV3IG1hdGNoIiwiaWNvbnMiOlt7InB1cnBvc2UiOiJhbnkiLCJzaXplcyI6IjE5MngxOTIiLCJzcmMiOiJpY29uLTE5Mi5wbmciLCJ0eXBlIjoiaW1hZ2UvcG5nIn1dLCJuYW1lIjoiTmV3IG1hdGNoIiwic2hvcnRfbmFtZSI6Ik5ldyBtYXRjaCIsInVybCI6Ii4uLz9hY3Rpb249bmV3LW1hdGNoIn1dLCJzdGFydF91cmwiOiIuLi8iLCJ0aGVtZV9jb2xvciI6IiMwYjNkMmEifQ==");
     }
     Array.prototype.slice.call(
       document.head.querySelectorAll('link[rel="apple-touch-startup-image"]')
@@ -1124,6 +1124,41 @@ html.kb-open .sheet-wicket.wk-roomy .pick-chips{
   html.kb-open .sheet.sheet-wicket{height:auto;
     max-height:calc(var(--vv-height,100dvh) - 32px)}
 }
+
+/* Fun Cricket players + registration */
+.chip{border:1px solid transparent}
+.chip.reg{border-color:var(--accent)}
+.chip.on{border-color:var(--accent)}
+.player-list{list-style:none;margin:8px 0 0;padding:0}
+.player-list li{border-top:1px solid var(--border)}
+.player-list li:first-child{border-top:none}
+.player-row{display:flex;align-items:center;gap:12px;width:100%;
+  text-align:left;padding:12px 2px;min-height:56px}
+.player-rank{flex-shrink:0;width:30px;height:30px;border-radius:999px;
+  background:var(--surface-2);display:flex;align-items:center;
+  justify-content:center;font-family:var(--font-display);
+  font-weight:900;font-size:14px}
+.player-main{flex:1;min-width:0}
+.player-name{display:block;font-family:var(--font-display);
+  font-weight:800;font-size:16px;overflow-wrap:anywhere}
+.player-line{display:block;font-size:13px;margin-top:1px;
+  overflow-wrap:anywhere}
+.player-chev{flex-shrink:0;font-size:22px;color:var(--dim)}
+.stat-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 8px}
+.stat-tile{background:var(--surface-2);border-radius:var(--radius);
+  padding:10px 6px;text-align:center;min-width:0}
+.stat-val{display:block;font-family:var(--font-display);
+  font-size:19px;font-weight:900;overflow-wrap:anywhere}
+.stat-cap{display:block;font-size:11px;font-weight:700;
+  letter-spacing:.03em;color:var(--dim);margin-top:1px}
+.players-wrap .action-row .btn,.register-wrap .action-row .btn,
+.players-card .action-row .btn{border-radius:var(--radius);
+  padding-top:12px;padding-bottom:12px}
+@media (min-width:700px){
+  .stat-tiles{grid-template-columns:repeat(5,1fr)}
+  .home-wrap .players-card{grid-column:1/-1}
+  .players-wrap,.register-wrap{max-width:820px}
+}
 </style>
 </head>
 <body>
@@ -1154,13 +1189,13 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.5";
+var APP_VERSION = "v2.6";
 var APP_VERSION_DATE = "Dec 12, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
 }
 function appVersionFooterHtml() {
-  return '<p class="app-version">Cricket Score Keeper ' +
+  return '<p class="app-version">Fun Cricket · Cricket Score Keeper ' +
     appVersionText() + "</p>";
 }
 
@@ -3779,9 +3814,12 @@ function parseMatchState(json) {
   }
 }
 function registerPlayer(state, team, name) {
-  const trimmed = name.trim();
+  const trimmed = canonicalPlayerName(name);
   if (!trimmed)
     return;
+  /* Fun Cricket: confirming a name in a match registers the
+     player in the shared pool (a no-op when already known). */
+  ensureRegisteredPlayers([trimmed]);
   const list = state.players[team];
   if (!list.some((p) => p.toLowerCase() === trimmed.toLowerCase())) {
     list.push(trimmed);
@@ -3989,6 +4027,17 @@ var ui = {
   shot: null,             // shot-map sheet {inn,idx,wagon,pitch,label}
   analysis: { inn: "all", bat: "all", bowl: "all",
     graph: "worm", wicket: "", wicketMatch: "" },
+  playerDetailId: "",     // Fun Cricket player detail (id or name:…)
+  playersSort: "runs",
+  playerSearch: "",
+  newPlayerName: "",
+  renamePlayerName: "",
+  mergeConfirmId: "",
+  deletePlayerConfirm: false,
+  playersStatus: "",
+  playersReturn: "home",  // where Players back button lands
+  registerShortLink: "",
+  reg: null,              // public registration form fields
 };
 var match = null;         // active MatchState | null
 var savedMatches = [];    // every match kept on this device
@@ -4109,7 +4158,7 @@ function snapshotUi() {
   var wiz = ui.wiz ? cloneState(ui.wiz) : null;
   if (wiz) wiz.flipping = false;
   return {
-    view: ui.view,
+    view: ui.view === "register" ? "home" : ui.view,
     tab: ui.tab,
     sheet: { kind: ui.sheet && ui.sheet.kind ? ui.sheet.kind : "none" },
     confirmNew: !!ui.confirmNew,
@@ -4131,12 +4180,23 @@ function snapshotUi() {
     shotMapVersion: SHOT_MAP_VERSION,
     shot: sheetFieldsOrNull(ui.shot),
     analysis: sheetFieldsOrNull(ui.analysis),
+    playerDetailId: ui.playerDetailId || "",
+    playersSort: ui.playersSort || "runs",
+    playersReturn: ui.playersReturn || "home",
+    reg: sheetFieldsOrNull(ui.reg),
   };
 }
 function restoreUiSnapshot(snap) {
   if (!isPlainObject(snap)) return;
-  ui.view = ["home", "wizard", "match"].indexOf(snap.view) !== -1
-    ? snap.view : "home";
+  ui.view = ["home", "wizard", "match", "players", "register"]
+    .indexOf(snap.view) !== -1 ? snap.view : "home";
+  ui.playerDetailId = typeof snap.playerDetailId === "string"
+    ? snap.playerDetailId : "";
+  ui.playersSort = typeof snap.playersSort === "string"
+    ? snap.playersSort : "runs";
+  ui.playersReturn = snap.playersReturn === "match" ? "match" : "home";
+  ui.reg = sheetFieldsOrNull(snap.reg);
+  if (ui.reg) ui.reg.submitting = false;
   ui.tab = ["score", "card", "stats", "analysis"].indexOf(snap.tab) !== -1
     ? snap.tab : "score";
   var kind = isPlainObject(snap.sheet) ? snap.sheet.kind : "none";
@@ -4206,6 +4266,7 @@ function stateEnvelope() {
     matches: savedMatches,
     meta: matchMeta,
     quarantined: quarantinedMatches,
+    players: playersDataForSave(),
     ui: snapshotUi(),
   };
 }
@@ -4231,7 +4292,8 @@ function saveLocal() {
   if (!persistenceReady) return;
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
   var hasContent = savedMatches.length > 0 || !!match ||
-    (ui.wiz && !wizIsPristine(ui.wiz)) || quarantinedMatches.length > 0;
+    (ui.wiz && !wizIsPristine(ui.wiz)) || quarantinedMatches.length > 0 ||
+    playerRegistry.length > 0 || syncQueue.length > 0;
   if (blockEmptySave && !hasContent) return; // keep corrupt copies intact
   if (hasContent) blockEmptySave = false;
   var raw;
@@ -4290,6 +4352,7 @@ function parseStateEnvelope(raw) {
     return single ? {
       matches: [single], meta: {}, quarantined: [],
       activeMatchId: null, ui: null, migrated: true,
+      playersData: sanitizePlayersData(null),
     } : null;
   }
   if (value.version !== STATE_VERSION || !Array.isArray(value.matches)) {
@@ -4342,6 +4405,7 @@ function parseStateEnvelope(raw) {
       ? value.activeMatchId : null,
     ui: isPlainObject(value.ui) ? value.ui : null,
     migrated: false,
+    playersData: sanitizePlayersData(value.players),
   };
 }
 function preserveCorrupt(raw, label) {
@@ -4385,6 +4449,7 @@ function loadLocalState() {
       parsed = {
         matches: [legacy], meta: {}, quarantined: [],
         activeMatchId: legacy.matchId, ui: null, migrated: true,
+        playersData: sanitizePlayersData(null),
       };
       recoveredFrom = primaryRaw || backupRaw ? "legacy" : "";
     } else {
@@ -4401,6 +4466,7 @@ function loadLocalState() {
   savedMatches = parsed.matches;
   matchMeta = parsed.meta;
   quarantinedMatches = parsed.quarantined;
+  applyPlayersData(parsed.playersData);
   savedMatches.forEach(function (m) { metaFor(m.matchId); });
   match = (parsed.activeMatchId && findSavedMatch(parsed.activeMatchId)) ||
     sortedSavedMatches()[0] || null;
@@ -4436,6 +4502,9 @@ function update(next) {
   ensureLiveShortUrl(match); // fire-and-forget; cached after once
   upsertSavedMatch(match, true);
   saveLocal();
+  /* Fun Cricket: a finished match archives itself for career
+     stats; reopening one withdraws its archive. */
+  afterMatchUpdate(next);
   schedulePublish(); // every scoring change publishes (debounced)
   render();
 }
@@ -4509,7 +4578,7 @@ function liveShareText(state) {
    retried for a minute, so scoring never waits on a shortener. */
 var SCORER_SHORT_URL = "https://is.gd/cricketkeeper";
 function scorerShareText() {
-  return "🏏 Cricket Score Keeper — score the match ball by ball: " +
+  return "🏏 Fun Cricket — score the match ball by ball, stats tracked for every player: " +
     SCORER_SHORT_URL;
 }
 var SHORT_CACHE_KEY = "cricket-short-links-v1";
@@ -5608,9 +5677,9 @@ function installBannerHtml() {
      the button's job is to open the step-by-step overlay. Showing the
      steps in the banner too made the tap re-render an identical screen,
      which read as a dead button. */
-  return '<section class="card install-card" aria-label="Install Cricket Score Keeper">' +
+  return '<section class="card install-card" aria-label="Install Fun Cricket">' +
     '<img src="' + assetUrl("icon-192.png") + '" alt="" width="52" height="52">' +
-    '<div class="body"><h2>Keep Cricket Score Keeper on your home screen</h2>' +
+    '<div class="body"><h2>Keep Fun Cricket on your home screen</h2>' +
     "<p>Install it like an app — one tap to score, full-screen, works offline " +
     "after the first load, and your match auto-saves on this phone.</p>" +
     '<button type="button" class="btn btn-gold" data-act="install-app" ' +
@@ -5658,9 +5727,9 @@ function installSheetHtml() {
         '<span class="sub">It sits below Copy, Bookmark and the other actions.</span>') +
       installStep(3, "Tap <strong>Add</strong> in the top-right corner." +
         '<span class="sub">The name should read ' +
-        "<strong>Cricket Score Keeper</strong> with the bat-and-ball icon. " +
+        "<strong>Fun Cricket</strong> with the bat-and-ball icon. " +
         "If the name shows anything else, tap it and type " +
-        "Cricket Score Keeper before tapping Add.</span>") +
+        "Fun Cricket before tapping Add.</span>") +
       "</ol>" +
       (PWA.rootHost ? "" :
         '<p class="small dim" style="margin-top:12px">Already added it and ' +
@@ -5694,7 +5763,7 @@ function installSheetHtml() {
       installStep(2, "Tap <strong>Install app</strong> — or " +
         "<strong>Add to Home screen</strong> if that's what's shown.") +
       installStep(3, "Confirm with <strong>Install</strong> / <strong>Add</strong>." +
-        '<span class="sub">The Cricket Score Keeper icon lands on your home screen ' +
+        '<span class="sub">The Fun Cricket icon lands on your home screen ' +
         "and opens full-screen, like an app.</span>") +
       "</ol>" +
       '<p class="small dim" style="margin-top:16px">No install option in the ' +
@@ -5702,20 +5771,20 @@ function installSheetHtml() {
       "the same link in <strong>Chrome</strong> and try again.</p>";
   } else {
     body =
-      '<p class="install-intro">Add Cricket Score Keeper from your browser:</p>' +
+      '<p class="install-intro">Add Fun Cricket from your browser:</p>' +
       '<ol class="install-steps">' +
       installStep(1, "Click the <strong>install icon</strong> in the address " +
         "bar, or open the browser menu (<strong>⋮</strong> or <strong>…</strong>).") +
       installStep(2, "Choose <strong>Install app</strong> or " +
         "<strong>Add to Home screen</strong>.") +
-      installStep(3, "Confirm — Cricket Score Keeper opens in its own window, " +
+      installStep(3, "Confirm — Fun Cricket opens in its own window, " +
         "like an app.") +
       "</ol>";
   }
   body += '<button type="button" class="btn btn-accent btn-block" ' +
     'data-act="install-close" style="margin-top:20px;padding:14px;font-size:17px">' +
     "Got it</button>";
-  return sheetShell("Install Cricket Score Keeper", body);
+  return sheetShell("Install Fun Cricket", body);
 }
 
 function setupPwa() {
@@ -5732,10 +5801,10 @@ function setupPwa() {
         return new URL(assetUrl(name), location.href).href;
       };
       var manifest = {
-        name: "Cricket Score Keeper",
-        short_name: "Cricket Scorer",
-        description: "Ball-by-ball cricket scoring with ICC rules — score " +
-          "the match and hand it over anytime with a transfer link. " +
+        name: "Fun Cricket",
+        short_name: "Fun Cricket",
+        description: "Fun Cricket — registered players, career stats " +
+          "every game, ball-by-ball scoring with a live link. " +
           "Works offline after the first load.",
         lang: "en",
         dir: "ltr",
@@ -5770,14 +5839,14 @@ function setupPwa() {
   }
 
   /* Service worker: root sw.js on GitHub Pages (scope = this scorer,
-     precached shell, fully offline after first load); data:application/javascript;base64,LyogQ3JpY2tldCBTY29yZSBLZWVwZXIgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJjcmlja2V0LXNjb3JlLWtlZXBlci12OCI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiaW5zdGFsbCIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAvKiBBZGQgZmlsZXMgb25lIGJ5IG9uZTogYSBzaW5nbGUgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90CiAgICAgICAgIHNpbmsgdGhlIHdob2xlIG9mZmxpbmUgc2hlbGwuICovCiAgICAgIHJldHVybiBQcm9taXNlLmFsbChzaGVsbFVybHMoKS5tYXAoZnVuY3Rpb24gKHVybCkgewogICAgICAgIHJldHVybiBjYWNoZS5hZGQodXJsKS5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIG9wdGlvbmFsICovIH0pOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuc2tpcFdhaXRpbmcoKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiYWN0aXZhdGUiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMua2V5cygpLnRoZW4oZnVuY3Rpb24gKGtleXMpIHsKICAgICAgcmV0dXJuIFByb21pc2UuYWxsKGtleXMubWFwKGZ1bmN0aW9uIChrZXkpIHsKICAgICAgICByZXR1cm4ga2V5ID09PSBDQUNIRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKGtleSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgewogICAgICBpZiAoc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQpIHsKICAgICAgICByZXR1cm4gc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQuZW5hYmxlKCkKICAgICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIHVuc3VwcG9ydGVkIOKAlCBwbGFpbiBmZXRjaCBzdGlsbCB3b3JrcyAqLyB9KTsKICAgICAgfQogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLmNsaWVudHMuY2xhaW0oKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigibWVzc2FnZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGlmIChldmVudC5kYXRhICYmIGV2ZW50LmRhdGEudHlwZSA9PT0gIlNLSVBfV0FJVElORyIpIHNlbGYuc2tpcFdhaXRpbmcoKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImZldGNoIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgdmFyIHJlcSA9IGV2ZW50LnJlcXVlc3Q7CiAgaWYgKHJlcS5tZXRob2QgIT09ICJHRVQiKSByZXR1cm47CiAgdmFyIHVybCA9IG5ldyBVUkwocmVxLnVybCk7CiAgdmFyIHNhbWVPcmlnaW4gPSB1cmwub3JpZ2luID09PSBzZWxmLmxvY2F0aW9uLm9yaWdpbjsKICB2YXIgaXNGb250ID0gdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ29vZ2xlYXBpcy5jb20iIHx8CiAgICB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nc3RhdGljLmNvbSI7CiAgaWYgKCFzYW1lT3JpZ2luICYmICFpc0ZvbnQpIHJldHVybjsKCiAgaWYgKHJlcS5tb2RlID09PSAibmF2aWdhdGUiKSB7CiAgICAvKiBOZXR3b3JrLWZpcnN0OiBhIGZyZXNoIHBhZ2UgKGFuZCBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaAogICAgICAgbmV2ZXIgcmVhY2hlcyB0aGUgbmV0d29yaykgYWx3YXlzIHdpbnM7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMKICAgICAgIHRoZSBvZmZsaW5lIGZhbGxiYWNrLiAqLwogICAgZXZlbnQucmVzcG9uZFdpdGgoCiAgICAgIChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaChyZXEpOyB9KQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICAgIH0pOwogICAgICAgICAgfQogICAgICAgICAgcmV0dXJuIHJlczsKICAgICAgICB9KQogICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KQogICAgICAgICAgICAudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgICAgICAgICAgcmV0dXJuIGNhY2hlZCB8fCBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUsCiAgICAgICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==
+     precached shell, fully offline after first load); data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12OSI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiaW5zdGFsbCIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAvKiBBZGQgZmlsZXMgb25lIGJ5IG9uZTogYSBzaW5nbGUgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90CiAgICAgICAgIHNpbmsgdGhlIHdob2xlIG9mZmxpbmUgc2hlbGwuICovCiAgICAgIHJldHVybiBQcm9taXNlLmFsbChzaGVsbFVybHMoKS5tYXAoZnVuY3Rpb24gKHVybCkgewogICAgICAgIHJldHVybiBjYWNoZS5hZGQodXJsKS5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIG9wdGlvbmFsICovIH0pOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuc2tpcFdhaXRpbmcoKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiYWN0aXZhdGUiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMua2V5cygpLnRoZW4oZnVuY3Rpb24gKGtleXMpIHsKICAgICAgcmV0dXJuIFByb21pc2UuYWxsKGtleXMubWFwKGZ1bmN0aW9uIChrZXkpIHsKICAgICAgICByZXR1cm4ga2V5ID09PSBDQUNIRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKGtleSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgewogICAgICBpZiAoc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQpIHsKICAgICAgICByZXR1cm4gc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQuZW5hYmxlKCkKICAgICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIHVuc3VwcG9ydGVkIOKAlCBwbGFpbiBmZXRjaCBzdGlsbCB3b3JrcyAqLyB9KTsKICAgICAgfQogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLmNsaWVudHMuY2xhaW0oKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigibWVzc2FnZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGlmIChldmVudC5kYXRhICYmIGV2ZW50LmRhdGEudHlwZSA9PT0gIlNLSVBfV0FJVElORyIpIHNlbGYuc2tpcFdhaXRpbmcoKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImZldGNoIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgdmFyIHJlcSA9IGV2ZW50LnJlcXVlc3Q7CiAgaWYgKHJlcS5tZXRob2QgIT09ICJHRVQiKSByZXR1cm47CiAgdmFyIHVybCA9IG5ldyBVUkwocmVxLnVybCk7CiAgdmFyIHNhbWVPcmlnaW4gPSB1cmwub3JpZ2luID09PSBzZWxmLmxvY2F0aW9uLm9yaWdpbjsKICB2YXIgaXNGb250ID0gdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ29vZ2xlYXBpcy5jb20iIHx8CiAgICB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nc3RhdGljLmNvbSI7CiAgaWYgKCFzYW1lT3JpZ2luICYmICFpc0ZvbnQpIHJldHVybjsKCiAgaWYgKHJlcS5tb2RlID09PSAibmF2aWdhdGUiKSB7CiAgICAvKiBOZXR3b3JrLWZpcnN0OiBhIGZyZXNoIHBhZ2UgKGFuZCBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaAogICAgICAgbmV2ZXIgcmVhY2hlcyB0aGUgbmV0d29yaykgYWx3YXlzIHdpbnM7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMKICAgICAgIHRoZSBvZmZsaW5lIGZhbGxiYWNrLiAqLwogICAgZXZlbnQucmVzcG9uZFdpdGgoCiAgICAgIChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaChyZXEpOyB9KQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICAgIH0pOwogICAgICAgICAgfQogICAgICAgICAgcmV0dXJuIHJlczsKICAgICAgICB9KQogICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KQogICAgICAgICAgICAudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgICAgICAgICAgcmV0dXJuIGNhY2hlZCB8fCBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUsCiAgICAgICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==
      with the page directory as scope on assets/-only hosts. If the
      preferred copy is missing, fall back to the other layout. */
   if ("serviceWorker" in navigator &&
       (location.protocol === "https:" || location.protocol === "http:")) {
     var registration = PWA.rootHost
       ? navigator.serviceWorker.register("sw.js")
-      : navigator.serviceWorker.register("data:application/javascript;base64,LyogQ3JpY2tldCBTY29yZSBLZWVwZXIgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJjcmlja2V0LXNjb3JlLWtlZXBlci12OCI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiaW5zdGFsbCIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAvKiBBZGQgZmlsZXMgb25lIGJ5IG9uZTogYSBzaW5nbGUgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90CiAgICAgICAgIHNpbmsgdGhlIHdob2xlIG9mZmxpbmUgc2hlbGwuICovCiAgICAgIHJldHVybiBQcm9taXNlLmFsbChzaGVsbFVybHMoKS5tYXAoZnVuY3Rpb24gKHVybCkgewogICAgICAgIHJldHVybiBjYWNoZS5hZGQodXJsKS5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIG9wdGlvbmFsICovIH0pOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuc2tpcFdhaXRpbmcoKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiYWN0aXZhdGUiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMua2V5cygpLnRoZW4oZnVuY3Rpb24gKGtleXMpIHsKICAgICAgcmV0dXJuIFByb21pc2UuYWxsKGtleXMubWFwKGZ1bmN0aW9uIChrZXkpIHsKICAgICAgICByZXR1cm4ga2V5ID09PSBDQUNIRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKGtleSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgewogICAgICBpZiAoc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQpIHsKICAgICAgICByZXR1cm4gc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQuZW5hYmxlKCkKICAgICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIHVuc3VwcG9ydGVkIOKAlCBwbGFpbiBmZXRjaCBzdGlsbCB3b3JrcyAqLyB9KTsKICAgICAgfQogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLmNsaWVudHMuY2xhaW0oKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigibWVzc2FnZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGlmIChldmVudC5kYXRhICYmIGV2ZW50LmRhdGEudHlwZSA9PT0gIlNLSVBfV0FJVElORyIpIHNlbGYuc2tpcFdhaXRpbmcoKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImZldGNoIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgdmFyIHJlcSA9IGV2ZW50LnJlcXVlc3Q7CiAgaWYgKHJlcS5tZXRob2QgIT09ICJHRVQiKSByZXR1cm47CiAgdmFyIHVybCA9IG5ldyBVUkwocmVxLnVybCk7CiAgdmFyIHNhbWVPcmlnaW4gPSB1cmwub3JpZ2luID09PSBzZWxmLmxvY2F0aW9uLm9yaWdpbjsKICB2YXIgaXNGb250ID0gdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ29vZ2xlYXBpcy5jb20iIHx8CiAgICB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nc3RhdGljLmNvbSI7CiAgaWYgKCFzYW1lT3JpZ2luICYmICFpc0ZvbnQpIHJldHVybjsKCiAgaWYgKHJlcS5tb2RlID09PSAibmF2aWdhdGUiKSB7CiAgICAvKiBOZXR3b3JrLWZpcnN0OiBhIGZyZXNoIHBhZ2UgKGFuZCBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaAogICAgICAgbmV2ZXIgcmVhY2hlcyB0aGUgbmV0d29yaykgYWx3YXlzIHdpbnM7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMKICAgICAgIHRoZSBvZmZsaW5lIGZhbGxiYWNrLiAqLwogICAgZXZlbnQucmVzcG9uZFdpdGgoCiAgICAgIChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaChyZXEpOyB9KQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICAgIH0pOwogICAgICAgICAgfQogICAgICAgICAgcmV0dXJuIHJlczsKICAgICAgICB9KQogICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KQogICAgICAgICAgICAudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgICAgICAgICAgcmV0dXJuIGNhY2hlZCB8fCBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUsCiAgICAgICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==", { scope: "./" });
+      : navigator.serviceWorker.register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12OSI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiaW5zdGFsbCIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAvKiBBZGQgZmlsZXMgb25lIGJ5IG9uZTogYSBzaW5nbGUgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90CiAgICAgICAgIHNpbmsgdGhlIHdob2xlIG9mZmxpbmUgc2hlbGwuICovCiAgICAgIHJldHVybiBQcm9taXNlLmFsbChzaGVsbFVybHMoKS5tYXAoZnVuY3Rpb24gKHVybCkgewogICAgICAgIHJldHVybiBjYWNoZS5hZGQodXJsKS5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIG9wdGlvbmFsICovIH0pOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuc2tpcFdhaXRpbmcoKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiYWN0aXZhdGUiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMua2V5cygpLnRoZW4oZnVuY3Rpb24gKGtleXMpIHsKICAgICAgcmV0dXJuIFByb21pc2UuYWxsKGtleXMubWFwKGZ1bmN0aW9uIChrZXkpIHsKICAgICAgICByZXR1cm4ga2V5ID09PSBDQUNIRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKGtleSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgewogICAgICBpZiAoc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQpIHsKICAgICAgICByZXR1cm4gc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQuZW5hYmxlKCkKICAgICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIHVuc3VwcG9ydGVkIOKAlCBwbGFpbiBmZXRjaCBzdGlsbCB3b3JrcyAqLyB9KTsKICAgICAgfQogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLmNsaWVudHMuY2xhaW0oKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigibWVzc2FnZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGlmIChldmVudC5kYXRhICYmIGV2ZW50LmRhdGEudHlwZSA9PT0gIlNLSVBfV0FJVElORyIpIHNlbGYuc2tpcFdhaXRpbmcoKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImZldGNoIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgdmFyIHJlcSA9IGV2ZW50LnJlcXVlc3Q7CiAgaWYgKHJlcS5tZXRob2QgIT09ICJHRVQiKSByZXR1cm47CiAgdmFyIHVybCA9IG5ldyBVUkwocmVxLnVybCk7CiAgdmFyIHNhbWVPcmlnaW4gPSB1cmwub3JpZ2luID09PSBzZWxmLmxvY2F0aW9uLm9yaWdpbjsKICB2YXIgaXNGb250ID0gdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ29vZ2xlYXBpcy5jb20iIHx8CiAgICB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nc3RhdGljLmNvbSI7CiAgaWYgKCFzYW1lT3JpZ2luICYmICFpc0ZvbnQpIHJldHVybjsKCiAgaWYgKHJlcS5tb2RlID09PSAibmF2aWdhdGUiKSB7CiAgICAvKiBOZXR3b3JrLWZpcnN0OiBhIGZyZXNoIHBhZ2UgKGFuZCBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaAogICAgICAgbmV2ZXIgcmVhY2hlcyB0aGUgbmV0d29yaykgYWx3YXlzIHdpbnM7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMKICAgICAgIHRoZSBvZmZsaW5lIGZhbGxiYWNrLiAqLwogICAgZXZlbnQucmVzcG9uZFdpdGgoCiAgICAgIChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaChyZXEpOyB9KQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICAgIH0pOwogICAgICAgICAgfQogICAgICAgICAgcmV0dXJuIHJlczsKICAgICAgICB9KQogICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KQogICAgICAgICAgICAudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgICAgICAgICAgcmV0dXJuIGNhY2hlZCB8fCBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUsCiAgICAgICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==", { scope: "./" });
     registration.then(function (reg) {
       try {
         var updating = reg.update();
@@ -5789,7 +5858,7 @@ function setupPwa() {
         worker.addEventListener("statechange", function () {
           if (worker.state === "installed" &&
               navigator.serviceWorker.controller) {
-            ui.notice = "A Cricket Score Keeper update is ready — " +
+            ui.notice = "A Fun Cricket update is ready — " +
               "it applies next time you open the app. Your match is saved.";
             if (ui.view === "home") render();
           }
@@ -5798,7 +5867,7 @@ function setupPwa() {
     }).catch(function () {
       if (!PWA.rootHost) return; /* no offline shell; autosave still applies */
       return navigator.serviceWorker
-        .register("data:application/javascript;base64,LyogQ3JpY2tldCBTY29yZSBLZWVwZXIgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJjcmlja2V0LXNjb3JlLWtlZXBlci12OCI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiaW5zdGFsbCIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAvKiBBZGQgZmlsZXMgb25lIGJ5IG9uZTogYSBzaW5nbGUgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90CiAgICAgICAgIHNpbmsgdGhlIHdob2xlIG9mZmxpbmUgc2hlbGwuICovCiAgICAgIHJldHVybiBQcm9taXNlLmFsbChzaGVsbFVybHMoKS5tYXAoZnVuY3Rpb24gKHVybCkgewogICAgICAgIHJldHVybiBjYWNoZS5hZGQodXJsKS5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIG9wdGlvbmFsICovIH0pOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuc2tpcFdhaXRpbmcoKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiYWN0aXZhdGUiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMua2V5cygpLnRoZW4oZnVuY3Rpb24gKGtleXMpIHsKICAgICAgcmV0dXJuIFByb21pc2UuYWxsKGtleXMubWFwKGZ1bmN0aW9uIChrZXkpIHsKICAgICAgICByZXR1cm4ga2V5ID09PSBDQUNIRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKGtleSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgewogICAgICBpZiAoc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQpIHsKICAgICAgICByZXR1cm4gc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQuZW5hYmxlKCkKICAgICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIHVuc3VwcG9ydGVkIOKAlCBwbGFpbiBmZXRjaCBzdGlsbCB3b3JrcyAqLyB9KTsKICAgICAgfQogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLmNsaWVudHMuY2xhaW0oKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigibWVzc2FnZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGlmIChldmVudC5kYXRhICYmIGV2ZW50LmRhdGEudHlwZSA9PT0gIlNLSVBfV0FJVElORyIpIHNlbGYuc2tpcFdhaXRpbmcoKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImZldGNoIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgdmFyIHJlcSA9IGV2ZW50LnJlcXVlc3Q7CiAgaWYgKHJlcS5tZXRob2QgIT09ICJHRVQiKSByZXR1cm47CiAgdmFyIHVybCA9IG5ldyBVUkwocmVxLnVybCk7CiAgdmFyIHNhbWVPcmlnaW4gPSB1cmwub3JpZ2luID09PSBzZWxmLmxvY2F0aW9uLm9yaWdpbjsKICB2YXIgaXNGb250ID0gdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ29vZ2xlYXBpcy5jb20iIHx8CiAgICB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nc3RhdGljLmNvbSI7CiAgaWYgKCFzYW1lT3JpZ2luICYmICFpc0ZvbnQpIHJldHVybjsKCiAgaWYgKHJlcS5tb2RlID09PSAibmF2aWdhdGUiKSB7CiAgICAvKiBOZXR3b3JrLWZpcnN0OiBhIGZyZXNoIHBhZ2UgKGFuZCBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaAogICAgICAgbmV2ZXIgcmVhY2hlcyB0aGUgbmV0d29yaykgYWx3YXlzIHdpbnM7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMKICAgICAgIHRoZSBvZmZsaW5lIGZhbGxiYWNrLiAqLwogICAgZXZlbnQucmVzcG9uZFdpdGgoCiAgICAgIChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaChyZXEpOyB9KQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICAgIH0pOwogICAgICAgICAgfQogICAgICAgICAgcmV0dXJuIHJlczsKICAgICAgICB9KQogICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KQogICAgICAgICAgICAudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgICAgICAgICAgcmV0dXJuIGNhY2hlZCB8fCBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUsCiAgICAgICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==", { scope: "./" })
+        .register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12OSI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiaW5zdGFsbCIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAvKiBBZGQgZmlsZXMgb25lIGJ5IG9uZTogYSBzaW5nbGUgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90CiAgICAgICAgIHNpbmsgdGhlIHdob2xlIG9mZmxpbmUgc2hlbGwuICovCiAgICAgIHJldHVybiBQcm9taXNlLmFsbChzaGVsbFVybHMoKS5tYXAoZnVuY3Rpb24gKHVybCkgewogICAgICAgIHJldHVybiBjYWNoZS5hZGQodXJsKS5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIG9wdGlvbmFsICovIH0pOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuc2tpcFdhaXRpbmcoKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiYWN0aXZhdGUiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMua2V5cygpLnRoZW4oZnVuY3Rpb24gKGtleXMpIHsKICAgICAgcmV0dXJuIFByb21pc2UuYWxsKGtleXMubWFwKGZ1bmN0aW9uIChrZXkpIHsKICAgICAgICByZXR1cm4ga2V5ID09PSBDQUNIRSA/IG51bGwgOiBjYWNoZXMuZGVsZXRlKGtleSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgewogICAgICBpZiAoc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQpIHsKICAgICAgICByZXR1cm4gc2VsZi5yZWdpc3RyYXRpb24ubmF2aWdhdGlvblByZWxvYWQuZW5hYmxlKCkKICAgICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7IC8qIHVuc3VwcG9ydGVkIOKAlCBwbGFpbiBmZXRjaCBzdGlsbCB3b3JrcyAqLyB9KTsKICAgICAgfQogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLmNsaWVudHMuY2xhaW0oKTsgfSkKICApOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigibWVzc2FnZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGlmIChldmVudC5kYXRhICYmIGV2ZW50LmRhdGEudHlwZSA9PT0gIlNLSVBfV0FJVElORyIpIHNlbGYuc2tpcFdhaXRpbmcoKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImZldGNoIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgdmFyIHJlcSA9IGV2ZW50LnJlcXVlc3Q7CiAgaWYgKHJlcS5tZXRob2QgIT09ICJHRVQiKSByZXR1cm47CiAgdmFyIHVybCA9IG5ldyBVUkwocmVxLnVybCk7CiAgdmFyIHNhbWVPcmlnaW4gPSB1cmwub3JpZ2luID09PSBzZWxmLmxvY2F0aW9uLm9yaWdpbjsKICB2YXIgaXNGb250ID0gdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ29vZ2xlYXBpcy5jb20iIHx8CiAgICB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nc3RhdGljLmNvbSI7CiAgaWYgKCFzYW1lT3JpZ2luICYmICFpc0ZvbnQpIHJldHVybjsKCiAgaWYgKHJlcS5tb2RlID09PSAibmF2aWdhdGUiKSB7CiAgICAvKiBOZXR3b3JrLWZpcnN0OiBhIGZyZXNoIHBhZ2UgKGFuZCBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaAogICAgICAgbmV2ZXIgcmVhY2hlcyB0aGUgbmV0d29yaykgYWx3YXlzIHdpbnM7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMKICAgICAgIHRoZSBvZmZsaW5lIGZhbGxiYWNrLiAqLwogICAgZXZlbnQucmVzcG9uZFdpdGgoCiAgICAgIChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaChyZXEpOyB9KQogICAgICAgIC50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgewogICAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICAgIH0pOwogICAgICAgICAgfQogICAgICAgICAgcmV0dXJuIHJlczsKICAgICAgICB9KQogICAgICAgIC5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgICByZXR1cm4gY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KQogICAgICAgICAgICAudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgICAgICAgICAgcmV0dXJuIGNhY2hlZCB8fCBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUsCiAgICAgICAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==", { scope: "./" })
         .catch(function () { /* scoring still works; shell just won't cache */ });
     });
   }
@@ -5825,10 +5894,14 @@ window.addEventListener("appinstalled", function () {
 /* ------------------------------------------- player name suggestions */
 
 /**
- * Players known for ONE team only: that team's match-level registry
- * (state.players, saved per team for the whole match and across
- * innings) plus anyone who has played for that team in either innings.
- * The opposing team's names are never included.
+ * Fun Cricket has no fixed teams: every registered player is a
+ * candidate for either side, divided game by game as names are
+ * entered. Suggestions are the registered pool first (players
+ * already known to be on the relevant side this match, then the
+ * rest of the pool), then any unregistered names already used
+ * for that side. Players already known to be on the OTHER side
+ * this match are never suggested. A typed name that isn't
+ * registered joins the pool when it is confirmed.
  */
 function playerSuggestions(state, relevantTeam, excludeNames) {
   var fromEvents = { A: [], B: [] };
@@ -5859,21 +5932,1760 @@ function playerSuggestions(state, relevantTeam, excludeNames) {
       }
     });
   });
+  var other = otherTeam(relevantTeam);
+  var knownRelevant = {};
+  (state.players[relevantTeam] || []).concat(fromEvents[relevantTeam])
+    .forEach(function (n) { knownRelevant[playerKey(n)] = true; });
   var excluded = {};
   (excludeNames || []).forEach(function (n) {
-    if (n) excluded[n.trim().toLowerCase()] = true;
+    if (n) excluded[playerKey(n)] = true;
   });
+  (state.players[other] || []).concat(fromEvents[other])
+    .forEach(function (n) {
+      if (!knownRelevant[playerKey(n)]) excluded[playerKey(n)] = true;
+    });
   var seen = {};
-  var out = [];
-  function push(name) {
-    var key = name.trim().toLowerCase();
-    if (!key || seen[key] || excluded[key]) return;
+  var relevantRegistered = [], poolRegistered = [], unregistered = [];
+  playerRegistry.forEach(function (player) {
+    var key = playerKey(player.name);
+    if (excluded[key] || seen[key]) return;
     seen[key] = true;
-    out.push(name.trim());
+    (knownRelevant[key] ? relevantRegistered : poolRegistered)
+      .push(player.name);
+  });
+  (state.players[relevantTeam] || []).concat(fromEvents[relevantTeam])
+    .forEach(function (name) {
+      var clean = normPlayerName(name);
+      var key = playerKey(clean);
+      if (!key || seen[key] || excluded[key]) return;
+      seen[key] = true;
+      unregistered.push(clean);
+    });
+  var byName = function (a, b) { return a.localeCompare(b); };
+  return relevantRegistered.sort(byName)
+    .concat(poolRegistered.sort(byName))
+    .concat(unregistered.sort(byName));
+}
+
+
+/* ================================================================
+   Fun Cricket players — one registered pool, no fixed teams.
+   Players are divided into sides game by game, during play: every
+   name-entry field suggests the registered players first, and a
+   new name typed there joins the registry when it is confirmed.
+   The registry and every finished match's archive live in the
+   same Google Sheet as the live scoreboard, through the same
+   bridge, so every scorer's phone sees the same players and the
+   same career stats:
+     _players        { matchId:"_players", players:[{id,name,
+                       nickname,battingStyle,bowlingStyle,
+                       createdAt,updatedAt}], aliases, idAliases }
+     arc-<matchId>   { matchId:"arc-<matchId>", sourceMatchId,
+                       date, finishedAt, result, winnerTeam,
+                       teamA, teamB, innings, playerStats, motm }
+     _index          { matchId:"_index", matches:[{matchId,date,
+                       result,updatedAt,status}] }
+   Writes POST to the bridge (no-cors, like live publishing);
+   reads use the gviz JSONP path the live viewer uses. Registry
+   and index writes are read-merge-write, so two phones adding
+   players at once cannot clobber each other. Everything is also
+   cached on-device (inside the saved-state envelope / backup),
+   and writes that fail offline sit in a persistent queue that
+   flushes when the connection returns — scoring never waits.
+   ================================================================ */
+
+var playerRegistry = [];   // [{id,name,nickname,battingStyle,bowlingStyle,createdAt,updatedAt}]
+var playerAliases = {};    // lower-case alias/nickname/old name -> player id
+var playerIdAliases = {};  // merged-away player id -> surviving id
+var deletedPlayerIds = {}; // removed player id -> true (tombstones,
+                           // so a delete/merge on one phone is not
+                           // resurrected by another phone's cache)
+var archiveCache = {};     // matchId -> finished-match archive
+var archiveIndex = [];     // [{matchId,date,result,updatedAt,status}]
+var syncQueue = [];        // [{kind,key,state,attempts,queuedAt}]
+var playerSync = {
+  status: "idle",          // idle | loading | syncing | synced | offline | failed
+  message: "",
+  lastAt: 0,
+  loading: false,
+};
+var syncInFlight = false;
+var syncTimer = 0;
+var BATTING_STYLES = ["Right-hand bat", "Left-hand bat"];
+var BOWLING_STYLES = ["Right-arm fast", "Right-arm medium",
+  "Right-arm spin", "Left-arm fast", "Left-arm medium",
+  "Left-arm spin", "Wicketkeeper", "Doesn't bowl"];
+
+function normPlayerName(name) {
+  return String(name == null ? "" : name).replace(/\s+/g, " ").trim();
+}
+function playerKey(name) { return normPlayerName(name).toLowerCase(); }
+function newPlayerId() {
+  return "p" + Date.now().toString(36) + newMatchId();
+}
+function registeredById(id) {
+  if (!id) return null;
+  var resolved = playerIdAliases[id] || id;
+  for (var i = 0; i < playerRegistry.length; i++) {
+    if (playerRegistry[i].id === resolved) return playerRegistry[i];
   }
-  (state.players[relevantTeam] || []).forEach(push);
-  fromEvents[relevantTeam].forEach(push);
+  return null;
+}
+/** Registered player for a typed name: exact name, nickname or an
+    old (renamed/merged) name, case-insensitive. */
+function findRegistered(name) {
+  var key = playerKey(name);
+  if (!key) return null;
+  for (var i = 0; i < playerRegistry.length; i++) {
+    if (playerKey(playerRegistry[i].name) === key) {
+      return playerRegistry[i];
+    }
+  }
+  if (playerAliases[key]) return registeredById(playerAliases[key]);
+  return null;
+}
+/** The name to store in a match: the registered spelling when the
+    typed name (or nickname) is known, else the typed name tidied. */
+function canonicalPlayerName(name) {
+  var found = findRegistered(name);
+  return found ? found.name : normPlayerName(name);
+}
+function registeredNames() {
+  return playerRegistry.map(function (p) { return p.name; })
+    .sort(function (a, b) { return a.localeCompare(b); });
+}
+
+/* ------------------------------------------- persistence (envelope) */
+
+function sanitizeRegistry(list) {
+  var out = [], seenId = {}, seenName = {};
+  (Array.isArray(list) ? list : []).forEach(function (p) {
+    if (!isPlainObject(p)) return;
+    var name = normPlayerName(p.name);
+    var id = typeof p.id === "string" && p.id ? p.id : "";
+    if (!name || !id || seenId[id] || seenName[playerKey(name)]) return;
+    seenId[id] = true;
+    seenName[playerKey(name)] = true;
+    out.push({
+      id: id,
+      name: name,
+      nickname: normPlayerName(p.nickname || ""),
+      battingStyle: typeof p.battingStyle === "string"
+        ? p.battingStyle : "",
+      bowlingStyle: typeof p.bowlingStyle === "string"
+        ? p.bowlingStyle : "",
+      createdAt: typeof p.createdAt === "string" && p.createdAt
+        ? p.createdAt : new Date().toISOString(),
+      updatedAt: typeof p.updatedAt === "string" && p.updatedAt
+        ? p.updatedAt : (typeof p.createdAt === "string"
+          ? p.createdAt : new Date().toISOString()),
+    });
+  });
   return out;
+}
+function sanitizeStringMap(v) {
+  var out = {};
+  if (!isPlainObject(v)) return out;
+  Object.keys(v).forEach(function (k) {
+    if (typeof v[k] === "string" && v[k]) out[k] = v[k];
+  });
+  return out;
+}
+function sanitizePlayersData(v) {
+  var data = {
+    registry: [], aliases: {}, idAliases: {}, deletedIds: {},
+    archives: {}, index: [], queue: [],
+  };
+  if (!isPlainObject(v)) return data;
+  data.registry = sanitizeRegistry(v.registry);
+  data.aliases = sanitizeStringMap(v.aliases);
+  data.idAliases = sanitizeStringMap(v.idAliases);
+  data.deletedIds = {};
+  (Array.isArray(v.deletedIds) ? v.deletedIds
+    : Object.keys(isPlainObject(v.deletedIds) ? v.deletedIds : {}))
+    .forEach(function (id) {
+      if (typeof id === "string" && id) data.deletedIds[id] = true;
+    });
+  if (isPlainObject(v.archives)) {
+    Object.keys(v.archives).forEach(function (id) {
+      var a = v.archives[id];
+      if (isPlainObject(a) && Array.isArray(a.playerStats)) {
+        data.archives[id] = a;
+      }
+    });
+  }
+  data.index = (Array.isArray(v.index) ? v.index : [])
+    .filter(function (e) {
+      return isPlainObject(e) && typeof e.matchId === "string" &&
+        e.matchId;
+    });
+  data.queue = (Array.isArray(v.queue) ? v.queue : [])
+    .filter(function (e) {
+      return isPlainObject(e) && typeof e.kind === "string" &&
+        typeof e.key === "string";
+    }).map(function (e) {
+      return {
+        kind: e.kind, key: e.key,
+        state: typeof e.state === "string" ? e.state : null,
+        attempts: Number(e.attempts) || 0,
+        queuedAt: typeof e.queuedAt === "string" ? e.queuedAt : "",
+      };
+    });
+  return data;
+}
+function playersDataForSave() {
+  return {
+    registry: playerRegistry,
+    aliases: playerAliases,
+    idAliases: playerIdAliases,
+    deletedIds: Object.keys(deletedPlayerIds),
+    archives: archiveCache,
+    index: archiveIndex,
+    queue: syncQueue,
+  };
+}
+function applyPlayersData(v) {
+  var data = sanitizePlayersData(v);
+  playerRegistry = data.registry;
+  playerAliases = data.aliases;
+  playerIdAliases = data.idAliases;
+  deletedPlayerIds = data.deletedIds;
+  archiveCache = data.archives;
+  archiveIndex = data.index;
+  syncQueue = data.queue;
+}
+
+/* ------------------------------------------------ registry merging
+   Two phones can register players offline at the same time, so
+   the registry is merged, never blindly overwritten: same id ->
+   newest edit wins (the other spelling becomes an alias); same
+   name under different ids -> the earliest registration survives
+   and the other id aliases to it, so archives that recorded
+   either id still resolve to one player. */
+
+function mergeRegistryData(remotePlayers, remoteAliases,
+    remoteIdAliases, remoteDeletedIds) {
+  var tombstones = {};
+  Object.keys(deletedPlayerIds).forEach(function (id) {
+    tombstones[id] = true;
+  });
+  (Array.isArray(remoteDeletedIds) ? remoteDeletedIds : [])
+    .forEach(function (id) {
+      if (typeof id === "string" && id) tombstones[id] = true;
+    });
+  deletedPlayerIds = tombstones;
+  var knownIdAliases = sanitizeStringMap(remoteIdAliases);
+  Object.keys(playerIdAliases).forEach(function (k) {
+    knownIdAliases[k] = playerIdAliases[k];
+  });
+  var byId = {};
+  playerRegistry.concat(sanitizeRegistry(remotePlayers))
+    .forEach(function (p) {
+      var existing = byId[p.id];
+      if (!existing) { byId[p.id] = p; return; }
+      var newer = (p.updatedAt || "") >= (existing.updatedAt || "")
+        ? p : existing;
+      var older = newer === p ? existing : p;
+      if (playerKey(older.name) !== playerKey(newer.name)) {
+        playerAliases[playerKey(older.name)] = newer.id;
+      }
+      /* Keep any style/nickname the newer copy is missing. */
+      ["nickname", "battingStyle", "bowlingStyle"].forEach(
+        function (f) {
+          if (!newer[f] && older[f]) newer[f] = older[f];
+        });
+      byId[p.id] = newer;
+    });
+  /* Merged-away and deleted players drop out (their names stay
+     as aliases to the survivor), even if another phone's cache
+     still lists them. */
+  Object.keys(byId).forEach(function (id) {
+    var survivor = knownIdAliases[id];
+    if (deletedPlayerIds[id] ||
+        (survivor && survivor !== id && byId[survivor] &&
+         !deletedPlayerIds[survivor])) {
+      if (survivor && byId[survivor]) {
+        playerAliases[playerKey(byId[id].name)] = survivor;
+      }
+      delete byId[id];
+    }
+  });
+  var byName = {};
+  Object.keys(byId).forEach(function (id) {
+    var p = byId[id];
+    var key = playerKey(p.name);
+    var existing = byName[key];
+    if (!existing) { byName[key] = p; return; }
+    var keep = (p.createdAt < existing.createdAt ||
+      (p.createdAt === existing.createdAt && p.id < existing.id))
+      ? p : existing;
+    var drop = keep === p ? existing : p;
+    playerIdAliases[drop.id] = keep.id;
+    ["nickname", "battingStyle", "bowlingStyle"].forEach(
+      function (f) {
+        if (!keep[f] && drop[f]) keep[f] = drop[f];
+      });
+    byName[key] = keep;
+  });
+  playerRegistry = Object.keys(byName).map(function (k) {
+    return byName[k];
+  }).sort(function (a, b) {
+    return a.name.localeCompare(b.name);
+  });
+  var aliases = sanitizeStringMap(remoteAliases);
+  Object.keys(playerAliases).forEach(function (k) {
+    aliases[k] = playerAliases[k];
+  });
+  playerAliases = {};
+  Object.keys(aliases).forEach(function (k) {
+    var target = registeredById(aliases[k]);
+    /* An alias that is now somebody's real name loses to them. */
+    if (target && playerKey(target.name) !== k &&
+        !playerRegistry.some(function (p) {
+          return playerKey(p.name) === k;
+        })) {
+      playerAliases[k] = target.id;
+    }
+  });
+  /* Nicknames double as aliases, so typing one finds the player. */
+  playerRegistry.forEach(function (p) {
+    var nick = playerKey(p.nickname || "");
+    if (nick && nick !== playerKey(p.name) && !playerAliases[nick] &&
+        !playerRegistry.some(function (q) {
+          return q.id !== p.id && playerKey(q.name) === nick;
+        })) {
+      playerAliases[nick] = p.id;
+    }
+  });
+  var idAliases = sanitizeStringMap(remoteIdAliases);
+  Object.keys(playerIdAliases).forEach(function (k) {
+    idAliases[k] = playerIdAliases[k];
+  });
+  playerIdAliases = {};
+  Object.keys(idAliases).forEach(function (k) {
+    var target = registeredById(idAliases[k]);
+    if (target && target.id !== k) playerIdAliases[k] = target.id;
+  });
+}
+function registryPayload() {
+  return {
+    matchId: "_players",
+    kind: "players",
+    app: "fun-cricket",
+    updatedAt: new Date().toISOString(),
+    players: playerRegistry,
+    aliases: playerAliases,
+    idAliases: playerIdAliases,
+    deletedIds: Object.keys(deletedPlayerIds),
+  };
+}
+function registryFingerprint(players, aliases, idAliases,
+    deletedIds) {
+  return JSON.stringify([
+    sanitizeRegistry(players).map(function (p) {
+      return [p.id, p.name, p.nickname, p.battingStyle,
+        p.bowlingStyle].join("|");
+    }).sort(),
+    sanitizeStringMap(aliases),
+    sanitizeStringMap(idAliases),
+    (Array.isArray(deletedIds) ? deletedIds.slice() : []).sort(),
+  ]);
+}
+
+/** Add any unknown names to the registry (case-insensitive
+    dedupe). Returns the players actually added. A typed nickname
+    or old name resolves to the existing player, never a copy. */
+function ensureRegisteredPlayers(names, opts) {
+  opts = opts || {};
+  var added = [];
+  (names || []).forEach(function (raw) {
+    var name = normPlayerName(raw);
+    if (!name || findRegistered(name)) return;
+    var now = new Date().toISOString();
+    var player = {
+      id: newPlayerId(), name: name, nickname: "",
+      battingStyle: "", bowlingStyle: "",
+      createdAt: now, updatedAt: now,
+    };
+    playerRegistry.push(player);
+    added.push(player);
+  });
+  if (added.length) {
+    playerRegistry.sort(function (a, b) {
+      return a.name.localeCompare(b.name);
+    });
+    queueSync("registry", "_players", null);
+    saveLocal();
+    if (!opts.silent) {
+      showToast("✓ Added " + added.map(function (p) {
+        return p.name;
+      }).join(", ") + " to Fun Cricket players");
+    }
+  }
+  return added;
+}
+
+/** Every player name a match mentions, whichever side they were
+    on — used to seed the registry from matches already scored. */
+function collectMatchNames(state) {
+  var seen = {}, out = [];
+  function add(name) {
+    var clean = normPlayerName(name);
+    if (clean && !seen[playerKey(clean)]) {
+      seen[playerKey(clean)] = true;
+      out.push(clean);
+    }
+  }
+  if (!state) return out;
+  ["A", "B"].forEach(function (team) {
+    ((state.players || {})[team] || []).forEach(add);
+  });
+  (state.innings || []).forEach(function (inn) {
+    (inn.openers || []).forEach(add);
+    add(inn.openingBowler);
+    (inn.events || []).forEach(function (ev) {
+      add(ev.striker); add(ev.bowler); add(ev.name);
+      add(ev.newBatsman); add(ev.replacement);
+      if (ev.wicket) {
+        add(ev.wicket.outBatsman);
+        add(ev.wicket.newBatsman);
+        add(ev.wicket.fielder);
+      }
+    });
+  });
+  return out;
+}
+function seedRegistryFromMatches() {
+  var names = [];
+  savedMatches.forEach(function (state) {
+    names = names.concat(collectMatchNames(state));
+  });
+  if (match) names = names.concat(collectMatchNames(match));
+  return ensureRegisteredPlayers(names, { silent: true });
+}
+
+/* ------------------------------------------------------- sync queue */
+
+function queueSync(kind, key, state) {
+  var existing = null;
+  syncQueue.forEach(function (e) {
+    if (e.kind === kind && e.key === key) existing = e;
+  });
+  if (existing) {
+    if (state != null) existing.state = state;
+  } else {
+    existing = {
+      kind: kind, key: key, state: state || null,
+      attempts: 0, queuedAt: new Date().toISOString(),
+    };
+    syncQueue.push(existing);
+  }
+  scheduleSyncFlush();
+  return existing;
+}
+function scheduleSyncFlush() {
+  if (syncTimer) return;
+  syncTimer = setTimeout(function () {
+    syncTimer = 0;
+    flushSyncQueue();
+  }, 700);
+}
+function bridgePost(tabId, stateString) {
+  return fetch(BRIDGE_URL, {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({
+      token: BRIDGE_TOKEN, matchId: tabId, state: stateString,
+    }),
+    keepalive: true,
+  });
+}
+function fetchSheetTab(tabId) {
+  return new Promise(function (resolve) {
+    fetchLivePayload(tabId, function (payload, failed) {
+      resolve({ payload: payload, failed: !!failed });
+    });
+  });
+}
+function setPlayerSync(status, message) {
+  playerSync.status = status;
+  if (message != null) playerSync.message = message;
+  if (status === "synced") playerSync.lastAt = Date.now();
+}
+function syncStatusText() {
+  var pending = syncQueue.length;
+  if (playerSync.status === "loading") {
+    return "Loading players from the team sheet…";
+  }
+  if (pending) {
+    return "⏳ " + pending + " update" + (pending === 1 ? "" : "s") +
+      " waiting to sync — saved on this phone, will send when " +
+      "there's a connection.";
+  }
+  if (playerSync.status === "offline") {
+    return "Offline — showing players saved on this phone.";
+  }
+  if (playerSync.status === "failed") {
+    return "⚠️ Last sync didn't land — tap Refresh to retry.";
+  }
+  if (playerSync.lastAt) return "✓ Synced with the team sheet.";
+  return "Players sync to the team sheet automatically.";
+}
+
+/** Read-back check a few seconds after a write (gviz can lag):
+    if the sheet doesn't hold what we sent, queue it once more. */
+function verifySyncWrite(entry, sentUpdatedAt) {
+  setTimeout(function () {
+    fetchSheetTab(entry.key).then(function (res) {
+      if (res.failed) return; // couldn't read: not a write failure
+      var stored = res.payload
+        ? String(res.payload.updatedAt || "") : "";
+      if (stored && stored >= sentUpdatedAt) {
+        setPlayerSync("synced");
+        if (ui.view === "players" || ui.view === "home") render();
+        return;
+      }
+      if (entry.attempts < 2) {
+        var requeued = queueSync(entry.kind, entry.key, entry.state);
+        requeued.attempts = entry.attempts + 1;
+        saveLocal();
+      } else {
+        setPlayerSync("failed");
+        if (ui.view === "players" || ui.view === "home") render();
+      }
+    });
+  }, 6000);
+}
+function finishSyncEntry(entry, sentUpdatedAt) {
+  syncQueue = syncQueue.filter(function (e) { return e !== entry; });
+  syncInFlight = false;
+  setPlayerSync(syncQueue.length ? "syncing" : "synced");
+  saveLocal();
+  if (sentUpdatedAt) verifySyncWrite(entry, sentUpdatedAt);
+  flushSyncQueue();
+}
+function failSyncEntry(entry) {
+  syncInFlight = false;
+  entry.attempts += 1;
+  setPlayerSync("offline");
+  saveLocal();
+  setTimeout(flushSyncQueue, Math.min(60000,
+    5000 * Math.pow(2, Math.min(entry.attempts, 3))));
+}
+function flushSyncQueue() {
+  if (syncInFlight || !syncQueue.length || !BRIDGE_URL) return;
+  var entry = syncQueue[0];
+  syncInFlight = true;
+  setPlayerSync("syncing");
+  if (entry.kind === "registry") {
+    /* Read-merge-write: another phone may have added players. */
+    fetchSheetTab("_players").then(function (res) {
+      if (res.failed) { failSyncEntry(entry); return; }
+      if (res.payload) {
+        mergeRegistryData(res.payload.players,
+          res.payload.aliases, res.payload.idAliases,
+          res.payload.deletedIds);
+      }
+      var payload = registryPayload();
+      bridgePost("_players", JSON.stringify(payload))
+        .then(function () {
+          finishSyncEntry(entry, payload.updatedAt);
+        })
+        .catch(function () { failSyncEntry(entry); });
+    });
+  } else if (entry.kind === "index") {
+    fetchSheetTab("_index").then(function (res) {
+      if (res.failed) { failSyncEntry(entry); return; }
+      if (res.payload) mergeArchiveIndex(res.payload.matches);
+      var payload = indexPayload();
+      bridgePost("_index", JSON.stringify(payload))
+        .then(function () {
+          finishSyncEntry(entry, payload.updatedAt);
+        })
+        .catch(function () { failSyncEntry(entry); });
+    });
+  } else { /* archive: immutable snapshot for one match */
+    bridgePost(entry.key, entry.state || "{}")
+      .then(function () {
+        var archive = archiveCache[entry.key.replace(/^arc-/, "")];
+        var sentAt = "";
+        try {
+          sentAt = JSON.parse(entry.state || "{}").updatedAt || "";
+        } catch (e) { sentAt = ""; }
+        if (archive) archive.syncedUpdatedAt = archive.updatedAt;
+        finishSyncEntry(entry, sentAt);
+      })
+      .catch(function () { failSyncEntry(entry); });
+  }
+}
+
+/* --------------------------------------------------- match archives */
+
+function winnerTeamFor(state, d) {
+  if (state.ended &&
+      (state.ended.outcome === "A" || state.ended.outcome === "B")) {
+    return state.ended.outcome;
+  }
+  var d1 = d.innings[0], d2 = d.innings[1];
+  if (d1 && d2 && d.target !== null) {
+    if (d2.runs >= d.target) return d2.battingTeam;
+    if (d2.runs < d.target - 1) return d1.battingTeam;
+  }
+  return null; // tie / draw / no result
+}
+function matchFinishedAt(state) {
+  if (state.ended && state.ended.at) return state.ended.at;
+  var last = "";
+  (state.innings || []).forEach(function (inn) {
+    (inn.events || []).forEach(function (ev) {
+      if (ev.ts && ev.ts > last) last = ev.ts;
+    });
+  });
+  if (last) return last;
+  var meta = matchMeta[state.matchId] || {};
+  return meta.finishedAt || meta.updatedAt ||
+    new Date().toISOString();
+}
+/** The career-stats record for one finished match. playerStats
+    carries every participant (even did-not-bat), resolved to
+    registry ids where known, so aggregation survives renames. */
+function buildMatchArchive(state) {
+  var d = deriveMatch(state);
+  var motm = computeManOfTheMatch(state);
+  var finishedAt = matchFinishedAt(state);
+  var byKey = {};
+  var playerStats = [];
+  function entryFor(name, team) {
+    var clean = canonicalPlayerName(name);
+    var key = playerKey(clean);
+    if (!byKey[key]) {
+      var reg = findRegistered(clean);
+      byKey[key] = {
+        playerId: reg ? reg.id : null,
+        name: clean,
+        team: team,
+        batting: null,
+        bowling: null,
+        fielding: { catches: 0, runOuts: 0, stumpings: 0 },
+      };
+      playerStats.push(byKey[key]);
+    }
+    return byKey[key];
+  }
+  /* Did-not-bat openers (chase finished before they faced a
+     ball) appear in buildPlayerStats with 0 (0) not out; they
+     played the match but did not bat an innings. Retired hurt
+     without facing still counts as an innings. */
+  var battedKeys = {};
+  d.innings.forEach(function (inn) {
+    inn.batsmen.forEach(function (b) {
+      if (b.balls > 0 || b.out || b.retiredHurt ||
+          (b.dismissal && b.dismissal !== "not out")) {
+        battedKeys[playerKey(b.name)] = true;
+      }
+    });
+  });
+  buildPlayerStats(state).forEach(function (s) {
+    var e = entryFor(s.name, s.team);
+    if (s.batting && battedKeys[playerKey(s.name)]) {
+      e.batting = {
+        runs: s.batting.runs, balls: s.batting.balls,
+        fours: s.batting.fours, sixes: s.batting.sixes,
+        out: !!s.batting.out,
+      };
+    }
+    if (s.bowling) {
+      e.bowling = {
+        balls: s.bowling.balls, maidens: s.bowling.maidens,
+        runs: s.bowling.runs, wickets: s.bowling.wickets,
+      };
+    }
+    e.fielding = {
+      catches: s.fielding.catches || 0,
+      runOuts: s.fielding.runOuts || 0,
+      stumpings: s.fielding.stumpings || 0,
+    };
+  });
+  /* Participants who never batted/bowled/fielded a dismissal
+     still played the match. */
+  ["A", "B"].forEach(function (team) {
+    ((state.players || {})[team] || []).forEach(function (name) {
+      entryFor(name, team);
+    });
+  });
+  return {
+    matchId: state.matchId,
+    status: "finished",
+    date: finishedAt.slice(0, 10),
+    finishedAt: finishedAt,
+    updatedAt: finishedAt,
+    result: state.result || d.result || "",
+    winnerTeam: winnerTeamFor(state, d),
+    teamA: state.teamA,
+    teamB: state.teamB,
+    playersPerTeam: state.playersPerTeam,
+    oversPerInnings: state.oversPerInnings,
+    innings: d.innings.map(function (inn) {
+      return {
+        battingTeam: inn.battingTeam,
+        runs: inn.runs, wickets: inn.wickets,
+        oversText: inn.oversText,
+      };
+    }),
+    motm: motm ? {
+      playerId: (findRegistered(motm.name) || {}).id || null,
+      name: canonicalPlayerName(motm.name),
+      team: motm.team,
+      summary: motm.summary,
+    } : null,
+    playerStats: playerStats,
+  };
+}
+function archivePayload(archive) {
+  var payload = cloneState(archive);
+  delete payload.syncedUpdatedAt;
+  payload.matchId = "arc-" + archive.matchId;
+  payload.sourceMatchId = archive.matchId;
+  payload.kind = "archive";
+  payload.app = "fun-cricket";
+  return payload;
+}
+function upsertArchiveIndex(archive) {
+  var entry = {
+    matchId: archive.matchId,
+    date: archive.date || "",
+    result: archive.result || "",
+    updatedAt: archive.updatedAt || "",
+    status: archive.status || "finished",
+  };
+  var existing = null;
+  archiveIndex.forEach(function (e) {
+    if (e.matchId === entry.matchId) existing = e;
+  });
+  if (existing) {
+    if (JSON.stringify(existing) === JSON.stringify(entry)) {
+      return false;
+    }
+    archiveIndex[archiveIndex.indexOf(existing)] = entry;
+  } else {
+    archiveIndex.push(entry);
+  }
+  archiveIndex.sort(function (a, b) {
+    return (a.date || "") < (b.date || "") ? -1 : 1;
+  });
+  return true;
+}
+function mergeArchiveIndex(remoteList) {
+  var byId = {};
+  archiveIndex.concat(Array.isArray(remoteList) ? remoteList : [])
+    .forEach(function (e) {
+      if (!isPlainObject(e) || !e.matchId) return;
+      var existing = byId[e.matchId];
+      if (!existing ||
+          String(e.updatedAt || "") >= String(existing.updatedAt || "")) {
+        byId[e.matchId] = {
+          matchId: e.matchId,
+          date: e.date || "",
+          result: e.result || "",
+          updatedAt: e.updatedAt || "",
+          status: e.status || "finished",
+        };
+      }
+    });
+  archiveIndex = Object.keys(byId).map(function (k) {
+    return byId[k];
+  }).sort(function (a, b) {
+    return (a.date || "") < (b.date || "") ? -1 : 1;
+  });
+}
+function indexPayload() {
+  var payload = {
+    matchId: "_index",
+    kind: "index",
+    app: "fun-cricket",
+    updatedAt: new Date().toISOString(),
+    matches: archiveIndex,
+  };
+  /* One sheet cell holds ~50k chars: shed result text first if a
+     long history ever outgrows it; matchIds/dates always stay. */
+  if (JSON.stringify(payload).length > 40000) {
+    payload.matches = archiveIndex.map(function (e) {
+      return {
+        matchId: e.matchId, date: e.date,
+        updatedAt: e.updatedAt, status: e.status,
+      };
+    });
+  }
+  return payload;
+}
+/** Archive a finished match (idempotent: unchanged archives are
+    not re-sent). Called on every finish, and as a backfill for
+    finished matches already saved on this device. */
+function maybeArchiveMatch(state, opts) {
+  if (!state || state.phase !== "finished" || !state.matchId) {
+    return;
+  }
+  ensureRegisteredPlayers(collectMatchNames(state), { silent: true });
+  var archive = buildMatchArchive(state);
+  var existing = archiveCache[state.matchId];
+  /* A newer reopened/deleted tombstone (from this or another
+     phone) wins over a stale finished copy, unless this phone
+     has just finished the match again. */
+  if (existing && existing.status !== "finished" &&
+      String(existing.updatedAt || "") >
+        String(archive.updatedAt || "") &&
+      !(opts && opts.force)) {
+    return;
+  }
+  var core = JSON.stringify(archive);
+  var existingCore = existing
+    ? JSON.stringify((function () {
+        var copy = cloneState(existing);
+        delete copy.syncedUpdatedAt;
+        return copy;
+      })())
+    : "";
+  if (existing && existingCore === core &&
+      existing.syncedUpdatedAt === archive.updatedAt) {
+    upsertArchiveIndex(archive);
+    return;
+  }
+  if (existing && existing.syncedUpdatedAt === archive.updatedAt) {
+    archive.syncedUpdatedAt = existing.syncedUpdatedAt;
+  }
+  archiveCache[state.matchId] = archive;
+  var indexChanged = upsertArchiveIndex(archive);
+  if (archive.syncedUpdatedAt !== archive.updatedAt) {
+    queueSync("archive", "arc-" + state.matchId,
+      JSON.stringify(archivePayload(archive)));
+  }
+  if (indexChanged) queueSync("index", "_index", null);
+  saveLocal();
+}
+/** A finished match was reopened (undo / resume) or deleted:
+    its archive stops counting toward career stats everywhere. */
+function markArchiveStatus(matchId, status) {
+  var archive = archiveCache[matchId];
+  if (!archive || archive.status === status) return;
+  archive.status = status;
+  archive.updatedAt = new Date().toISOString();
+  delete archive.syncedUpdatedAt;
+  upsertArchiveIndex(archive);
+  queueSync("archive", "arc-" + matchId,
+    JSON.stringify(archivePayload(archive)));
+  queueSync("index", "_index", null);
+  saveLocal();
+}
+function afterMatchUpdate(next) {
+  if (!next || !next.matchId) return;
+  if (next.phase === "finished") {
+    maybeArchiveMatch(next, { force: true });
+  }
+  else markArchiveStatus(next.matchId, "reopened");
+}
+function backfillArchives() {
+  savedMatches.forEach(function (state) {
+    if (state.phase === "finished") maybeArchiveMatch(state);
+  });
+}
+
+/* ------------------------------------------------- loading the backend */
+
+function loadPlayerBackend() {
+  if (playerSync.loading || !BRIDGE_URL) return Promise.resolve();
+  playerSync.loading = true;
+  if (!syncQueue.length) setPlayerSync("loading");
+  return fetchSheetTab("_players").then(function (res) {
+    if (res.failed) {
+      setPlayerSync("offline");
+      return null;
+    }
+    var remote = res.payload;
+    var before = registryFingerprint(
+      remote ? remote.players : [],
+      remote ? remote.aliases : {},
+      remote ? remote.idAliases : {},
+      remote ? remote.deletedIds : []);
+    if (remote) {
+      mergeRegistryData(remote.players, remote.aliases,
+        remote.idAliases, remote.deletedIds);
+    }
+    var after = registryFingerprint(playerRegistry,
+      playerAliases, playerIdAliases,
+      Object.keys(deletedPlayerIds));
+    if (before !== after) {
+      /* This phone knows players the sheet doesn't (seeded or
+         registered offline): push the merged registry back. */
+      queueSync("registry", "_players", null);
+    }
+    return fetchSheetTab("_index");
+  }).then(function (res) {
+    if (!res) return null;
+    if (res.failed) {
+      setPlayerSync("offline");
+      return null;
+    }
+    if (res.payload) mergeArchiveIndex(res.payload.matches);
+    /* Apply reopened/deleted tombstones to cached archives. */
+    archiveIndex.forEach(function (e) {
+      var cached = archiveCache[e.matchId];
+      if (cached && e.status !== "finished" &&
+          String(e.updatedAt || "") >
+            String(cached.updatedAt || "")) {
+        cached.status = e.status;
+        cached.updatedAt = e.updatedAt;
+        cached.syncedUpdatedAt = e.updatedAt;
+      }
+    });
+    var wanted = archiveIndex.filter(function (e) {
+      if (e.status !== "finished") return false;
+      var cached = archiveCache[e.matchId];
+      return !cached ||
+        String(cached.updatedAt || "") < String(e.updatedAt || "");
+    });
+    /* Fetch missing archives in small parallel batches. */
+    var chain = Promise.resolve();
+    for (var i = 0; i < wanted.length; i += 6) {
+      (function (batch) {
+        chain = chain.then(function () {
+          return Promise.all(batch.map(function (e) {
+            return fetchSheetTab("arc-" + e.matchId)
+              .then(function (r) {
+                var p = r.payload;
+                if (p && Array.isArray(p.playerStats)) {
+                  var archive = cloneState(p);
+                  archive.matchId = p.sourceMatchId || e.matchId;
+                  delete archive.sourceMatchId;
+                  delete archive.kind;
+                  delete archive.app;
+                  archive.syncedUpdatedAt = archive.updatedAt;
+                  archiveCache[archive.matchId] = archive;
+                }
+              });
+          }));
+        });
+      })(wanted.slice(i, i + 6));
+    }
+    return chain;
+  }).then(function () {
+    playerSync.loading = false;
+    if (playerSync.status === "loading") setPlayerSync("synced");
+    seedRegistryFromMatches();
+    backfillArchives();
+    saveLocal();
+    flushSyncQueue();
+    /* Refresh the screen with the loaded players — unless the
+       scorer is mid-typing in a name field. */
+    var active = document.activeElement;
+    var typing = active && active.getAttribute &&
+      active.getAttribute("data-field");
+    if (!typing && ui.view !== "wizard") render();
+  }).catch(function () {
+    playerSync.loading = false;
+    setPlayerSync("offline");
+  });
+}
+window.addEventListener("online", function () {
+  flushSyncQueue();
+  loadPlayerBackend();
+});
+document.addEventListener("visibilitychange", function () {
+  if (document.visibilityState === "visible") flushSyncQueue();
+});
+
+/* -------------------------------------------------- career aggregation */
+
+function resolveArchivePlayer(entry) {
+  var reg = entry.playerId ? registeredById(entry.playerId) : null;
+  if (!reg) reg = findRegistered(entry.name);
+  if (reg) return { key: reg.id, name: reg.name, player: reg };
+  return {
+    key: "name:" + playerKey(entry.name),
+    name: normPlayerName(entry.name),
+    player: null,
+  };
+}
+function emptyCareer(name, player) {
+  return {
+    key: player ? player.id : "name:" + playerKey(name),
+    name: name,
+    player: player || null,
+    matches: 0, wins: 0, motm: 0,
+    innings: 0, notOuts: 0, runs: 0, balls: 0,
+    fours: 0, sixes: 0, hs: 0, hsNotOut: false,
+    fifties: 0, hundreds: 0, ducks: 0,
+    bowlBalls: 0, maidens: 0, bowlRuns: 0, wickets: 0,
+    bestWickets: -1, bestRuns: 0,
+    catches: 0, runOuts: 0, stumpings: 0,
+    history: [],
+  };
+}
+function careerAverages(c) {
+  var dismissals = c.innings - c.notOuts;
+  return {
+    average: dismissals > 0 ? c.runs / dismissals : null,
+    strikeRate: c.balls > 0 ? c.runs / c.balls * 100 : null,
+    economy: c.bowlBalls > 0 ? c.bowlRuns / c.bowlBalls * 6 : null,
+    bowlingAverage: c.wickets > 0 ? c.bowlRuns / c.wickets : null,
+    best: c.bestWickets >= 0
+      ? c.bestWickets + "/" + c.bestRuns : "—",
+    hsText: c.innings > 0
+      ? c.hs + (c.hsNotOut ? "*" : "") : "—",
+  };
+}
+/** Career stats for every registered player (plus anyone in an
+    archive who isn't registered yet), from finished archives. */
+function aggregateCareer() {
+  var map = {};
+  playerRegistry.forEach(function (p) {
+    map[p.id] = emptyCareer(p.name, p);
+  });
+  Object.keys(archiveCache).forEach(function (matchId) {
+    var archive = archiveCache[matchId];
+    if (!archive || archive.status !== "finished") return;
+    var motmKey = archive.motm
+      ? resolveArchivePlayer(archive.motm).key : null;
+    (archive.playerStats || []).forEach(function (entry) {
+      var resolved = resolveArchivePlayer(entry);
+      var c = map[resolved.key] ||
+        (map[resolved.key] = emptyCareer(resolved.name,
+          resolved.player));
+      c.matches += 1;
+      if (archive.winnerTeam && entry.team === archive.winnerTeam) {
+        c.wins += 1;
+      }
+      if (motmKey && motmKey === resolved.key) c.motm += 1;
+      if (entry.batting) {
+        var b = entry.batting;
+        c.innings += 1;
+        if (!b.out) c.notOuts += 1;
+        c.runs += b.runs || 0;
+        c.balls += b.balls || 0;
+        c.fours += b.fours || 0;
+        c.sixes += b.sixes || 0;
+        if ((b.runs || 0) > c.hs ||
+            ((b.runs || 0) === c.hs && !b.out && !c.hsNotOut)) {
+          c.hs = b.runs || 0;
+          c.hsNotOut = !b.out;
+        }
+        if (b.runs >= 100) c.hundreds += 1;
+        else if (b.runs >= 50) c.fifties += 1;
+        if (b.out && (b.runs || 0) === 0) c.ducks += 1;
+      }
+      if (entry.bowling && entry.bowling.balls > 0) {
+        var w = entry.bowling;
+        c.bowlBalls += w.balls || 0;
+        c.maidens += w.maidens || 0;
+        c.bowlRuns += w.runs || 0;
+        c.wickets += w.wickets || 0;
+        if ((w.wickets || 0) > c.bestWickets ||
+            ((w.wickets || 0) === c.bestWickets &&
+             (w.runs || 0) < c.bestRuns)) {
+          c.bestWickets = w.wickets || 0;
+          c.bestRuns = w.runs || 0;
+        }
+      }
+      var f = entry.fielding || {};
+      c.catches += f.catches || 0;
+      c.runOuts += f.runOuts || 0;
+      c.stumpings += f.stumpings || 0;
+      c.history.push({ archive: archive, entry: entry });
+    });
+  });
+  return Object.keys(map).map(function (k) { return map[k]; });
+}
+function finishedArchiveCount() {
+  return Object.keys(archiveCache).filter(function (id) {
+    return archiveCache[id] &&
+      archiveCache[id].status === "finished";
+  }).length;
+}
+
+
+/* ------------------------------------------- Fun Cricket players UI
+   Registry list + career leaderboard + player detail with match
+   history and admin (rename / merge duplicates / styles), plus
+   the public ?register=1 form anyone can open from a shared
+   link to join the pool. */
+
+function registerPageUrl() {
+  var host = location.hostname || "";
+  if (/(^|\.)github\.io$/.test(host) || host === "localhost" ||
+      host === "127.0.0.1") {
+    return location.origin +
+      location.pathname.replace(/index\.html$/, "") + "?register=1";
+  }
+  return "https://prashanthc169.github.io/cricket-score-keeper/" +
+    "?register=1";
+}
+function registerShareText() {
+  var url = ui.registerShortLink ||
+    cachedShortUrl(registerPageUrl()) || registerPageUrl();
+  return "🏏 Join Fun Cricket! Register as a player and your " +
+    "stats are tracked every game — no fixed teams, we divide " +
+    "players each match: " + url;
+}
+function ensureRegisterShortUrl() {
+  if (ui.registerShortLink) return Promise.resolve(ui.registerShortLink);
+  var cached = cachedShortUrl(registerPageUrl());
+  if (cached) {
+    ui.registerShortLink = cached;
+    return Promise.resolve(cached);
+  }
+  return shortenUrl(registerPageUrl(), "fun-cricket-register")
+    .then(function (short) {
+      if (short) {
+        ui.registerShortLink = short;
+        if (ui.view === "players" || ui.view === "register" ||
+            ui.view === "home") {
+          var active = document.activeElement;
+          if (!(active && active.getAttribute &&
+              active.getAttribute("data-field"))) render();
+        }
+      }
+      return short;
+    });
+}
+function shareRegisterLink() {
+  ensureRegisterShortUrl();
+  if (navigator.share) {
+    navigator.share({
+      title: "Join Fun Cricket",
+      text: registerShareText(),
+    }).catch(function () { /* share sheet dismissed */ });
+  } else {
+    copyText(registerShareText()).then(function () {
+      showToast("🏏 Registration link copied — paste it in WhatsApp");
+    });
+  }
+}
+
+/** Register one player from the public form / admin add box.
+    Duplicate full name (or a nickname that is someone's name)
+    is reported, never silently duplicated. */
+function addRegisteredPlayer(name, nickname, battingStyle,
+    bowlingStyle) {
+  var clean = normPlayerName(name);
+  var nick = normPlayerName(nickname || "");
+  if (clean.length < 2) {
+    return { error: "Enter your full name." };
+  }
+  var existing = findRegistered(clean);
+  if (existing) {
+    return { duplicate: existing };
+  }
+  if (nick && playerKey(nick) !== playerKey(clean)) {
+    var nickOwner = findRegistered(nick);
+    if (nickOwner) {
+      return {
+        error: "The nickname “" + nick + "” is already used by " +
+          nickOwner.name + " — pick another nickname, or leave " +
+          "it blank.",
+      };
+    }
+  }
+  var now = new Date().toISOString();
+  var player = {
+    id: newPlayerId(), name: clean, nickname: nick,
+    battingStyle: battingStyle || "",
+    bowlingStyle: bowlingStyle || "",
+    createdAt: now, updatedAt: now,
+  };
+  playerRegistry.push(player);
+  playerRegistry.sort(function (a, b) {
+    return a.name.localeCompare(b.name);
+  });
+  if (nick && playerKey(nick) !== playerKey(clean)) {
+    playerAliases[playerKey(nick)] = player.id;
+  }
+  queueSync("registry", "_players", null);
+  saveLocal();
+  flushSyncQueue();
+  return { player: player };
+}
+function renameRegisteredPlayer(id, newName) {
+  var player = registeredById(id);
+  var clean = normPlayerName(newName);
+  if (!player) return "That player is no longer registered.";
+  if (clean.length < 2) return "Enter the player's full name.";
+  var clash = findRegistered(clean);
+  if (clash && clash.id !== player.id) {
+    return clean + " is already registered — use Merge below to " +
+      "combine them into one player instead.";
+  }
+  if (playerKey(clean) !== playerKey(player.name)) {
+    playerAliases[playerKey(player.name)] = player.id;
+  }
+  player.name = clean;
+  player.updatedAt = new Date().toISOString();
+  playerRegistry.sort(function (a, b) {
+    return a.name.localeCompare(b.name);
+  });
+  queueSync("registry", "_players", null);
+  saveLocal();
+  flushSyncQueue();
+  return null;
+}
+function mergeRegisteredPlayers(sourceId, targetId) {
+  var source = registeredById(sourceId);
+  var target = registeredById(targetId);
+  if (!source || !target || source.id === target.id) return false;
+  playerAliases[playerKey(source.name)] = target.id;
+  if (source.nickname) {
+    playerAliases[playerKey(source.nickname)] = target.id;
+  }
+  playerIdAliases[source.id] = target.id;
+  deletedPlayerIds[source.id] = true;
+  ["nickname", "battingStyle", "bowlingStyle"].forEach(
+    function (f) {
+      if (!target[f] && source[f]) target[f] = source[f];
+    });
+  target.updatedAt = new Date().toISOString();
+  playerRegistry = playerRegistry.filter(function (p) {
+    return p.id !== source.id;
+  });
+  queueSync("registry", "_players", null);
+  saveLocal();
+  flushSyncQueue();
+  return true;
+}
+function deleteRegisteredPlayer(id) {
+  var player = registeredById(id);
+  if (!player) return false;
+  deletedPlayerIds[player.id] = true;
+  playerRegistry = playerRegistry.filter(function (p) {
+    return p.id !== player.id;
+  });
+  Object.keys(playerAliases).forEach(function (k) {
+    if (playerAliases[k] === player.id) delete playerAliases[k];
+  });
+  queueSync("registry", "_players", null);
+  saveLocal();
+  flushSyncQueue();
+  return true;
+}
+function setPlayerStyle(id, field, value) {
+  var player = registeredById(id);
+  if (!player) return;
+  player[field] = player[field] === value ? "" : value;
+  player.updatedAt = new Date().toISOString();
+  queueSync("registry", "_players", null);
+  saveLocal();
+}
+
+var CAREER_SORTS = [
+  ["runs", "Most runs"], ["wickets", "Most wickets"],
+  ["matches", "Matches"], ["average", "Batting avg"],
+  ["strikeRate", "Strike rate"], ["economy", "Economy"],
+  ["catches", "Catches"], ["motm", "Man of the Match"],
+  ["wins", "Wins"],
+];
+function careerSortValue(c, sort) {
+  var avg = careerAverages(c);
+  switch (sort) {
+    case "wickets": return c.wickets;
+    case "matches": return c.matches;
+    case "average": return avg.average == null ? -1 : avg.average;
+    case "strikeRate":
+      return avg.strikeRate == null ? -1 : avg.strikeRate;
+    case "economy":
+      return avg.economy == null ? 1e9 : -avg.economy;
+    case "catches": return c.catches + c.stumpings;
+    case "motm": return c.motm;
+    case "wins": return c.wins;
+    default: return c.runs;
+  }
+}
+function sortedCareer(sort) {
+  return aggregateCareer().sort(function (a, b) {
+    var diff = careerSortValue(b, sort) - careerSortValue(a, sort);
+    if (diff) return diff;
+    if (b.matches !== a.matches) return b.matches - a.matches;
+    return a.name.localeCompare(b.name);
+  });
+}
+function fmtStat(v, digits) {
+  return v == null ? "—" : v.toFixed(digits);
+}
+function careerLine(c) {
+  var avg = careerAverages(c);
+  var parts = [];
+  if (c.innings) {
+    parts.push(c.runs + " runs · avg " + fmtStat(avg.average, 1) +
+      " · SR " + fmtStat(avg.strikeRate, 0) + " · HS " + avg.hsText);
+  }
+  if (c.bowlBalls) {
+    parts.push(c.wickets + " wkts · econ " +
+      fmtStat(avg.economy, 2) + " · best " + avg.best);
+  }
+  if (c.catches || c.stumpings || c.runOuts) {
+    parts.push((c.catches + c.stumpings) + " catches" +
+      (c.runOuts ? " · " + c.runOuts + " run-outs" : ""));
+  }
+  return parts.join("  |  ") || "Yet to play a finished match";
+}
+function playersListHtml() {
+  var query = playerKey(ui.playerSearch || "");
+  var rows = sortedCareer(ui.playersSort || "runs").filter(
+    function (c) {
+      if (!query) return true;
+      var nick = c.player ? playerKey(c.player.nickname || "") : "";
+      return playerKey(c.name).indexOf(query) !== -1 ||
+        nick.indexOf(query) !== -1;
+    });
+  if (!rows.length) {
+    return '<p class="small dim" style="padding:12px 0">' +
+      (playerRegistry.length
+        ? "No player matches that search."
+        : "No players registered yet — add the first one above, " +
+          "share the registration link, or just start a match: " +
+          "every name entered while scoring joins the pool.") +
+      "</p>";
+  }
+  return '<ol class="player-list">' + rows.map(function (c, i) {
+    var nick = c.player && c.player.nickname &&
+      playerKey(c.player.nickname) !== playerKey(c.name)
+      ? ' <span class="dim">“' + esc(c.player.nickname) +
+        "”</span>" : "";
+    return '<li><button type="button" class="player-row" ' +
+      'data-act="player-open" data-id="' + esc(c.key) + '">' +
+      '<span class="player-rank tnum">' + (i + 1) + "</span>" +
+      '<span class="player-main"><span class="player-name">' +
+      esc(c.name) + nick +
+      (c.player ? "" : ' <span class="status-pill">not registered</span>') +
+      '</span><span class="player-line tnum">' +
+      esc(careerLine(c)) + "</span>" +
+      '<span class="player-line dim tnum">' + c.matches +
+      " match" + (c.matches === 1 ? "" : "es") + " · " + c.wins +
+      " won" + (c.motm ? " · 🏆 " + c.motm + "× Man of the Match" : "") +
+      "</span></span>" +
+      '<span class="player-chev" aria-hidden="true">›</span>' +
+      "</button></li>";
+  }).join("") + "</ol>";
+}
+function homePlayersCardHtml() {
+  var career = sortedCareer("runs");
+  var topBat = career.filter(function (c) { return c.runs > 0; })[0];
+  var topBowl = sortedCareer("wickets")
+    .filter(function (c) { return c.wickets > 0; })[0];
+  var h = '<section class="card players-card" style="margin-top:16px;' +
+    'padding-top:14px;padding-bottom:16px">' +
+    '<h2 style="font-size:18px">👥 Fun Cricket players</h2>' +
+    '<p class="small dim">' + playerRegistry.length +
+    " registered player" + (playerRegistry.length === 1 ? "" : "s") +
+    " · " + finishedArchiveCount() + " finished match" +
+    (finishedArchiveCount() === 1 ? "" : "es") +
+    " in the career stats. No fixed teams — players are divided " +
+    "each game as their names are entered while scoring, and a " +
+    "new name joins the pool automatically.</p>";
+  if (topBat || topBowl) {
+    h += '<p class="small tnum" style="font-weight:700;margin:8px 0 0">' +
+      (topBat ? "🏏 Most runs: " + esc(topBat.name) + " (" +
+        topBat.runs + ")" : "") +
+      (topBat && topBowl ? " &nbsp;·&nbsp; " : "") +
+      (topBowl ? "🎯 Most wickets: " + esc(topBowl.name) + " (" +
+        topBowl.wickets + ")" : "") + "</p>";
+  }
+  h += '<div class="action-row">' +
+    '<button type="button" class="btn btn-accent" ' +
+    'data-act="open-players">Players &amp; career stats</button>' +
+    '<button type="button" class="btn btn-ghost" ' +
+    'data-act="share-register">🔗 Registration link</button>' +
+    "</div>" +
+    '<p class="small dim" style="margin:8px 0 0">' +
+    esc(syncStatusText()) + "</p></section>";
+  return h;
+}
+function styleChipsHtml(field, options, value, act, id) {
+  return '<div class="chips">' + options.map(function (o) {
+    return '<button type="button" class="chip' +
+      (value === o ? " on" : "") + '" data-act="' + act + '"' +
+      (id ? ' data-id="' + esc(id) + '"' : "") +
+      ' data-field="' + field + '" data-value="' + esc(o) +
+      '" aria-pressed="' + (value === o) + '">' + esc(o) +
+      "</button>";
+  }).join("") + "</div>";
+}
+function fmtArchiveDate(archive) {
+  var d = new Date(archive.finishedAt || archive.date || "");
+  if (isNaN(d.getTime())) return archive.date || "";
+  return d.toLocaleDateString([], {
+    day: "numeric", month: "short", year: "numeric",
+  });
+}
+function playerDetailHtml(c) {
+  var avg = careerAverages(c);
+  var p = c.player;
+  var h = '<div class="topbar">' +
+    '<button type="button" class="icon-btn" data-act="player-back" ' +
+    'aria-label="Back to all players">←</button>' +
+    "<h1>" + esc(c.name) +
+    (p && p.nickname && playerKey(p.nickname) !== playerKey(c.name)
+      ? ' <span class="dim" style="font-size:15px">“' +
+        esc(p.nickname) + "”</span>" : "") + "</h1></div>";
+  var meta = [];
+  if (p && p.battingStyle) meta.push(p.battingStyle);
+  if (p && p.bowlingStyle) meta.push(p.bowlingStyle);
+  if (p && p.createdAt) {
+    meta.push("registered " + new Date(p.createdAt)
+      .toLocaleDateString([], {
+        day: "numeric", month: "short", year: "numeric",
+      }));
+  }
+  if (!p) meta.push("in match archives, not yet registered");
+  h += '<p class="small dim" style="margin:4px 0 0">' +
+    esc(meta.join(" · ")) + "</p>";
+  var tiles = [
+    ["Matches", c.matches], ["Won", c.wins],
+    ["🏆 MOTM", c.motm],
+    ["Runs", c.runs], ["Average", fmtStat(avg.average, 1)],
+    ["Strike rate", fmtStat(avg.strikeRate, 0)],
+    ["High score", avg.hsText],
+    ["50s / 100s", c.fifties + " / " + c.hundreds],
+    ["4s / 6s", c.fours + " / " + c.sixes],
+    ["Wickets", c.wickets], ["Economy", fmtStat(avg.economy, 2)],
+    ["Best bowling", avg.best],
+    ["Bowling avg", fmtStat(avg.bowlingAverage, 1)],
+    ["Catches", c.catches + c.stumpings],
+    ["Run-outs", c.runOuts],
+  ];
+  h += '<section class="card" style="margin-top:14px;padding-top:14px;' +
+    'padding-bottom:14px"><div class="stat-tiles">' +
+    tiles.map(function (t) {
+      return '<div class="stat-tile"><span class="stat-val tnum">' +
+        esc(String(t[1])) + '</span><span class="stat-cap">' +
+        esc(t[0]) + "</span></div>";
+    }).join("") + "</div>" +
+    '<p class="small dim tnum" style="margin:10px 0 0">' +
+    c.innings + " innings · " + c.notOuts + " not out · " +
+    oversText(c.bowlBalls) + " overs bowled · " + c.maidens +
+    " maidens</p></section>";
+  if (!p) {
+    h += '<button type="button" class="btn btn-accent btn-block" ' +
+      'style="margin-top:14px" data-act="player-register-name" ' +
+      'data-name="' + esc(c.name) + '">Register ' + esc(c.name) +
+      "</button>";
+  }
+  h += '<section class="card" style="margin-top:14px;padding-top:14px;' +
+    'padding-bottom:8px"><h2 style="font-size:17px">Match history</h2>';
+  if (!c.history.length) {
+    h += '<p class="small dim">No finished matches yet — stats ' +
+      "land here automatically when a match ends.</p>";
+  } else {
+    h += '<ul class="saved-list">' + c.history.slice().sort(
+      function (a, b) {
+        return String(b.archive.finishedAt || "") <
+          String(a.archive.finishedAt || "") ? -1 : 1;
+      }).map(function (item) {
+      var a = item.archive, e = item.entry;
+      var line = [];
+      if (e.batting) {
+        line.push("🏏 " + e.batting.runs +
+          (e.batting.out ? "" : "*") + " (" + e.batting.balls + "b)");
+      } else line.push("did not bat");
+      if (e.bowling && e.bowling.balls > 0) {
+        line.push("🎯 " + e.bowling.wickets + "/" + e.bowling.runs +
+          " (" + oversText(e.bowling.balls) + " ov)");
+      }
+      var fielding = (e.fielding.catches || 0) +
+        (e.fielding.stumpings || 0);
+      if (fielding) line.push("🧤 " + fielding + " catch" +
+        (fielding === 1 ? "" : "es"));
+      var isMotm = a.motm &&
+        resolveArchivePlayer(a.motm).key === c.key;
+      var outcome = a.winnerTeam
+        ? (e.team === a.winnerTeam ? "Won" : "Lost")
+        : "No result / tied";
+      return '<li class="saved-item"><div class="saved-head">' +
+        "<h3>" + esc(a.teamA) + " vs " + esc(a.teamB) + "</h3>" +
+        '<span class="status-pill">' + outcome + "</span>" +
+        (isMotm ? '<span class="status-pill break">🏆 MOTM</span>' : "") +
+        '</div><p class="saved-score tnum" style="font-size:16px">' +
+        esc(line.join(" · ")) + "</p>" +
+        '<p class="saved-meta">' + esc(fmtArchiveDate(a)) +
+        (a.result ? " · " + esc(a.result) : "") + "</p></li>";
+    }).join("") + "</ul>";
+  }
+  h += "</section>";
+  if (p) {
+    h += '<section class="card" style="margin-top:14px;padding-top:14px;' +
+      'padding-bottom:16px"><h2 style="font-size:17px">Admin</h2>' +
+      '<p class="small dim">Rename keeps all stats (the old name ' +
+      "still finds this player). Merge combines a duplicate " +
+      "registration into another player.</p>" +
+      '<label class="small" for="rename-player" ' +
+      'style="font-weight:600">Player name</label>' +
+      '<input type="text" class="text-input" id="rename-player" ' +
+      'name="player-x-rename" data-field="renamePlayerName" value="' +
+      esc(ui.renamePlayerName) + '" autocomplete="off" ' +
+      'autocorrect="off" autocapitalize="words" spellcheck="false" ' +
+      'data-lpignore="true" data-1p-ignore="true">' +
+      '<button type="button" class="btn btn-accent btn-block" ' +
+      'style="margin-top:10px" data-act="player-rename" data-id="' +
+      esc(p.id) + '">Save name</button>' +
+      '<p class="pick-label">Batting style</p>' +
+      styleChipsHtml("battingStyle", BATTING_STYLES,
+        p.battingStyle, "player-style", p.id) +
+      '<p class="pick-label">Bowling style</p>' +
+      styleChipsHtml("bowlingStyle", BOWLING_STYLES,
+        p.bowlingStyle, "player-style", p.id);
+    var others = playerRegistry.filter(function (q) {
+      return q.id !== p.id;
+    });
+    if (others.length) {
+      h += '<p class="pick-label">Merge ' + esc(p.name) +
+        ' into…</p><div class="chips">' + others.map(function (q) {
+        return '<button type="button" class="chip" ' +
+          'data-act="player-merge-ask" data-id="' + esc(q.id) +
+          '">' + esc(q.name) + "</button>";
+      }).join("") + "</div>";
+      if (ui.mergeConfirmId) {
+        var target = registeredById(ui.mergeConfirmId);
+        if (target) {
+          h += '<div class="delete-confirm" role="alert"><p>' +
+            "Merge " + esc(p.name) + " into " + esc(target.name) +
+            "? Their stats combine under " + esc(target.name) +
+            ", and “" + esc(p.name) +
+            "” will still find them.</p>" +
+            '<div class="saved-actions">' +
+            '<button type="button" class="btn btn-wicket" ' +
+            'data-act="player-merge-confirm" data-id="' +
+            esc(target.id) + '">Yes, merge</button>' +
+            '<button type="button" class="btn btn-ghost" ' +
+            'data-act="player-merge-cancel">Keep separate</button>' +
+            "</div></div>";
+        }
+      }
+    }
+    if (c.matches === 0) {
+      if (ui.deletePlayerConfirm) {
+        h += '<div class="delete-confirm" role="alert"><p>' +
+          "Remove " + esc(p.name) + " from the registry?</p>" +
+          '<div class="saved-actions">' +
+          '<button type="button" class="btn btn-wicket" ' +
+          'data-act="player-delete-confirm" data-id="' + esc(p.id) +
+          '">Yes, remove</button>' +
+          '<button type="button" class="btn btn-ghost" ' +
+          'data-act="player-delete-cancel">Keep player</button>' +
+          "</div></div>";
+      } else {
+        h += '<button type="button" class="btn btn-danger-ghost ' +
+          'btn-block" style="margin-top:14px" ' +
+          'data-act="player-delete-ask">Remove from registry</button>';
+      }
+    }
+    if (ui.playersStatus) {
+      h += '<p class="small" role="status" ' +
+        'style="margin:12px 0 0;font-weight:700">' +
+        esc(ui.playersStatus) + "</p>";
+    }
+    h += "</section>";
+  }
+  return h;
+}
+function playersHtml() {
+  var h = '<main class="wrap players-wrap">';
+  if (ui.playerDetailId) {
+    var career = aggregateCareer();
+    var found = null;
+    career.forEach(function (c) {
+      if (c.key === ui.playerDetailId) found = c;
+    });
+    if (found) {
+      h += playerDetailHtml(found) + appVersionFooterHtml() +
+        "</main>";
+      return h;
+    }
+    ui.playerDetailId = "";
+  }
+  h += '<div class="topbar">' +
+    '<button type="button" class="icon-btn" data-act="players-back" ' +
+    'aria-label="Back">←</button>' +
+    "<h1>Fun Cricket players</h1>" +
+    '<button type="button" class="live-pill" ' +
+    'data-act="players-refresh">↻ Refresh</button></div>' +
+    '<section class="pitch hero" style="margin-top:12px">' +
+    "<h1>One pool of players, every game counts</h1>" +
+    "<p>" + playerRegistry.length + " registered · " +
+    finishedArchiveCount() + " finished match" +
+    (finishedArchiveCount() === 1 ? "" : "es") +
+    " archived. There are no fixed teams — players divide into " +
+    "sides each game, and their stats follow them whichever " +
+    "side they play for.</p></section>" +
+    '<p class="small dim" style="margin:10px 0 0" role="status">' +
+    esc(syncStatusText()) + "</p>";
+  h += '<section class="card" style="margin-top:14px;padding-top:14px;' +
+    'padding-bottom:16px"><h2 style="font-size:17px">' +
+    "Register a player</h2>" +
+    '<p class="small dim">Add them here, share the registration ' +
+    "link for players to add themselves, or just type a new name " +
+    "while scoring — it registers automatically.</p>" +
+    '<label class="small" for="new-player" style="font-weight:600">' +
+    "Full name</label>" +
+    '<input type="text" class="text-input" id="new-player" ' +
+    'name="player-x-new" data-field="newPlayerName" value="' +
+    esc(ui.newPlayerName) + '" placeholder="e.g. Prashanth Kumar" ' +
+    'autocomplete="off" autocorrect="off" autocapitalize="words" ' +
+    'spellcheck="false" enterkeyhint="done" data-lpignore="true" ' +
+    'data-1p-ignore="true">' +
+    '<div class="action-row">' +
+    '<button type="button" class="btn btn-accent" ' +
+    'data-act="player-add">Add player</button>' +
+    '<button type="button" class="btn btn-gold" ' +
+    'data-act="share-register">🔗 Registration link</button>' +
+    "</div>" +
+    (ui.playersStatus
+      ? '<p class="small" role="status" ' +
+        'style="margin:10px 0 0;font-weight:700">' +
+        esc(ui.playersStatus) + "</p>" : "") +
+    "</section>";
+  h += '<section class="card" style="margin-top:14px;padding-top:14px;' +
+    'padding-bottom:8px"><h2 style="font-size:17px">' +
+    "Career leaderboard</h2>" +
+    '<div class="chips" role="group" aria-label="Sort leaderboard">' +
+    CAREER_SORTS.map(function (s) {
+      return '<button type="button" class="chip' +
+        (ui.playersSort === s[0] ? " on" : "") +
+        '" data-act="players-sort" data-value="' + s[0] +
+        '" aria-pressed="' + (ui.playersSort === s[0]) + '">' +
+        s[1] + "</button>";
+    }).join("") + "</div>" +
+    '<input type="text" class="text-input" id="player-search" ' +
+    'name="player-x-search" data-field="playerSearch" value="' +
+    esc(ui.playerSearch) + '" placeholder="Search players" ' +
+    'autocomplete="off" autocorrect="off" autocapitalize="none" ' +
+    'spellcheck="false" data-lpignore="true" data-1p-ignore="true" ' +
+    'aria-label="Search players" style="margin-top:12px">' +
+    '<div data-players-list>' + playersListHtml() + "</div>" +
+    '<p class="small dim">Tap a player for full career stats, ' +
+    "match history, rename and merge.</p></section>";
+  h += appVersionFooterHtml() + "</main>";
+  return h;
+}
+
+/* ------------------------------------------ public registration */
+
+function registerHtml() {
+  var reg = ui.reg || (ui.reg = {
+    name: "", nickname: "", battingStyle: "", bowlingStyle: "",
+    error: "", doneName: "", duplicateName: "", submitting: false,
+  });
+  var h = '<main class="wrap register-wrap">' +
+    '<section class="pitch hero" style="margin-top:16px">' +
+    "<h1>🏏 Fun Cricket</h1>" +
+    "<p>Register as a player and your stats — runs, wickets, " +
+    "catches, Man of the Match — are tracked every game. " +
+    "No fixed teams: we divide players into sides each match, " +
+    "and your record follows you.</p></section>";
+  if (reg.doneName || reg.duplicateName) {
+    var who = reg.doneName || reg.duplicateName;
+    h += '<section class="card" style="margin-top:16px;' +
+      'padding-top:20px;padding-bottom:20px;text-align:center">' +
+      '<p style="font-size:44px;margin:0" aria-hidden="true">' +
+      (reg.doneName ? "🎉" : "👋") + "</p>" +
+      '<h2 style="font-size:24px;margin-top:6px">' +
+      (reg.doneName ? "You're registered, " + esc(who) + "!"
+        : esc(who) + ", you're already registered!") + "</h2>" +
+      '<p class="small dim">' +
+      (reg.doneName
+        ? "Your name will appear in the scorer's player list " +
+          "from the next game, and every match you play adds " +
+          "to your career stats."
+        : "No need to register twice — your stats are already " +
+          "being tracked under this name.") + "</p>" +
+      '<p class="small dim" role="status">' +
+      esc(syncStatusText()) + "</p>" +
+      '<div class="action-row">' +
+      '<button type="button" class="btn btn-gold" ' +
+      'data-act="share-register">🔗 Share with the group</button>' +
+      '<button type="button" class="btn btn-ghost" ' +
+      'data-act="open-players">See players &amp; stats</button>' +
+      "</div>" +
+      '<div class="small-actions center">' +
+      '<button type="button" class="text-btn" ' +
+      'data-act="register-another">Register another player</button>' +
+      '<button type="button" class="text-btn" data-act="go-home">' +
+      "Open the scorer</button></div></section>";
+  } else {
+    h += '<section class="card" style="margin-top:16px;' +
+      'padding-top:14px;padding-bottom:16px">' +
+      '<h2 style="font-size:18px">Player registration</h2>';
+    if (reg.error) {
+      h += '<p class="err" role="alert">' + esc(reg.error) + "</p>";
+    }
+    h += '<form autocomplete="off" data-lpignore="true">' +
+      '<div class="name-field"><label for="reg-full">Full name *</label>' +
+      '<input type="text" class="text-input" id="reg-full" ' +
+      'name="player-x-full" data-field="reg.name" value="' +
+      esc(reg.name) + '" placeholder="Your full name" ' +
+      'autocomplete="off" autocorrect="off" ' +
+      'autocapitalize="words" spellcheck="false" ' +
+      'enterkeyhint="next" data-lpignore="true" ' +
+      'data-1p-ignore="true"></div>' +
+      '<div class="name-field"><label for="reg-nick">' +
+      "Nickname (optional)</label>" +
+      '<input type="text" class="text-input" id="reg-nick" ' +
+      'name="player-x-nick" data-field="reg.nickname" value="' +
+      esc(reg.nickname) + '" placeholder="What the group calls you" ' +
+      'autocomplete="off" autocorrect="off" ' +
+      'autocapitalize="words" spellcheck="false" ' +
+      'enterkeyhint="done" data-lpignore="true" ' +
+      'data-1p-ignore="true"></div></form>' +
+      '<p class="pick-label">Batting style <span class="dim">' +
+      "(optional)</span></p>" +
+      styleChipsHtml("battingStyle", BATTING_STYLES,
+        reg.battingStyle, "reg-style", "") +
+      '<p class="pick-label">Bowling style <span class="dim">' +
+      "(optional)</span></p>" +
+      styleChipsHtml("bowlingStyle", BOWLING_STYLES,
+        reg.bowlingStyle, "reg-style", "") +
+      '<button type="button" class="btn btn-accent btn-block" ' +
+      'style="margin-top:18px;padding:16px;font-size:17px" ' +
+      'data-act="register-submit"' +
+      (reg.submitting ? " disabled" : "") + ">" +
+      (reg.submitting ? "Checking the player list…"
+        : "Register me 🏏") + "</button>" +
+      '<p class="small dim" style="margin:10px 0 0">' +
+      playerRegistry.length + " player" +
+      (playerRegistry.length === 1 ? "" : "s") +
+      " already registered. " + esc(syncStatusText()) + "</p>" +
+      '<div class="small-actions center">' +
+      '<button type="button" class="text-btn" ' +
+      'data-act="open-players">See players &amp; career stats</button>' +
+      '<button type="button" class="text-btn" data-act="go-home">' +
+      "Open the scorer</button></div></section>";
+  }
+  h += appVersionFooterHtml() + "</main>";
+  return h;
+}
+function submitRegistration() {
+  var reg = ui.reg;
+  if (!reg || reg.submitting) return;
+  reg.error = "";
+  if (normPlayerName(reg.name).length < 2) {
+    reg.error = "Enter your full name to register.";
+    render();
+    return;
+  }
+  reg.submitting = true;
+  render();
+  /* Check the latest registry first, so a name registered from
+     another phone is caught as a duplicate, not copied. */
+  loadPlayerBackend().then(function () {
+    reg.submitting = false;
+    var result = addRegisteredPlayer(reg.name, reg.nickname,
+      reg.battingStyle, reg.bowlingStyle);
+    if (result.error) {
+      reg.error = result.error;
+    } else if (result.duplicate) {
+      reg.duplicateName = result.duplicate.name;
+    } else {
+      reg.doneName = result.player.name;
+      ensureRegisterShortUrl();
+    }
+    render();
+  });
 }
 
 /* --------------------------------------------------- scoring actions
@@ -5914,6 +7726,10 @@ function applyBall(partial) {
   if (partial.wicket) ev.wicket = partial.wicket;
   if (typeof partial.overthrow === "number") ev.overthrow = partial.overthrow;
   inn.events.push(ev);
+  if (partial.wicket) {
+    ensureRegisteredPlayers([partial.wicket.fielder,
+      partial.wicket.newBatsman].filter(Boolean));
+  }
   if (partial.wicket && partial.wicket.fielder) {
     registerPlayer(next, inn.bowlingTeam, partial.wicket.fielder);
   }
@@ -6169,6 +7985,7 @@ function startSecondInnings(s, ns, bw) {
   });
   next.currentBowler = bw;
   next.phase = "live";
+  ensureRegisteredPlayers([s, ns, bw]);
   registerPlayer(next, battingTeam, s);
   registerPlayer(next, battingTeam, ns);
   registerPlayer(next, first.battingTeam, bw);
@@ -6610,18 +8427,29 @@ function chipsHtml(opts) {
   });
   var value = (opts.value || "").trim().toLowerCase();
   return (opts.suggestions || []).filter(function (name) {
-    return !excluded[name.toLowerCase()] &&
-      (value === "" || name.toLowerCase().indexOf(value) !== -1);
+    if (excluded[name.toLowerCase()]) return false;
+    if (value === "") return true;
+    if (name.toLowerCase().indexOf(value) !== -1) return true;
+    var reg = findRegistered(name);
+    return !!(reg && reg.nickname &&
+      reg.nickname.toLowerCase().indexOf(value) !== -1);
   }).map(function (name) {
     /* The selected name stays visible as a highlighted chip:
        removing it on tap would let the click land on whatever
        control sits underneath (Bowl / Cancel / Record). */
     var selected = value !== "" && name.toLowerCase() === value;
-    return '<button type="button" class="chip' + (selected ? " on" : "") +
+    var regPlayer = findRegistered(name);
+    var nick = regPlayer && regPlayer.nickname &&
+      playerKey(regPlayer.nickname) !== playerKey(name)
+      ? ' <span style="opacity:.65">“' + esc(regPlayer.nickname) +
+        "”</span>" : "";
+    return '<button type="button" class="chip' +
+      (regPlayer ? " reg" : "") + (selected ? " on" : "") +
       '" data-act="chip" data-field="' +
       esc(opts.field) + '" data-name="' + esc(name) +
       '" aria-pressed="' + selected + '" aria-label="Use ' +
-      esc(name) + " for " + esc(opts.label) + '">' + esc(name) + "</button>";
+      esc(name) + (regPlayer ? " (registered Fun Cricket player)" : "") +
+      " for " + esc(opts.label) + '">' + esc(name) + nick + "</button>";
   }).join("");
 }
 /** Registry of live name-field configs so typing can refresh chips. */
@@ -6815,6 +8643,7 @@ function openSavedMatch(id) {
   var state = findSavedMatch(id);
   if (!state) return;
   match = state;
+  if (state.phase === "finished") maybeArchiveMatch(state);
   ui.view = "match";
   ui.tab = "score";
   ui.sheet = { kind: "none" };
@@ -6839,6 +8668,7 @@ function deleteSavedMatch(id) {
   }
   ui.notice = state.teamA + " vs " + state.teamB +
     " deleted from this device.";
+  markArchiveStatus(id, "deleted");
   saveLocal();
   if (match) beginLockCheck();
   render();
@@ -6887,7 +8717,7 @@ function importBackupText(text, sourceLabel) {
   if (!parsed || (parsed.matches.length === 0 &&
       parsed.quarantined.length === 0)) {
     ui.backupStatus = "That " + sourceLabel +
-      " could not be read as a Cricket Score Keeper backup — nothing was changed.";
+      " could not be read as a Fun Cricket backup — nothing was changed.";
     render();
     return;
   }
@@ -6956,6 +8786,26 @@ function importBackupText(text, sourceLabel) {
   } else if (!match) {
     match = sortedSavedMatches()[0] || null;
   }
+  if (parsed.playersData) {
+    var imported = sanitizePlayersData(parsed.playersData);
+    mergeRegistryData(imported.registry, imported.aliases,
+      imported.idAliases, Object.keys(imported.deletedIds));
+    Object.keys(imported.archives).forEach(function (id) {
+      var incomingArchive = imported.archives[id];
+      var localArchive = archiveCache[id];
+      if (!localArchive ||
+          String(incomingArchive.updatedAt || "") >
+            String(localArchive.updatedAt || "")) {
+        archiveCache[id] = incomingArchive;
+      }
+    });
+    mergeArchiveIndex(imported.index);
+    imported.queue.forEach(function (e) {
+      queueSync(e.kind, e.key, e.state);
+    });
+  }
+  seedRegistryFromMatches();
+  backfillArchives();
   ui.importText = "";
   ui.backupStatus = "Import complete: " + added + " added, " + updated +
     " updated, " + kept + " already up to date on this device. " +
@@ -6973,8 +8823,12 @@ function importBackupText(text, sourceLabel) {
 
 function homeHtml() {
   var h = '<main class="wrap home-wrap">';
-  h += '<section class="pitch hero"><h1>Score the match, hand it over anytime</h1>' +
-    "<p>Ball-by-ball cricket scoring with ICC rules. Every match gets its own " +
+  h += '<section class="pitch hero"><h1>🏏 Fun Cricket</h1>' +
+    "<p><strong>Score the match, hand it over anytime.</strong> " +
+    "One pool of registered players, divided into sides each game — " +
+    "every finished match adds to their career stats, whichever " +
+    "side they played for. Ball-by-ball scoring with ICC rules; " +
+    "every match gets its own " +
     "<strong>live link</strong> — share it and friends follow along ball by ball. " +
     "Tap <strong>Transfer scoring</strong> to send the scorebook to someone else; " +
     "they continue from exactly where you left off, publishing to the same live link. " +
@@ -6985,12 +8839,14 @@ function homeHtml() {
 
   if (ui.notice) h += '<p class="notice" role="status">' + esc(ui.notice) + "</p>";
 
+  h += homePlayersCardHtml();
   h += setupDraftHtml();
   h += savedMatchesHtml();
 
   h += '<section class="card" style="margin-top:16px;padding-top:14px;padding-bottom:16px">' +
     '<h2 style="font-size:18px">Start a new match</h2>' +
-    '<p class="small dim">Players per team, overs, toss with a spinning coin, then score ball by ball.' +
+    '<p class="small dim">Players per side, overs, toss with a spinning coin, then score ball by ball. ' +
+    'No teams to set up in advance — pick registered players (or type new names) as the game unfolds.' +
     (savedMatches.length
       ? ' Matches already saved above stay saved — starting a new one never replaces them.'
       : '') + '</p>' +
@@ -7166,10 +9022,12 @@ function wizardHtml() {
     var bowlName = battingFirst === "A" ? nameB : nameA;
     h += '<section class="card" style="margin-top:16px;padding-top:8px;padding-bottom:8px">' +
       '<p class="small dim">' + esc(batName) +
-      " bat first. Name the opening pair and the bowler who takes the new ball.</p>" +
-      regNameField({ label: "Striker (" + batName + ")", field: "wiz.striker", value: w.striker, suggestions: [], exclude: [w.nonStriker] }) +
-      regNameField({ label: "Non-striker / runner (" + batName + ")", field: "wiz.nonStriker", value: w.nonStriker, suggestions: [], exclude: [w.striker] }) +
-      regNameField({ label: "Opening bowler (" + bowlName + ")", field: "wiz.bowler", value: w.bowler, suggestions: [] }) +
+      " bat first. Name the opening pair and the bowler who takes the new ball. " +
+      "Outlined names are registered Fun Cricket players — tap one, or type a " +
+      "new name and it joins the pool when the match starts.</p>" +
+      regNameField({ label: "Striker (" + batName + ")", field: "wiz.striker", value: w.striker, suggestions: registeredNames(), exclude: [w.nonStriker, w.bowler], placeholder: "Registered player or new name" }) +
+      regNameField({ label: "Non-striker / runner (" + batName + ")", field: "wiz.nonStriker", value: w.nonStriker, suggestions: registeredNames(), exclude: [w.striker, w.bowler], placeholder: "Registered player or new name" }) +
+      regNameField({ label: "Opening bowler (" + bowlName + ")", field: "wiz.bowler", value: w.bowler, suggestions: registeredNames(), exclude: [w.striker, w.nonStriker], placeholder: "Registered player or new name" }) +
       "</section>";
   }
 
@@ -7282,13 +9140,20 @@ function wizStartMatch() {
   var nameB = w.teamB.trim() || "Team B";
   var tossWinner = w.tossResult === w.call ? w.caller : otherTeam(w.caller);
   var battingFirst = w.decision === "bat" ? tossWinner : otherTeam(tossWinner);
-  var s = w.striker.trim(), ns = w.nonStriker.trim(), bw = w.bowler.trim();
+  var s = canonicalPlayerName(w.striker),
+    ns = canonicalPlayerName(w.nonStriker),
+    bw = canonicalPlayerName(w.bowler);
   if (!s || !ns || !bw) {
     w.error = "Enter the striker, non-striker (runner) and opening bowler.";
     render(); return;
   }
   if (s.toLowerCase() === ns.toLowerCase()) {
     w.error = "Striker and non-striker must be two different players.";
+    render(); return;
+  }
+  if (bw.toLowerCase() === s.toLowerCase() ||
+      bw.toLowerCase() === ns.toLowerCase()) {
+    w.error = "The opening bowler can't also be batting — pick a different player.";
     render(); return;
   }
   var state = {
@@ -7318,6 +9183,7 @@ function wizStartMatch() {
     result: null,
     ended: null,
   };
+  ensureRegisteredPlayers([s, ns, bw]);
   registerPlayer(state, battingFirst, s);
   registerPlayer(state, battingFirst, ns);
   registerPlayer(state, otherTeam(battingFirst), bw);
@@ -7721,9 +9587,12 @@ function bowlerSheetHtml() {
   }
   h += '<p class="small dim nb-hint">🏥 beside a name = retired / unavailable this innings.</p>' +
     regNameField({
-      label: "Or type a bowler name", field: "nb.name", value: nb.name,
-      suggestions: playerSuggestions(state, current.bowlingTeam),
-      exclude: current.lastOverBowler ? [current.lastOverBowler] : [],
+      label: "Or pick another registered player / type a new name",
+      field: "nb.name", value: nb.name,
+      suggestions: playerSuggestions(state, current.bowlingTeam,
+        (current.lastOverBowler ? [current.lastOverBowler] : [])
+          .concat(current.bowlerRecency).concat(yetToBowl)),
+      placeholder: "Registered player or new name",
     });
   if (nb.error) h += '<p class="err" role="alert">' + esc(nb.error) + "</p>";
   h += '<div class="nb-actions">' +
@@ -7761,7 +9630,7 @@ function nbPlaceholderHtml(current) {
 function nbPick(candidate) {
   var current = currentInn(derivedNow());
   var state = match;
-  var trimmed = (candidate || "").trim();
+  var trimmed = canonicalPlayerName(candidate || "");
   if (!ui.nb) ui.nb = { forBalls: current.balls, name: "", error: "", bringBack: null };
   if (!trimmed) { ui.nb.error = "Pick or enter the next bowler."; render(); return; }
   var fig = current.bowlers.filter(function (b) {
@@ -7812,17 +9681,22 @@ function secondInningsHtml(current) {
     regNameField({
       label: "Striker (" + teamName(state, battingTeam) + ")", field: "si.striker",
       value: si.striker, suggestions: playerSuggestions(state, battingTeam),
-      exclude: [si.nonStriker],
+      exclude: [si.nonStriker, si.bowler],
+      placeholder: "Registered player or new name",
     }) +
     regNameField({
       label: "Non-striker / runner (" + teamName(state, battingTeam) + ")",
       field: "si.nonStriker", value: si.nonStriker,
-      suggestions: playerSuggestions(state, battingTeam), exclude: [si.striker],
+      suggestions: playerSuggestions(state, battingTeam),
+      exclude: [si.striker, si.bowler],
+      placeholder: "Registered player or new name",
     }) +
     regNameField({
       label: "Opening bowler (" + teamName(state, first.battingTeam) + ")",
       field: "si.bowler", value: si.bowler,
       suggestions: playerSuggestions(state, first.battingTeam),
+      exclude: [si.striker, si.nonStriker],
+      placeholder: "Registered player or new name",
     });
   if (si.error) h += '<p class="err" role="alert">' + esc(si.error) + "</p>";
   h += '<div style="display:flex;gap:8px;margin-top:8px">' +
@@ -8300,7 +10174,7 @@ function buildMatchPdfBlob() {
     var footer = "BT /F1 8 Tf 0.55 g 1 0 0 1 " + MARGIN + " 34 Tm (" +
       pdfEscape(state.teamA + " vs " + state.teamB) + ") Tj ET\n" +
       "BT /F1 8 Tf 0.55 g 1 0 0 1 " + (PAGE_W / 2 - 52) + " 34 Tm (" +
-      pdfEscape("Cricket Score Keeper " + appVersionText()) +
+      pdfEscape("Fun Cricket " + appVersionText()) +
       ") Tj ET\n" +
       "BT /F1 8 Tf 0.55 g 1 0 0 1 " + (RIGHT - 52) + " 34 Tm (Page " +
       (index + 1) + " of " + pages.length + ") Tj ET";
@@ -9434,6 +11308,7 @@ function matchHtml() {
       '<button type="button" class="text-btn" data-act="open-settings">🌧️ Overs / DLS settings</button>' +
       '<button type="button" class="text-btn" data-act="open-transfer">⇄ Transfer scoring</button>') +
     '<button type="button" class="text-btn" data-act="open-share">📡 Share live</button>' +
+    '<button type="button" class="text-btn" data-act="open-players">👥 Fun Cricket players</button>' +
     '<button type="button" class="text-btn" data-act="share-scorer">🏏 Share scorer app</button>' +
     (hapticsSupported
       ? '<button type="button" class="text-btn" data-act="toggle-haptics" ' +
@@ -9689,14 +11564,11 @@ function wicketSheetHtml() {
         : wk.type === "stumped" ? "Stumped by / keeper (optional)" : "Fielder (optional)",
       field: "wk.fielder", value: wk.fielder,
       suggestions: playerSuggestions(state, current.bowlingTeam),
+      placeholder: "Registered player or new name",
     });
   }
   if (!inningsEnds) {
     var hurt = current.batsmen.filter(function (b) { return b.retiredHurt; });
-    var hurtNames = hurt.map(function (b) { return b.name.toLowerCase(); });
-    var yetToBat = battingSuggestions.filter(function (name) {
-      return hurtNames.indexOf(name.toLowerCase()) === -1;
-    });
     function newBatChip(name, sub) {
       var selected = wk.newBatsman.trim().toLowerCase() ===
         name.toLowerCase();
@@ -9709,22 +11581,20 @@ function wicketSheetHtml() {
         "</button>";
     }
     body += '<p class="pick-label">New batsman' +
-      (yetToBat.length || hurt.length
-        ? ' <span class="dim">— tap to choose</span>' : "") + "</p>";
-    if (yetToBat.length || hurt.length) {
+      ' <span class="dim">— tap a registered player, or type a ' +
+      "new name to add them</span></p>";
+    if (hurt.length) {
       body += '<div class="pick-chips">' +
-        yetToBat.map(function (name) { return newBatChip(name, ""); })
-          .join("") +
         hurt.map(function (b) {
           return newBatChip(b.name, "🏥 retired hurt — resume");
         }).join("") + "</div>";
     }
     body += regNameField({
-      label: yetToBat.length || hurt.length
-        ? "Or type a name not listed" : "New batsman name",
+      label: "New batsman name",
       field: "wk.newBatsman", value: wk.newBatsman,
-      suggestions: [],
+      suggestions: battingSuggestions,
       exclude: [current.striker, current.nonStriker],
+      placeholder: "Registered player or new name",
     });
   } else {
     body += '<p style="font-weight:600;margin-top:12px">That\'s the end of the innings.</p>';
@@ -9763,8 +11633,12 @@ function wicketConfirm() {
     type: wk.type,
     outBatsman: wk.type === "runout" ? wk.outName : current.striker,
   };
-  if (wk.fielder.trim()) wicket.fielder = wk.fielder.trim();
-  if (!inningsEnds) wicket.newBatsman = wk.newBatsman.trim();
+  if (wk.fielder.trim()) {
+    wicket.fielder = canonicalPlayerName(wk.fielder);
+  }
+  if (!inningsEnds) {
+    wicket.newBatsman = canonicalPlayerName(wk.newBatsman);
+  }
   applyBall({
     batRuns: wk.type === "runout" && wk.extraType === null ? wk.completedRuns : wk.batRuns,
     extraType: wk.extraType,
@@ -9833,6 +11707,7 @@ function retireSheetHtml() {
         label: "Replacement batsman", field: "ret.replacement", value: ret.replacement,
         suggestions: battingSuggestions,
         exclude: [current.striker, current.nonStriker],
+        placeholder: "Registered player or new name",
       });
       if (hurtNames.length) {
         body += '<p class="small dim">Retired hurt and able to resume: ' +
@@ -9864,8 +11739,9 @@ function retireSheetHtml() {
     }
     body += regNameField({
       label: "Replacement bowler", field: "ret.replacement", value: ret.replacement,
-      suggestions: playerSuggestions(state, current.bowlingTeam),
-      exclude: [state.currentBowler],
+      suggestions: playerSuggestions(state, current.bowlingTeam,
+        [state.currentBowler].concat(current.bowlerRecency)),
+      placeholder: "Registered player or new name",
     });
     if (ret.error) body += '<p class="err" role="alert">' + esc(ret.error) + "</p>";
     body += '<button type="button" class="btn btn-accent btn-block" data-act="ret-confirm-bowler" ' +
@@ -9892,7 +11768,7 @@ function retireConfirmBatsman() {
     render(); return;
   }
   applyRetireBatsman(batsmanName, ret.mode,
-    inningsEnds ? undefined : ret.replacement.trim());
+    inningsEnds ? undefined : canonicalPlayerName(ret.replacement));
 }
 
 function retireConfirmBowler() {
@@ -9912,7 +11788,8 @@ function retireConfirmBowler() {
       match.maxOversPerBowler + " overs.";
     render(); return;
   }
-  applyRetireBowler(match.currentBowler, ret.replacement.trim());
+  applyRetireBowler(match.currentBowler,
+    canonicalPlayerName(ret.replacement));
 }
 
 /* Transfer QR code, generated on-device from the exact transfer
@@ -10587,6 +12464,8 @@ function render() {
   var html;
   if (ui.view === "wizard") html = wizardHtml();
   else if (ui.view === "match" && match) html = matchHtml();
+  else if (ui.view === "players") html = playersHtml();
+  else if (ui.view === "register") html = registerHtml();
   else html = homeHtml();
   html += sheetHtml();
   lastRenderedSheetKind = ui.sheet.kind;
@@ -10668,6 +12547,11 @@ document.addEventListener("input", function (e) {
       btn.disabled = !valid;
       btn.textContent = "Record " + (valid ? n : "—") + " runs";
     }
+    return;
+  }
+  if (field === "playerSearch") {
+    var listBox = document.querySelector("[data-players-list]");
+    if (listBox) listBox.innerHTML = playersListHtml();
     return;
   }
   var cfg = nameFieldConfigs[field];
@@ -11004,6 +12888,12 @@ document.addEventListener("touchmove", function (e) {
 /* Wicket markers on the runs graph are focusable SVG groups;
    Enter / Space selects them like a tap. */
 document.addEventListener("keydown", function (e) {
+  if (e.key === "Enter" && e.target.getAttribute &&
+      e.target.getAttribute("data-field") === "reg.nickname") {
+    e.preventDefault();
+    submitRegistration();
+    return;
+  }
   if (e.key === "Escape" && ui.qrFull) {
     ui.qrFull = false; render(); return;
   }
@@ -11216,6 +13106,134 @@ document.addEventListener("click", function (e) {
       maybeOpenBowlerSheet(); render(); break;
     case "go-home":
       ui.view = "home"; ui.sheet = { kind: "none" }; render(); break;
+    /* Fun Cricket players + registration */
+    case "open-players":
+      if (ui.view === "match") ui.playersReturn = "match";
+      else if (ui.view !== "players") ui.playersReturn = "home";
+      ui.view = "players";
+      ui.sheet = { kind: "none" };
+      ui.playerDetailId = "";
+      ui.playersStatus = "";
+      ensureRegisterShortUrl();
+      loadPlayerBackend();
+      render(); break;
+    case "players-back":
+      ui.view = ui.playersReturn === "match" && match
+        ? "match" : "home";
+      ui.playerDetailId = "";
+      render(); break;
+    case "players-refresh":
+      flushSyncQueue();
+      loadPlayerBackend();
+      render(); break;
+    case "share-register":
+      shareRegisterLink(); break;
+    case "player-add": {
+      var addResult = addRegisteredPlayer(ui.newPlayerName, "", "", "");
+      if (addResult.error) {
+        ui.playersStatus = addResult.error;
+      } else if (addResult.duplicate) {
+        ui.playersStatus = addResult.duplicate.name +
+          " is already registered — no duplicate added.";
+      } else {
+        ui.playersStatus = "✓ " + addResult.player.name +
+          " registered for Fun Cricket.";
+        ui.newPlayerName = "";
+      }
+      render(); break;
+    }
+    case "players-sort":
+      ui.playersSort = el.getAttribute("data-value"); render(); break;
+    case "player-open": {
+      ui.playerDetailId = el.getAttribute("data-id") || "";
+      var opened = registeredById(ui.playerDetailId);
+      ui.renamePlayerName = opened ? opened.name : "";
+      ui.mergeConfirmId = "";
+      ui.deletePlayerConfirm = false;
+      ui.playersStatus = "";
+      scrollTopPending = true;
+      render(); break;
+    }
+    case "player-back":
+      ui.playerDetailId = ""; ui.mergeConfirmId = "";
+      ui.deletePlayerConfirm = false; render(); break;
+    case "player-register-name": {
+      var regName = el.getAttribute("data-name") || "";
+      ensureRegisteredPlayers([regName]);
+      var nowReg = findRegistered(regName);
+      if (nowReg) {
+        ui.playerDetailId = nowReg.id;
+        ui.renamePlayerName = nowReg.name;
+      }
+      render(); break;
+    }
+    case "player-rename": {
+      var renameErr = renameRegisteredPlayer(
+        el.getAttribute("data-id"), ui.renamePlayerName);
+      ui.playersStatus = renameErr ||
+        "✓ Name saved — stats stay with this player.";
+      if (!renameErr) {
+        var renamed = registeredById(el.getAttribute("data-id"));
+        if (renamed) ui.renamePlayerName = renamed.name;
+      }
+      render(); break;
+    }
+    case "player-style":
+      setPlayerStyle(el.getAttribute("data-id"),
+        el.getAttribute("data-field"),
+        el.getAttribute("data-value"));
+      render(); break;
+    case "player-merge-ask":
+      ui.mergeConfirmId = el.getAttribute("data-id"); render(); break;
+    case "player-merge-cancel":
+      ui.mergeConfirmId = ""; render(); break;
+    case "player-merge-confirm": {
+      var mergeTargetId = el.getAttribute("data-id");
+      var mergeSource = registeredById(ui.playerDetailId);
+      var mergeTarget = registeredById(mergeTargetId);
+      if (mergeSource && mergeTarget &&
+          mergeRegisteredPlayers(mergeSource.id, mergeTarget.id)) {
+        ui.playerDetailId = mergeTarget.id;
+        ui.renamePlayerName = mergeTarget.name;
+        ui.playersStatus = "✓ " + mergeSource.name +
+          " merged into " + mergeTarget.name +
+          " — stats combined.";
+      }
+      ui.mergeConfirmId = "";
+      render(); break;
+    }
+    case "player-delete-ask":
+      ui.deletePlayerConfirm = true; render(); break;
+    case "player-delete-cancel":
+      ui.deletePlayerConfirm = false; render(); break;
+    case "player-delete-confirm": {
+      var removed = registeredById(el.getAttribute("data-id"));
+      if (deleteRegisteredPlayer(el.getAttribute("data-id"))) {
+        ui.playersStatus = (removed ? removed.name : "Player") +
+          " removed from the registry.";
+      }
+      ui.playerDetailId = "";
+      ui.deletePlayerConfirm = false;
+      render(); break;
+    }
+    case "reg-style": {
+      if (!ui.reg) ui.reg = { name: "", nickname: "",
+        battingStyle: "", bowlingStyle: "", error: "",
+        doneName: "", duplicateName: "", submitting: false };
+      var regField = el.getAttribute("data-field");
+      var regValue = el.getAttribute("data-value");
+      ui.reg[regField] = ui.reg[regField] === regValue
+        ? "" : regValue;
+      render(); break;
+    }
+    case "register-submit":
+      submitRegistration(); break;
+    case "register-another":
+      ui.reg = { name: "", nickname: "", battingStyle: "",
+        bowlingStyle: "", error: "", doneName: "",
+        duplicateName: "", submitting: false };
+      ui.view = "register";
+      render(); break;
     case "open-saved":
       openSavedMatch(el.getAttribute("data-id")); break;
     case "delete-match":
@@ -11458,13 +13476,21 @@ document.addEventListener("click", function (e) {
     case "nb-confirm": nbPick(ui.nb ? ui.nb.name : ""); break;
     case "si-start": {
       var si = ui.si;
-      if (!si.striker.trim() || !si.nonStriker.trim() || !si.bowler.trim()) {
+      var siS = canonicalPlayerName(si.striker),
+        siNs = canonicalPlayerName(si.nonStriker),
+        siBw = canonicalPlayerName(si.bowler);
+      if (!siS || !siNs || !siBw) {
         si.error = "Enter the openers and the opening bowler."; render(); break;
       }
-      if (si.striker.trim().toLowerCase() === si.nonStriker.trim().toLowerCase()) {
+      if (siS.toLowerCase() === siNs.toLowerCase()) {
         si.error = "Striker and non-striker must be two different players."; render(); break;
       }
-      startSecondInnings(si.striker.trim(), si.nonStriker.trim(), si.bowler.trim());
+      if (siBw.toLowerCase() === siS.toLowerCase() ||
+          siBw.toLowerCase() === siNs.toLowerCase()) {
+        si.error = "The opening bowler can't also be batting — pick a different player.";
+        render(); break;
+      }
+      startSecondInnings(siS, siNs, siBw);
       break;
     }
     case "chip": {
@@ -11582,7 +13608,7 @@ document.addEventListener("click", function (e) {
     case "share-scorer":
       if (navigator.share) {
         navigator.share({
-          title: "Cricket Score Keeper",
+          title: "Fun Cricket",
           text: scorerShareText(),
         }).catch(function () { /* user dismissed the share sheet */ });
       } else {
@@ -11683,6 +13709,9 @@ function loadTransferred(payload, fromPaste) {
       ? "You already have a newer copy of this match on this device — kept it, nothing was rolled back."
       : "";
     ui.pasteLink = "";
+    ensureRegisteredPlayers(collectMatchNames(match),
+      { silent: true });
+    if (match.phase === "finished") maybeArchiveMatch(match);
     saveLocal();
     // Hash state wins on first load; clear it so refresh resumes the
     // latest scored state from localStorage, not this snapshot.
@@ -11716,13 +13745,29 @@ function init() {
      manifest shortcuts open ./?action=new-match. Saved matches are
      kept; an unfinished setup draft resumes instead of restarting. */
   var action = null;
-  try { action = new URLSearchParams(location.search).get("action"); }
-  catch (e) { /* no query string — plain launch */ }
+  var registerParam = null;
+  try {
+    var params = new URLSearchParams(location.search);
+    action = params.get("action");
+    registerParam = params.get("register");
+  } catch (e) { /* no query string — plain launch */ }
   if (hashMatch) {
     ui.notice = "Loading your transferred match…";
     render();
     loadTransferred(hashMatch[1], false);
+    loadPlayerBackend();
     return;
+  }
+  if (registerParam !== null) {
+    /* Public registration link (?register=1): land on the form,
+       whatever screen was last open on this phone. */
+    ui.view = "register";
+    ui.sheet = { kind: "none" };
+    if (!ui.reg || ui.reg.doneName || ui.reg.duplicateName) {
+      ui.reg = { name: "", nickname: "", battingStyle: "",
+        bowlingStyle: "", error: "", doneName: "",
+        duplicateName: "", submitting: false };
+    }
   }
   if (action === "new-match") {
     try {
@@ -11739,8 +13784,15 @@ function init() {
     ui.notice = "Saved data on this device could not be read. A copy has " +
       "been preserved untouched — import a backup below to restore your matches.";
   }
+  /* Fun Cricket: seed the pool from matches already on this
+     phone (today's game included) and archive finished ones,
+     then merge with the team sheet in the background. */
+  seedRegistryFromMatches();
+  backfillArchives();
   render(); // exact screen: scoring / tab / sheet / wizard step
   saveLocal(); // heal + migrate to the v2 envelope right away
+  loadPlayerBackend();
+  ensureRegisterShortUrl();
   if (match) beginLockCheck(); // resume scoring, or watching if handed over
   if (restoreTransferSheet && match && ui.view === "match") {
     restoreTransferSheet = false;
