@@ -183,6 +183,7 @@
   --dim:#5b7264; --border:#cfddd0; --accent:#0b6e3f; --on-accent:#ffffff;
   --pitch:#0b3d2a; --pitch-2:#0f4a33; --chalk:#f4f7f2; --gold:#e8b33d;
   --wicket:#d64545; --radius:14px;
+  --retire-bg:#fdecec; --retire-text:#8f1d1d; --retire-border:#c93a3a;
   /* Visible area above the on-screen keyboard, kept in sync from
      JS via visualViewport (height + offsetTop). iOS Safari does
      not shrink dvh / the layout viewport for the keyboard, so
@@ -195,6 +196,7 @@
     --bg:#071f16; --surface:#0d2f21; --surface-2:#123a29; --text:#f0f5ee;
     --dim:#9db8a8; --border:#1e4a36; --accent:#2fae66; --on-accent:#04150c;
     --pitch:#0a3524; --pitch-2:#0f4a33;
+    --retire-bg:#4a1717; --retire-text:#ffd9d9; --retire-border:#ff8a80;
   }
 }
 *{box-sizing:border-box}
@@ -332,8 +334,18 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
 .pad .wicket-btn{background:var(--wicket);color:#fff;font-size:17px}
 .pad .plain-btn{border:1px solid var(--border);background:var(--surface)}
 .pad .plain-btn:disabled{opacity:.4}
-.retire-btn{width:100%;margin-top:8px;border:1px dashed var(--border);border-radius:var(--radius);
-  padding:12px;font-weight:600;color:var(--dim);min-height:48px}
+/* Retire pair sits directly above the scoring keypad, in the
+   row the old single dashed button occupied at the pad's foot,
+   so the single-glance portrait height is unchanged. Solid
+   tint + strong border + bold label: visible at a glance and
+   unmistakable next to the run/extras buttons. */
+.retire-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.retire-btn{display:flex;align-items:center;justify-content:center;gap:6px;
+  border:2px solid var(--retire-border);border-radius:var(--radius);
+  background:var(--retire-bg);color:var(--retire-text);
+  padding:10px 6px;min-height:52px;text-align:center;line-height:1.15;
+  font-family:var(--font-display);font-weight:800;font-size:16px}
+.retire-btn:active{filter:brightness(.94)}
 .end-match-btn{width:100%;margin-top:16px;border:1px solid var(--wicket);border-radius:var(--radius);
   padding:14px;font-family:var(--font-display);font-weight:800;color:var(--wicket);
   background:var(--surface);min-height:52px}
@@ -567,6 +579,7 @@ td,th{overflow-wrap:anywhere}
   .run-btn{min-height:58px;padding:14px 0;font-size:22px}
   .pad .extras button{min-height:48px;font-size:13px;padding:10px 0}
   .pad .row3 button{min-height:52px;font-size:14px;padding:12px 2px}
+  .retire-btn{font-size:14px;gap:4px}
 }
 @container (min-width:500px){
   .pad .runs{grid-template-columns:repeat(6,1fr)}
@@ -673,7 +686,7 @@ td,th{overflow-wrap:anywhere}
   .run-btn{min-height:52px;padding:10px 0}
   .pad .extras button{min-height:44px;padding:9px 2px}
   .pad .row3 button{min-height:48px;padding:10px 4px}
-  .retire-btn{min-height:44px;padding:9px}
+  .retire-btn{min-height:48px;padding:8px 6px}
   .local-note{font-size:12px;margin-top:6px}
   .coin-scene{width:96px;height:96px;margin:12px auto}
   .sheet{max-height:min(94dvh,var(--vv-height,100dvh))}
@@ -945,7 +958,7 @@ td,th{overflow-wrap:anywhere}
   .pad .extras button{height:clamp(48px,7.5svh,64px);min-height:48px;padding:0 2px;font-size:15px}
   .pad .row3{gap:8px;margin-top:8px}
   .pad .row3 button{height:clamp(52px,8svh,68px);min-height:52px;padding:0 4px}
-  .retire-btn{height:48px;min-height:44px;margin-top:8px;padding:0;font-size:14px}
+  .retire-btn{height:52px;min-height:48px;padding:6px 4px;font-size:15px}
   /* Over done: the picker is a popup; behind it a compact card
      takes the keypad's place so it can be reopened anytime. */
   .nb-placeholder{margin-top:auto;padding:14px}
@@ -968,7 +981,7 @@ td,th{overflow-wrap:anywhere}
   .run-btn{height:clamp(52px,10svh,76px);min-height:52px;font-size:24px}
   .pad .extras button{height:clamp(46px,6.5svh,54px);min-height:46px}
   .pad .row3 button{height:clamp(50px,7svh,58px);min-height:50px}
-  .retire-btn{height:44px}
+  .retire-btn{height:48px;min-height:48px}
 }
 
 /* ---- Wagon wheel, pitch map, win probability, analysis ---- */
@@ -1090,15 +1103,18 @@ td,th{overflow-wrap:anywhere}
   .winbar{margin-top:7px}
   .winbar-track{height:22px;font-size:12px}
   .winbar-cap{margin-top:2px;font-size:11px}
-  .run-btn{height:clamp(50px,10.2svh,96px);min-height:50px}
+  /* Retire pair (52px) replaces the old 44px dashed button;
+     the two run rows each give back 4px so the glance height
+     — and the keypad position after every ball — is unchanged. */
+  .run-btn{height:clamp(48px,9.8svh,92px);min-height:48px}
   .pad .extras button{height:clamp(44px,6.1svh,58px);min-height:44px}
   .pad .row3 button{height:clamp(48px,6.6svh,62px);min-height:48px}
   .scorebug .time-line{margin-top:4px;font-size:12px}
-  .retire-btn{height:44px}
+  .retire-btn{height:52px}
 }
 @media (max-width:699px) and (orientation:portrait) and (max-height:740px){
   .winbar-track{height:20px}
-  .run-btn{height:clamp(48px,9svh,68px);min-height:48px}
+  .run-btn{height:clamp(46px,8.6svh,64px);min-height:46px}
   .pad .extras button{height:clamp(42px,5.8svh,50px);min-height:42px}
   .pad .row3 button{height:clamp(46px,6.4svh,54px);min-height:46px}
 }
@@ -1227,7 +1243,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.16";
+var APP_VERSION = "v2.17";
 var APP_VERSION_DATE = "Dec 13, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -10637,6 +10653,16 @@ function scoringPadHtml(current, totalEvents) {
   if (current.freeHit) {
     h += '<p class="freehit-note">Free hit — the batsman can only be run out on this ball.</p>';
   }
+  /* Retire actions up front, directly above the keypad and
+     under the batsmen/bowler line — not buried below the pad.
+     Same fixed-height row on every ball, so nothing jumps. */
+  h += '<div class="retire-row">' +
+    '<button type="button" class="retire-btn" data-act="sheet" data-sheet="retire" data-retire="batsman" ' +
+    'aria-label="Retire batsman — ' + esc(current.striker) + " or " + esc(current.nonStriker) +
+    '"><span aria-hidden="true">🏥</span> Retire batsman</button>' +
+    '<button type="button" class="retire-btn" data-act="sheet" data-sheet="retire" data-retire="bowler" ' +
+    'aria-label="Retire bowler — ' + esc(match.currentBowler || "") +
+    '"><span aria-hidden="true">🏥</span> Retire bowler</button></div>';
   h += '<div class="runs">' +
     [0, 1, 2, 3].map(function (r) {
       return '<button type="button" class="run-btn tnum" data-act="ball" data-runs="' + r +
@@ -10655,7 +10681,6 @@ function scoringPadHtml(current, totalEvents) {
     '<button type="button" class="plain-btn" data-act="sheet" data-sheet="custom">Overthrow / 7+…</button>' +
     '<button type="button" class="plain-btn" data-act="undo"' +
     (totalEvents > 0 ? "" : " disabled") + ">↩ Undo ball</button></div>";
-  h += '<button type="button" class="retire-btn" data-act="sheet" data-sheet="retire">🏥 Retire batsman / bowler…</button>';
   h += "</section>";
   return h;
 }
@@ -13709,6 +13734,7 @@ function render() {
           act: active.getAttribute("data-act"),
           runs: active.getAttribute("data-runs"),
           sheet: active.getAttribute("data-sheet"),
+          retire: active.getAttribute("data-retire"),
         };
       }
     } catch (e) { /* older browser: no refocus */ }
@@ -13771,7 +13797,8 @@ function render() {
     if (refocus) {
       var sel = '[data-act="' + refocus.act + '"]' +
         (refocus.runs != null ? '[data-runs="' + refocus.runs + '"]' : "") +
-        (refocus.sheet != null ? '[data-sheet="' + refocus.sheet + '"]' : "");
+        (refocus.sheet != null ? '[data-sheet="' + refocus.sheet + '"]' : "") +
+        (refocus.retire != null ? '[data-retire="' + refocus.retire + '"]' : "");
       var next = document.querySelector(sel);
       if (next) {
         try { next.focus({ preventScroll: true }); }
@@ -14866,7 +14893,11 @@ document.addEventListener("click", function (e) {
     case "sheet": {
       var kind = el.getAttribute("data-sheet");
       if (kind === "wicket") openWicketSheet(null, 0, 0);
-      else if (kind === "retire") { ui.ret = null; ui.sheet = { kind: "retire" }; render(); }
+      else if (kind === "retire") {
+        ui.ret = { who: el.getAttribute("data-retire") === "bowler" ? "bowler" : null,
+          mode: "hurt", replacement: "", error: "" };
+        ui.sheet = { kind: "retire" }; render();
+      }
       else if (kind === "custom") { ui.customRuns = "5"; ui.sheet = { kind: "custom" }; render(); }
       else {
         ui.extrasSel = kind === "wide" || kind === "noball" ? 0 : 1;
