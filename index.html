@@ -1020,7 +1020,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.0";
+var APP_VERSION = "v2.1";
 var APP_VERSION_DATE = "Dec 12, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -5748,6 +5748,18 @@ function playerSuggestions(state, relevantTeam, excludeNames) {
 function derivedNow() { return deriveMatch(match); }
 function currentInn(d) { return d.innings[d.innings.length - 1]; }
 
+/* Picking the next bowler, the incoming batsman after a wicket, or
+   a retired player's replacement ends a sheet the scorer may have
+   scrolled down to (or typed in, with the keyboard up). Land back
+   at the top of the Score tab so scoring continues without a
+   manual scroll. render() normally preserves the scroll position
+   across re-renders; this flag overrides that for one render. */
+var scrollTopPending = false;
+function scrollToScoringTop() {
+  ui.tab = "score";
+  scrollTopPending = true;
+}
+
 function applyBall(partial) {
   if (!match || match.phase !== "live") return;
   var d0 = derivedNow();
@@ -5806,6 +5818,9 @@ function applyBall(partial) {
     ui.shot = null;
   }
   ui.sheet = { kind: overDone ? "bowler" : ui.shot ? "shot" : "none" };
+  /* Wicket + new batsman chosen: back to the top to keep scoring
+     (behind the bowler / shot-map sheet if one follows). */
+  if (partial.wicket && partial.wicket.newBatsman) scrollToScoringTop();
   haptic(partial.wicket ? HAPTIC.wicket
     : overDone ? HAPTIC.over
     : partial.batRuns >= 4 || partial.extraRuns >= 4 ? HAPTIC.boundary
@@ -5869,6 +5884,8 @@ function applyRetireBatsman(name, mode, newBatsman) {
     next.phase = "inningsBreak";
   }
   ui.sheet = { kind: "none" };
+  /* Replacement batsman chosen: back to the top to keep scoring. */
+  scrollToScoringTop();
   update(next);
 }
 
@@ -5886,6 +5903,8 @@ function applyRetireBowler(name, replacement) {
   /* Marking a bowler retired from the next-bowler popup keeps the
      popup open; a replacement from the retire sheet closes it. */
   ui.sheet = { kind: !replacement && needsBowlerNow() ? "bowler" : "none" };
+  /* Replacement bowler chosen: back to the top to keep scoring. */
+  if (replacement) scrollToScoringTop();
   update(next);
 }
 
@@ -6030,6 +6049,8 @@ function pickNextBowler(name) {
   ui.nb = null;
   /* A shot map deferred by the over-complete popup comes next. */
   ui.sheet = { kind: ui.shot ? "shot" : "none" };
+  /* New bowler chosen: back to the top to keep scoring. */
+  scrollToScoringTop();
   update(next);
 }
 
@@ -10453,10 +10474,14 @@ function render() {
   }
   /* Scoring a ball re-renders the whole screen; keep the view
      exactly where it was so the keypad never jumps under the
-     scorer's thumb. Switching view/tab starts at the top. */
+     scorer's thumb. Switching view/tab starts at the top, as
+     does picking a new bowler / batsman / replacement
+     (scrollToScoringTop). */
+  var wantTop = scrollTopPending;
+  scrollTopPending = false;
   var key = ui.view + "|" + ui.tab;
   var sameScreen = key === lastRenderKey;
-  var scrollY = window.scrollY || 0;
+  var scrollY = wantTop ? 0 : (window.scrollY || 0);
   var active = document.activeElement;
   var refocus = null;
   if (sameScreen && active && active.getAttribute &&
@@ -10480,7 +10505,7 @@ function render() {
   var sheetScroll = sheetEl && lastRenderedSheetKind === ui.sheet.kind
     ? sheetEl.scrollTop : 0;
   var sideEl = document.querySelector(".pane-side");
-  var sideScroll = sideEl ? sideEl.scrollTop : 0;
+  var sideScroll = wantTop ? 0 : (sideEl ? sideEl.scrollTop : 0);
   var html;
   if (ui.view === "wizard") html = wizardHtml();
   else if (ui.view === "match" && match) html = matchHtml();
@@ -10511,6 +10536,14 @@ function render() {
     }
   } else if (scrollY) {
     window.scrollTo(0, 0);
+  }
+  if (wantTop) {
+    window.scrollTo(0, 0);
+    /* The name keyboard dismissing (or the sheet closing) can
+       restore the old offset a frame later on iOS — re-assert
+       the top once that settles. */
+    requestAnimationFrame(function () { window.scrollTo(0, 0); });
+    setTimeout(function () { window.scrollTo(0, 0); }, 80);
   }
   syncWakeLock();
   scheduleSave(); // exact screen autosaved (debounced <=200ms)
