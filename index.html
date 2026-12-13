@@ -335,7 +335,6 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
   padding:14px;font-family:var(--font-display);font-weight:800;color:var(--text);
   background:var(--surface);min-height:52px}
 .scorebug .dls-line{color:var(--gold);font-weight:800;font-size:14px;margin:4px 0 0}
-.popup-stats .dls-line{color:var(--gold);font-weight:800;font-size:13px;margin:4px 0 0}
 .cfg-preview{border:2px solid var(--gold);border-radius:var(--radius);
   background:var(--surface);padding:12px 14px;margin-top:16px}
 .cfg-preview p{margin:4px 0}
@@ -740,37 +739,37 @@ td,th{overflow-wrap:anywhere}
    ================================================================ */
 .glance{display:contents}
 .head-extra,.controls-extra{min-width:0}
-.scorebug .bat-grid,.popup-stats .bat-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px}
-.scorebug .bat,.popup-stats .bat{min-width:0}
-.scorebug .bat .nm,.popup-stats .bat .nm{display:block;font-weight:700;white-space:nowrap;
+.scorebug .bat-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px}
+.scorebug .bat{min-width:0}
+.scorebug .bat .nm{display:block;font-weight:700;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis}
-.scorebug .bat.on .nm,.popup-stats .bat.on .nm{color:var(--gold)}
-.scorebug .bat .fig,.popup-stats .bat .fig{display:block;font-size:13px;opacity:.85}
-.scorebug .bowl-line,.popup-stats .bowl-line{display:flex;flex-wrap:wrap;gap:2px 14px;
+.scorebug .bat.on .nm{color:var(--gold)}
+.scorebug .bat .fig{display:block;font-size:13px;opacity:.85}
+.scorebug .bowl-line{display:flex;flex-wrap:wrap;gap:2px 14px;
   justify-content:space-between;margin-top:8px}
-.scorebug .bowl-line .pship,.popup-stats .bowl-line .pship{opacity:.85}
+.scorebug .bowl-line .pship{opacity:.85}
 .scorebug-foot{display:flex;align-items:center;gap:10px;margin-top:10px}
 .scorebug-foot .this-over{flex:1;min-width:0;margin-top:0;min-height:28px}
 .scorebug-foot .swap-btn{margin-top:0;flex-shrink:0}
 .nb-actions{display:flex;gap:8px;margin-top:8px}
-/* Over-complete / wicket popups: basic game stats at the top of
-   the sheet, big tap targets below, confirm stuck to the foot so
-   it stays in thumb reach; the sheet title (and its close button)
-   sticks to the top while the choices scroll. */
+/* Popups (next bowler / wicket / settings): just the score and
+   overs in one compact line at the top, so the player choices
+   and other options get the maximum screen. Big tap targets
+   below, confirm stuck to the foot so it stays in thumb reach;
+   the sheet title (and its close button) sticks to the top
+   while the choices scroll. Full stats stay on the Score tab
+   behind the popup. */
 .sheet-head{position:sticky;top:0;z-index:3;background:var(--bg);
   padding:6px 0}
 .popup-stats{background:var(--pitch);color:var(--chalk);
-  border-radius:var(--radius);padding:12px 14px;margin-top:10px}
-.popup-stats .line1{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
-.popup-stats .team{font-family:var(--font-display);font-size:16px;font-weight:800;
+  border-radius:var(--radius);padding:8px 12px;margin-top:8px}
+.popup-stats .line1{display:flex;flex-wrap:nowrap;align-items:baseline;gap:2px 10px}
+.popup-stats .team{font-family:var(--font-display);font-size:15px;font-weight:800;
   min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.popup-stats .score{font-family:var(--font-display);font-size:30px;font-weight:900;line-height:1.1}
-.popup-stats .overs{font-size:15px;opacity:.85}
-.popup-stats .sub{margin:2px 0 0;font-size:13px;opacity:.88}
-.popup-stats .pair{margin-top:8px;font-size:14px}
-.popup-stats .bat .fig{font-size:12px}
-.popup-stats .this-over{margin-top:8px}
-.pick-label{margin:16px 0 0;font-weight:800;font-size:15px;
+.popup-stats .score{font-family:var(--font-display);font-size:24px;font-weight:900;
+  line-height:1.1;white-space:nowrap;flex-shrink:0}
+.popup-stats .overs{font-size:14px;opacity:.85;white-space:nowrap;flex-shrink:0}
+.pick-label{margin:12px 0 0;font-weight:800;font-size:15px;
   font-family:var(--font-display)}
 .pick-label .dim{font-weight:600;font-size:13px}
 .out-line{margin:12px 0 0;font-size:15px}
@@ -780,7 +779,7 @@ td,th{overflow-wrap:anywhere}
 .chip .sub{display:block;font-size:12px;font-weight:600;opacity:.8}
 .sheet-actions{position:sticky;bottom:0;background:var(--bg);
   display:flex;gap:8px;padding:10px 0 2px;margin-top:16px}
-.sheet .next-bowler{margin-top:12px;padding:14px}
+.sheet .next-bowler{margin-top:8px;padding:12px}
 .sheet .nb-actions{position:sticky;bottom:0;background:var(--surface);
   padding:10px 0 2px}
 /* Decluttered live sharing: a small indicator in the top bar
@@ -908,7 +907,7 @@ td,th{overflow-wrap:anywhere}
 .zone-list li:first-child{border-top:none}
 .analysis-card{padding-top:14px;padding-bottom:16px}
 /* Over / crease timing + app version footer */
-.scorebug .time-line,.popup-stats .time-line{margin:6px 0 0;font-size:13px;
+.scorebug .time-line{margin:6px 0 0;font-size:13px;
   font-weight:700;color:var(--gold)}
 .live-timer{font-variant-numeric:tabular-nums}
 .timing-summary{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
@@ -1020,7 +1019,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.1";
+var APP_VERSION = "v2.2";
 var APP_VERSION_DATE = "Dec 12, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -7473,96 +7472,24 @@ function enforceBowlerPopup() {
 function maybeOpenBowlerSheet() {
   ui.bowlerDismissedKey = "";
 }
-/** Ball labels of the over that just finished (thisOver resets at
-    the boundary, so walk the events back over 6 legal balls). */
-function completedOverBalls() {
-  var inn = match.innings[match.innings.length - 1];
-  var balls = [], legal = 0;
-  for (var i = inn.events.length - 1; i >= 0 && legal < 6; i--) {
-    var ev = inn.events[i];
-    if (!ev || ev.type) continue;
-    balls.unshift(ballLabel(ev));
-    if (ev.extraType !== "wide" && ev.extraType !== "noball") legal += 1;
-  }
-  return balls;
-}
 /**
- * Basic game stats at the top of the over-complete and wicket
- * popups: score/wickets, overs, CRR (target / need / RRR in a
- * chase), both batsmen with strike rates, the bowler's figures,
- * the partnership and the over's balls — the scorer never has to
- * close the popup to check the game state.
+ * Popup header: just the score and overs in one compact line, so
+ * selecting the next player (and the other options) gets the
+ * maximum screen. Batsmen, bowler figures, run rates, target,
+ * partnership, this-over balls and timings all stay on the Score
+ * tab behind the popup.
  */
-function popupStatsHtml(d, current, opts) {
-  var state = match;
-  function batCell(name, onStrike) {
-    var fig = current.batsmen.filter(function (b) {
-      return b.name === name;
-    })[0];
-    var sr = fig && fig.balls > 0 ? Math.round(fig.runs / fig.balls * 100) : 0;
-    return '<span class="bat' + (onStrike ? " on" : "") + '">' +
-      '<span class="nm">' + esc(name) + (onStrike ? " *" : "") + "</span>" +
-      '<span class="fig">' +
-      (fig ? fig.runs + " (" + fig.balls + "b) SR" + sr +
-        creaseTimeHtml(fig) : "") +
-      "</span></span>";
-  }
-  var sub;
-  if (current.number === 1) {
-    sub = "Innings 1 · CRR " + d.runRate.toFixed(2) +
-      " · extras " + current.extras.total;
-  } else {
-    sub = (d.dls && d.dls.active ? "DLS target " : "Target ") + d.target +
-      " · need " +
-      Math.max(0, (d.target || 0) - current.runs) +
-      " off " + (d.ballsRemaining || 0) + " balls · RRR " +
-      (d.requiredRunRate != null ? d.requiredRunRate.toFixed(2) : "—") +
-      " · CRR " + d.runRate.toFixed(2);
-  }
-  var bowlerFig = opts.bowlerName ? current.bowlers.filter(function (b) {
-    return b.name === opts.bowlerName;
-  })[0] : null;
-  var pship = current.partnerships[current.partnerships.length - 1];
-  return '<section class="popup-stats" aria-label="Match stats">' +
+function popupScoreHtml(current) {
+  return '<section class="popup-stats" aria-label="Score">' +
     '<div class="line1"><span class="team">' +
-    esc(teamName(state, current.battingTeam)) + "</span>" +
+    esc(teamName(match, current.battingTeam)) + "</span>" +
     '<span class="score tnum">' + current.runs + "/" + current.wickets +
     "</span>" +
     '<span class="overs tnum">(' + current.oversText + "/" +
-    fmtAllocOvers(current.allocOvers) + " ov)</span>" +
-    (current.freeHit && state.phase === "live"
-      ? '<span class="freehit">FREE HIT</span>' : "") + "</div>" +
-    '<p class="sub tnum">' + esc(sub) + "</p>" +
-    (dlsLineText(state, d, current)
-      ? '<p class="dls-line tnum">' +
-        esc(dlsLineText(state, d, current)) + "</p>" : "") +
-    '<div class="pair tnum"><div class="bat-grid">' +
-    batCell(current.striker, true) +
-    batCell(current.nonStriker, false) + "</div>" +
-    '<p class="bowl-line"><span>' +
-    (opts.bowlerName
-      ? esc(opts.bowlerName) + " " + (bowlerFig
-        ? bowlerFig.oversText + "-" + bowlerFig.maidens + "-" +
-          bowlerFig.runs + "-" + bowlerFig.wickets
-        : "0.0-0-0-0")
-      : "Next bowler to be chosen") + "</span>" +
-    (pship ? '<span class="pship">P\'ship ' + pship.runs +
-      " (" + pship.balls + "b" + partnershipTimeHtml(pship) + ")</span>" : "") +
-    "</p>" + overTimeLineHtml(d, current) + "</div>" +
-    '<div class="this-over" aria-label="' + esc(opts.overLabel) + '">' +
-    '<span class="cap">' + esc(opts.overLabel.toUpperCase()) + "</span>" +
-    (opts.overBalls.length > 0
-      ? opts.overBalls.map(function (b) {
-          var cls = b.indexOf("W") !== -1 ? " w"
-            : (b === "4" || b === "6" || b.indexOf("+4") !== -1) ? " b" : "";
-          return '<span class="ball-pill tnum' + cls + '">' + esc(b) +
-            "</span>";
-        }).join("")
-      : '<span class="ball-pill tnum" aria-hidden="true">·</span>') +
-    "</div></section>";
+    fmtAllocOvers(current.allocOvers) + " ov)</span></div></section>";
 }
 
-/** Over-complete popup: stats on top, then returning bowlers with
+/** Over-complete popup: score/overs line on top, then returning bowlers with
     figures (likely next highlighted), yet-to-bowl names and a
     type-a-name field. Bowling limits are enforced in nbPick. */
 function bowlerSheetHtml() {
@@ -7595,34 +7522,15 @@ function bowlerSheetHtml() {
   });
 
   var overDone = Math.floor(current.balls / 6);
-  var lastOverTime = current.timing && current.timing.lastOver;
-  var h = popupStatsHtml(d, current, {
-      bowlerName: current.lastOverBowler,
-      overLabel: "Over " + overDone,
-      overBalls: completedOverBalls(),
-    }) +
+  var h = popupScoreHtml(current) +
     '<section class="next-bowler">' +
-    (lastOverTime && lastOverTime.durationSec != null
-      ? '<p class="tnum" style="margin:0 0 8px;font-weight:800">' +
-        "\u23f1 Over " + lastOverTime.over + " took " +
-        fmtDuration(lastOverTime.durationSec) +
-        (current.timing.avgOverSec != null
-          ? " \u00b7 avg " + fmtDuration(current.timing.avgOverSec) +
-            " per over" : "") +
-        (current.timing.fastest && current.timing.slowest &&
-          current.timing.completedOvers > 1
-          ? " \u00b7 fastest Over " + current.timing.fastest.over +
-            " (" + fmtDuration(current.timing.fastest.durationSec) +
-            ") \u00b7 slowest Over " + current.timing.slowest.over +
-            " (" + fmtDuration(current.timing.slowest.durationSec) + ")"
-          : "") + "</p>"
-      : "") +
-    '<p class="small dim" style="margin:0">' + esc(teamName(state, current.bowlingTeam)) + " to bowl over " +
-    (Math.floor(current.balls / 6) + 1) + ". Max " + state.maxOversPerBowler + " overs each" +
-    (state.strictBowlingLimits ? "" : " (limits not strict — warnings only)") + "." +
+    '<p class="small dim" style="margin:0">Max ' + state.maxOversPerBowler +
+    " overs each" +
+    (state.strictBowlingLimits ? "" : " (warnings only)") +
     (current.lastOverBowler
-      ? " " + esc(current.lastOverBowler) + " just bowled and can't bowl consecutive overs."
-      : "") + "</p>";
+      ? " \u00b7 " + esc(current.lastOverBowler) +
+        " can't bowl consecutive overs"
+      : "") + ".</p>";
   if (hasReturning) {
     h += '<p style="margin:12px 0 0;font-weight:700;font-size:14px">Returning bowlers — tap to bowl' +
       (suggested ? '<span class="dim" style="font-weight:600"> · ' + esc(suggested) +
@@ -7650,8 +7558,7 @@ function bowlerSheetHtml() {
         return s + "</span>";
       }).join("") + "</div>";
   }
-  h += '<p class="small dim nb-hint">Tap 🏥 beside a bowler to mark them retired/unavailable for ' +
-    "this innings. Retired bowlers can be brought back with a confirming tap.</p>" +
+  h += '<p class="small dim nb-hint">🏥 beside a name = retired / unavailable this innings.</p>' +
     regNameField({
       label: "Or type a bowler name", field: "nb.name", value: nb.name,
       suggestions: playerSuggestions(state, current.bowlingTeam),
@@ -9562,11 +9469,7 @@ function wicketSheetHtml() {
     current.batsmen.filter(function (b) { return b.out || b.batting; })
       .map(function (b) { return b.name; }));
 
-  var body = popupStatsHtml(d, current, {
-    bowlerName: state.currentBowler,
-    overLabel: "This over",
-    overBalls: current.thisOver,
-  });
+  var body = popupScoreHtml(current);
   if (freeHit) {
     body += '<p class="freehit-note" style="background:var(--gold);color:#231a04;border-radius:var(--radius);padding:8px 12px;font-size:14px;font-weight:800">Free hit — only a run out (or retired out) can dismiss the batsman.</p>';
   }
@@ -10103,10 +10006,7 @@ function settingsSheetHtml() {
   var pd = previewErr ? null : deriveMatch(preview);
   var pCur = pd ? currentInn(pd) : null;
 
-  var h = popupStatsHtml(d, cur, {
-      bowlerName: state.currentBowler,
-      overLabel: "This over", overBalls: cur.thisOver,
-    }) +
+  var h = popupScoreHtml(cur) +
     '<p class="small dim" style="margin-top:12px">Rain, low light or ' +
     "weather cutting the game? Reduce the overs here — the DLS revised " +
     "target and live par score update immediately, publish to the live " +
