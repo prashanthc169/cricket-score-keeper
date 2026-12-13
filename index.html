@@ -717,19 +717,49 @@ td,th{overflow-wrap:anywhere}
    ================================================================ */
 .glance{display:contents}
 .head-extra,.controls-extra{min-width:0}
-.scorebug .bat-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px}
-.scorebug .bat{min-width:0}
-.scorebug .bat .nm{display:block;font-weight:700;white-space:nowrap;
+.scorebug .bat-grid,.popup-stats .bat-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px}
+.scorebug .bat,.popup-stats .bat{min-width:0}
+.scorebug .bat .nm,.popup-stats .bat .nm{display:block;font-weight:700;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis}
-.scorebug .bat.on .nm{color:var(--gold)}
-.scorebug .bat .fig{display:block;font-size:13px;opacity:.85}
-.scorebug .bowl-line{display:flex;flex-wrap:wrap;gap:2px 14px;
+.scorebug .bat.on .nm,.popup-stats .bat.on .nm{color:var(--gold)}
+.scorebug .bat .fig,.popup-stats .bat .fig{display:block;font-size:13px;opacity:.85}
+.scorebug .bowl-line,.popup-stats .bowl-line{display:flex;flex-wrap:wrap;gap:2px 14px;
   justify-content:space-between;margin-top:8px}
-.scorebug .bowl-line .pship{opacity:.85}
+.scorebug .bowl-line .pship,.popup-stats .bowl-line .pship{opacity:.85}
 .scorebug-foot{display:flex;align-items:center;gap:10px;margin-top:10px}
 .scorebug-foot .this-over{flex:1;min-width:0;margin-top:0;min-height:28px}
 .scorebug-foot .swap-btn{margin-top:0;flex-shrink:0}
 .nb-actions{display:flex;gap:8px;margin-top:8px}
+/* Over-complete / wicket popups: basic game stats at the top of
+   the sheet, big tap targets below, confirm stuck to the foot so
+   it stays in thumb reach; the sheet title (and its close button)
+   sticks to the top while the choices scroll. */
+.sheet-head{position:sticky;top:0;z-index:3;background:var(--bg);
+  padding:6px 0}
+.popup-stats{background:var(--pitch);color:var(--chalk);
+  border-radius:var(--radius);padding:12px 14px;margin-top:10px}
+.popup-stats .line1{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+.popup-stats .team{font-family:var(--font-display);font-size:16px;font-weight:800;
+  min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.popup-stats .score{font-family:var(--font-display);font-size:30px;font-weight:900;line-height:1.1}
+.popup-stats .overs{font-size:15px;opacity:.85}
+.popup-stats .sub{margin:2px 0 0;font-size:13px;opacity:.88}
+.popup-stats .pair{margin-top:8px;font-size:14px}
+.popup-stats .bat .fig{font-size:12px}
+.popup-stats .this-over{margin-top:8px}
+.pick-label{margin:16px 0 0;font-weight:800;font-size:15px;
+  font-family:var(--font-display)}
+.pick-label .dim{font-weight:600;font-size:13px}
+.out-line{margin:12px 0 0;font-size:15px}
+.pick-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.chip.pick{padding:12px 16px;font-size:15px;text-align:left}
+.chip.on{background:var(--accent);color:var(--on-accent)}
+.chip .sub{display:block;font-size:12px;font-weight:600;opacity:.8}
+.sheet-actions{position:sticky;bottom:0;background:var(--bg);
+  display:flex;gap:8px;padding:10px 0 2px;margin-top:16px}
+.sheet .next-bowler{margin-top:12px;padding:14px}
+.sheet .nb-actions{position:sticky;bottom:0;background:var(--surface);
+  padding:10px 0 2px}
 /* Decluttered live sharing: a small indicator in the top bar
    instead of a big Share button + printed URL. Tapping it opens
    the share sheet (link, copy, stop/resume). Transfer scoring is
@@ -791,19 +821,13 @@ td,th{overflow-wrap:anywhere}
   .pad .row3{gap:8px;margin-top:8px}
   .pad .row3 button{height:clamp(52px,8svh,68px);min-height:52px;padding:0 4px}
   .retire-btn{height:48px;min-height:44px;margin-top:8px;padding:0;font-size:14px}
-  /* Next-bowler picker takes the keypad's place: capped to the
-     glance with its own scroll, confirm row stuck to its foot. */
-  .next-bowler{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;
-    padding:12px 14px;
-    max-height:max(280px,calc(100svh - 330px));overflow-y:auto;
-    overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
-  .next-bowler h2{font-size:17px}
-  .next-bowler .nb-hint{display:none}
+  /* Over done: the picker is a popup; behind it a compact card
+     takes the keypad's place so it can be reopened anytime. */
+  .nb-placeholder{margin-top:auto;padding:14px}
+  .nb-placeholder h2{font-size:17px}
   .next-bowler .chips{gap:6px;margin-top:6px}
   .next-bowler .bowler-chip{padding:8px 10px;min-height:44px;font-size:14px}
   .next-bowler .retire-x{min-width:40px}
-  .next-bowler .nb-actions{position:sticky;bottom:0;background:var(--surface);
-    padding:8px 0 2px;margin-top:auto}
 }
 
 /* Short portrait phones (and host chrome eating height): shrink
@@ -2798,10 +2822,17 @@ function normalizeMatchState(value) {
     delete value.toss.at; // toss-event ts; absent on older matches
   if (["live", "inningsBreak", "finished"].indexOf(value.phase) === -1)
     value.phase = value.result ? "finished" : "live";
-  if (typeof value.currentBowler !== "string")
+  /* currentBowler null is meaningful: between overs, waiting for
+     the next bowler to be chosen. Only a missing field (older
+     saves) falls back to the opening bowler — resetting null on
+     load would silently hand the opening bowler a consecutive
+     over after a refresh or transfer. */
+  if (value.currentBowler === undefined)
     value.currentBowler = value.phase === "live"
       ? value.innings[value.innings.length - 1].openingBowler || null
       : null;
+  else if (typeof value.currentBowler !== "string")
+    value.currentBowler = null;
   if (typeof value.result !== "string")
     value.result = null;
   if (!isPlainObject(value.ended))
@@ -3002,6 +3033,7 @@ var ui = {
   confirmNew: false,
   pasteLink: "",
   transferLink: "",
+  transferShortLink: "", // shortened transfer link for QR/share
   transferCopied: false,
   qrFull: false,          // transfer QR shown fullscreen for scanning
   liveCopied: false,
@@ -3019,6 +3051,7 @@ var ui = {
   importText: "",         // pasted backup JSON (not autosaved)
   backupStatus: "",       // export/import feedback (not autosaved)
   shotPrompt: true,       // ask wagon/pitch after each ball (optional)
+  hapticsOn: true,        // vibration feedback while scoring
   shot: null,             // shot-map sheet {inn,idx,wagon,pitch,label}
   analysis: { inn: "all", bat: "all", bowl: "all",
     graph: "worm", wicket: "", wicketMatch: "" },
@@ -3157,6 +3190,7 @@ function snapshotUi() {
     si: sheetFieldsOrNull(ui.si),
     end: sheetFieldsOrNull(ui.end),
     shotPrompt: ui.shotPrompt !== false,
+    hapticsOn: ui.hapticsOn !== false,
     shotMapVersion: SHOT_MAP_VERSION,
     shot: sheetFieldsOrNull(ui.shot),
     analysis: sheetFieldsOrNull(ui.analysis),
@@ -3170,7 +3204,7 @@ function restoreUiSnapshot(snap) {
     ? snap.tab : "score";
   var kind = isPlainObject(snap.sheet) ? snap.sheet.kind : "none";
   var kinds = ["none", "wide", "noball", "bye", "legbye", "custom",
-    "wicket", "retire", "declare", "end", "transfer", "share", "shot"];
+    "wicket", "bowler", "retire", "declare", "end", "transfer", "share", "shot"];
   ui.sheet = { kind: kinds.indexOf(kind) !== -1 ? kind : "none" };
   restoreTransferSheet = ui.sheet.kind === "transfer";
   ui.confirmNew = !!snap.confirmNew;
@@ -3187,6 +3221,7 @@ function restoreUiSnapshot(snap) {
   ui.si = sheetFieldsOrNull(snap.si);
   ui.end = sheetFieldsOrNull(snap.end);
   ui.shotPrompt = snap.shotPrompt !== false;
+  ui.hapticsOn = snap.hapticsOn !== false;
   ui.shot = sheetFieldsOrNull(snap.shot);
   if (ui.shot && !(snap.shotMapVersion >= SHOT_MAP_VERSION)) {
     /* Selection tapped on the old bowler-at-top diagram: mirror it
@@ -3456,6 +3491,7 @@ function update(next) {
     setLockMode(next.matchId, "owner", scorerId(), Date.now(), false);
   }
   match = next;
+  ensureLiveShortUrl(match); // fire-and-forget; cached after once
   upsertSavedMatch(match, true);
   saveLocal();
   schedulePublish(); // every scoring change publishes (debounced)
@@ -3512,7 +3548,132 @@ function liveShareTitle(state) {
   return "🏏 Check out live scoring between " + a + " and " + b;
 }
 function liveShareText(state) {
-  return liveShareTitle(state) + ": " + liveUrlFor(state);
+  return liveShareTitle(state) + ": " + liveShareUrl(state);
+}
+
+/* Short links for sharing — the GitHub username never appears in
+   share text when shortening succeeds:
+   - the scorer app itself is https://is.gd/cricketkeeper;
+   - each match's live link gets https://is.gd/cricket-<matchId>;
+   - transfer links (state payload in the URL) get a random short
+     alias, and the QR code encodes the shortened link.
+   Creation goes through the is.gd API. format=simple is not
+   CORS-readable (no Access-Control-Allow-Origin), so format=json
+   is used — same API, ACAO *, result readable in the browser.
+   TinyURL's api-create is the fallback; its CORS only allows its
+   own origin, so cross-origin it usually cannot be read and the
+   full link is used instead. Results are cached per URL in
+   localStorage; failures fall back to the full link and are not
+   retried for a minute, so scoring never waits on a shortener. */
+var SCORER_SHORT_URL = "https://is.gd/cricketkeeper";
+function scorerShareText() {
+  return "🏏 Cricket Score Keeper — score the match ball by ball: " +
+    SCORER_SHORT_URL;
+}
+var SHORT_CACHE_KEY = "cricket-short-links-v1";
+var shortCache = null;    // {fullUrl: shortUrl}, loaded lazily
+var shortPending = {};    // fullUrl -> Promise<shortUrl|null>
+var shortFailedAt = {};   // fullUrl -> ms epoch of last failure
+function loadShortCache() {
+  if (shortCache) return shortCache;
+  shortCache = {};
+  try {
+    var parsed = JSON.parse(localStorage.getItem(SHORT_CACHE_KEY) || "{}");
+    if (isPlainObject(parsed)) shortCache = parsed;
+  } catch (e) { /* private mode: cache lasts this session */ }
+  return shortCache;
+}
+function cachedShortUrl(fullUrl) {
+  var short = loadShortCache()[fullUrl];
+  return typeof short === "string" && short ? short : null;
+}
+function rememberShortUrl(fullUrl, shortUrl) {
+  var cache = loadShortCache();
+  cache[fullUrl] = shortUrl;
+  /* Transfer URLs are long and change every ball: keep the cache
+     small (newest 24) so it never pressures localStorage quota. */
+  var keys = Object.keys(cache);
+  while (keys.length > 24) delete cache[keys.shift()];
+  try { localStorage.setItem(SHORT_CACHE_KEY, JSON.stringify(cache)); }
+  catch (e) { /* quota/private mode: session cache still works */ }
+}
+function fetchWithTimeout(url, ms) {
+  if (typeof AbortController === "undefined") return fetch(url);
+  var controller = new AbortController();
+  var timer = setTimeout(function () { controller.abort(); }, ms);
+  return fetch(url, { signal: controller.signal }).then(function (r) {
+    clearTimeout(timer);
+    return r;
+  }, function (err) {
+    clearTimeout(timer);
+    throw err;
+  });
+}
+/** Shorten a URL, optionally with a chosen is.gd alias. Resolves
+    the short URL, or null when shortening fails/offline — callers
+    then share the full link. */
+function shortenUrl(fullUrl, alias) {
+  var cached = cachedShortUrl(fullUrl);
+  if (cached) return Promise.resolve(cached);
+  if (shortPending[fullUrl]) return shortPending[fullUrl];
+  if (shortFailedAt[fullUrl] &&
+      Date.now() - shortFailedAt[fullUrl] < 60000) {
+    return Promise.resolve(null);
+  }
+  var isgd = "https://is.gd/create.php?format=json&url=" +
+    encodeURIComponent(fullUrl) +
+    (alias ? "&shorturl=" + encodeURIComponent(alias) : "");
+  var promise = fetchWithTimeout(isgd, 6000)
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      if (data && typeof data.shorturl === "string" &&
+          /^https:\/\/is\.gd\/[A-Za-z0-9_-]+$/.test(data.shorturl)) {
+        return data.shorturl;
+      }
+      /* Alias already exists: for the deterministic per-match live
+         alias that means this app created it earlier (same match,
+         another phone) and it points at this match's live page. */
+      if (alias && data && data.errorcode === 2) {
+        return "https://is.gd/" + alias;
+      }
+      throw new Error("is.gd could not shorten");
+    })
+    .catch(function () {
+      return fetchWithTimeout(
+        "https://tinyurl.com/api-create.php?url=" +
+          encodeURIComponent(fullUrl), 6000)
+        .then(function (r) { return r.text(); })
+        .then(function (text) {
+          var short = (text || "").trim();
+          if (/^https:\/\/tinyurl\.com\/[A-Za-z0-9]+$/.test(short)) {
+            return short;
+          }
+          throw new Error("tinyurl could not shorten");
+        });
+    })
+    .then(function (short) {
+      delete shortPending[fullUrl];
+      rememberShortUrl(fullUrl, short);
+      return short;
+    })
+    .catch(function () {
+      delete shortPending[fullUrl];
+      shortFailedAt[fullUrl] = Date.now();
+      return null;
+    });
+  shortPending[fullUrl] = promise;
+  return promise;
+}
+/** The live link as shared: short when cached, full otherwise. */
+function liveShareUrl(state) {
+  var full = liveUrlFor(state);
+  return cachedShortUrl(full) || full;
+}
+/** Create (once, cached) this match's is.gd/cricket-<matchId>. */
+function ensureLiveShortUrl(state) {
+  if (!state) return Promise.resolve(null);
+  return shortenUrl(liveUrlFor(state),
+    "cricket-" + ensureMatchId(state));
 }
 function transferShareTitle(state) {
   var a = (state && state.teamA) || "Team A";
@@ -4012,6 +4173,7 @@ function claimScoring(message) {
   }
   schedulePublish(true);
   if (message) showToast(message);
+  maybeOpenBowlerSheet(); // resumed between overs: pick the bowler
   render();
 }
 /** End scoring here: publish the final state with the lock
@@ -4391,13 +4553,30 @@ function syncWakeLock() {
 }
 document.addEventListener("visibilitychange", syncWakeLock);
 
-/* Subtle haptic tick per ball on Android (iOS Safari has no vibration
-   API and simply skips it). Longer pattern for a wicket. */
+/* Haptic feedback while scoring, one pattern per action so the
+   scorer can feel what was recorded without looking down:
+   light tap for a run/dot, double pulse for a boundary, strong
+   triple for a wicket, a rolling double when the over completes,
+   and a soft double when a popup opens. Android Chrome supports
+   navigator.vibrate; iOS Safari (including the installed app)
+   has no vibration API, so there it simply does nothing — the
+   footer toggle says so instead of pretending. The toggle and
+   prefers-reduced-motion both silence it. */
+var HAPTIC = {
+  tap: 10,
+  boundary: [25, 45, 25],
+  wicket: [60, 50, 60, 50, 100],
+  over: [35, 60, 35],
+  popup: [15, 40, 15],
+};
+var hapticsSupported = typeof navigator !== "undefined" &&
+  typeof navigator.vibrate === "function";
 function haptic(pattern) {
   try {
+    if (ui.hapticsOn === false) return;
     if (window.matchMedia &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    if (navigator.vibrate) navigator.vibrate(pattern);
+    if (hapticsSupported) navigator.vibrate(pattern);
   } catch (e) { /* haptics are a nicety, never block scoring */ }
 }
 
@@ -4787,6 +4966,7 @@ function applyBall(partial) {
   }
   var d = deriveMatch(next);
   var cur = currentInn(d);
+  var overDone = false;
   if (d.matchComplete) {
     next.phase = "finished";
     next.result = d.result;
@@ -4798,9 +4978,13 @@ function applyBall(partial) {
     partial.extraType !== "wide" && partial.extraType !== "noball"
   ) {
     next.currentBowler = null; // over finished — ask for next bowler
+    overDone = true;
   }
   /* Optional wagon/pitch prompt: the ball is already recorded and
-     saved, so Skip (or a refresh) loses nothing but the map. */
+     saved, so Skip (or a refresh) loses nothing but the map. When
+     the over is done, choosing the next bowler is the mandatory
+     next step, so that popup opens first and the shot map for the
+     last ball follows once the bowler is picked (ui.shot pending). */
   if (ui.shotPrompt !== false) {
     ui.shot = {
       inn: next.innings.length - 1,
@@ -4809,12 +4993,14 @@ function applyBall(partial) {
       label: ballLabel(ev) + " · " + current.striker + " vs " +
         match.currentBowler,
     };
-    ui.sheet = { kind: "shot" };
   } else {
     ui.shot = null;
-    ui.sheet = { kind: "none" };
   }
-  haptic(partial.wicket ? [40, 50, 40] : partial.batRuns >= 4 ? 25 : 10);
+  ui.sheet = { kind: overDone ? "bowler" : ui.shot ? "shot" : "none" };
+  haptic(partial.wicket ? HAPTIC.wicket
+    : overDone ? HAPTIC.over
+    : partial.batRuns >= 4 || partial.extraRuns >= 4 ? HAPTIC.boundary
+    : HAPTIC.tap);
   update(next);
 }
 
@@ -4841,7 +5027,7 @@ function openShotForLastBall() {
 }
 function saveShot() {
   var shot = ui.shot;
-  ui.sheet = { kind: "none" };
+  ui.sheet = { kind: needsBowlerNow() ? "bowler" : "none" };
   ui.shot = null;
   if (!shot || !match || !match.innings[shot.inn] ||
       !match.innings[shot.inn].events[shot.idx]) { render(); return; }
@@ -4888,7 +5074,9 @@ function applyRetireBowler(name, replacement) {
     registerPlayer(next, inn.bowlingTeam, replacement);
     next.currentBowler = replacement;
   }
-  ui.sheet = { kind: "none" };
+  /* Marking a bowler retired from the next-bowler popup keeps the
+     popup open; a replacement from the retire sheet closes it. */
+  ui.sheet = { kind: !replacement && needsBowlerNow() ? "bowler" : "none" };
   update(next);
 }
 
@@ -4974,7 +5162,9 @@ function undo() {
       next.currentBowler = popped.bowler;
     }
   }
-  ui.sheet = { kind: "none" };
+  var curAfter = currentInn(deriveMatch(next));
+  ui.sheet = { kind: next.phase === "live" && next.currentBowler === null &&
+    curAfter && !curAfter.complete ? "bowler" : "none" };
   ui.shot = null;
   update(next);
 }
@@ -5007,6 +5197,8 @@ function pickNextBowler(name) {
   next.currentBowler = name;
   registerPlayer(next, inn.bowlingTeam, name);
   ui.nb = null;
+  /* A shot map deferred by the over-complete popup comes next. */
+  ui.sheet = { kind: ui.shot ? "shot" : "none" };
   update(next);
 }
 
@@ -5157,11 +5349,16 @@ function chipsHtml(opts) {
   var value = (opts.value || "").trim().toLowerCase();
   return (opts.suggestions || []).filter(function (name) {
     return !excluded[name.toLowerCase()] &&
-      name.toLowerCase() !== value &&
       (value === "" || name.toLowerCase().indexOf(value) !== -1);
   }).map(function (name) {
-    return '<button type="button" class="chip" data-act="chip" data-field="' +
-      esc(opts.field) + '" data-name="' + esc(name) + '" aria-label="Use ' +
+    /* The selected name stays visible as a highlighted chip:
+       removing it on tap would let the click land on whatever
+       control sits underneath (Bowl / Cancel / Record). */
+    var selected = value !== "" && name.toLowerCase() === value;
+    return '<button type="button" class="chip' + (selected ? " on" : "") +
+      '" data-act="chip" data-field="' +
+      esc(opts.field) + '" data-name="' + esc(name) +
+      '" aria-pressed="' + selected + '" aria-label="Use ' +
       esc(name) + " for " + esc(opts.label) + '">' + esc(name) + "</button>";
   }).join("");
 }
@@ -5255,7 +5452,7 @@ function savedMatchesHtml() {
       '<p class="saved-score tnum">' + esc(matchSummaryLine(state)) + '</p>' +
       '<p class="saved-meta">' + esc(fmtSavedDate(state)) +
       ' · ' + state.playersPerTeam + ' a side · ' + state.oversPerInnings +
-      ' overs · live link <strong>' + esc(liveUrlFor(state)) + '</strong></p>' +
+      ' overs · live link <strong>' + esc(liveShareUrl(state)) + '</strong></p>' +
       '<div class="saved-actions">' +
       '<button type="button" class="btn btn-accent" data-act="open-saved" data-id="' +
       esc(state.matchId) + '">' + (finished ? "Reopen match" : "Resume scoring") +
@@ -5357,6 +5554,7 @@ function openSavedMatch(id) {
   ui.notice = "";
   saveLocal();
   beginLockCheck(); // watcher stays locked; scorer reclaims after check
+  maybeOpenBowlerSheet();
   render();
 }
 function deleteSavedMatch(id) {
@@ -5543,12 +5741,15 @@ function homeHtml() {
 
   h += backupHtml();
 
-  h += '<p class="small dim" style="margin-top:16px">Watching instead of scoring? ' +
+  h += '<div class="small-actions center" style="margin-top:16px">' +
+    '<button type="button" class="text-btn" data-act="share-scorer">' +
+    "🏏 Share scorer app — is.gd/cricketkeeper</button></div>";
+  h += '<p class="small dim" style="margin-top:8px">Watching instead of scoring? ' +
     (match
-      ? '<a href="' + esc(liveUrlFor(match)) + '" target="_blank" rel="noreferrer">' +
+      ? '<a href="' + esc(liveShareUrl(match)) + '" target="_blank" rel="noreferrer">' +
         "Open this match's live page</a> — it updates ball by ball as the scorer scores.</p>"
-      : '<a href="' + GITHUB_LIVE_BASE + '" target="_blank" rel="noreferrer">' +
-        "Open the live scoreboard</a> — each match has its own live link, " +
+      : '<a href="' + SCORER_SHORT_URL + '" target="_blank" rel="noreferrer">' +
+        "Open the scorer</a> — each match has its own live link, " +
         "shared by whoever is scoring.</p>");
   h += "</main>";
   return h;
@@ -5961,8 +6162,119 @@ function bowlerSuggestionsHtml(current, opts) {
   }).join("") + "</div>";
 }
 
-function nextBowlerHtml(d, current) {
+/** True when the over is done and the next bowler is still to choose. */
+function needsBowlerNow() {
+  if (!match || match.phase !== "live" || match.currentBowler !== null) {
+    return false;
+  }
+  var current = currentInn(derivedNow());
+  return !!current && !current.complete;
+}
+/** Auto-open the next-bowler popup when scoring lands between overs
+    (resuming, taking over, reopening the match) and nothing else is
+    already open. Closing it is always safe: the card behind it
+    reopens it, and Undo there takes back the last ball. */
+function maybeOpenBowlerSheet() {
+  if (ui.view === "match" && ui.sheet.kind === "none" &&
+      !isLockedOut() && needsBowlerNow()) {
+    ui.sheet = { kind: "bowler" };
+    haptic(HAPTIC.popup);
+  }
+}
+/** Ball labels of the over that just finished (thisOver resets at
+    the boundary, so walk the events back over 6 legal balls). */
+function completedOverBalls() {
+  var inn = match.innings[match.innings.length - 1];
+  var balls = [], legal = 0;
+  for (var i = inn.events.length - 1; i >= 0 && legal < 6; i--) {
+    var ev = inn.events[i];
+    if (!ev || ev.type) continue;
+    balls.unshift(ballLabel(ev));
+    if (ev.extraType !== "wide" && ev.extraType !== "noball") legal += 1;
+  }
+  return balls;
+}
+/**
+ * Basic game stats at the top of the over-complete and wicket
+ * popups: score/wickets, overs, CRR (target / need / RRR in a
+ * chase), both batsmen with strike rates, the bowler's figures,
+ * the partnership and the over's balls — the scorer never has to
+ * close the popup to check the game state.
+ */
+function popupStatsHtml(d, current, opts) {
   var state = match;
+  function batCell(name, onStrike) {
+    var fig = current.batsmen.filter(function (b) {
+      return b.name === name;
+    })[0];
+    var sr = fig && fig.balls > 0 ? Math.round(fig.runs / fig.balls * 100) : 0;
+    return '<span class="bat' + (onStrike ? " on" : "") + '">' +
+      '<span class="nm">' + esc(name) + (onStrike ? " *" : "") + "</span>" +
+      '<span class="fig">' +
+      (fig ? fig.runs + " (" + fig.balls + "b) · SR " + sr : "") +
+      "</span></span>";
+  }
+  var sub;
+  if (current.number === 1) {
+    sub = "Innings 1 · CRR " + d.runRate.toFixed(2) +
+      " · extras " + current.extras.total;
+  } else {
+    sub = "Target " + d.target + " · need " +
+      Math.max(0, (d.target || 0) - current.runs) +
+      " off " + (d.ballsRemaining || 0) + " balls · RRR " +
+      (d.requiredRunRate != null ? d.requiredRunRate.toFixed(2) : "—") +
+      " · CRR " + d.runRate.toFixed(2);
+  }
+  var bowlerFig = opts.bowlerName ? current.bowlers.filter(function (b) {
+    return b.name === opts.bowlerName;
+  })[0] : null;
+  var pship = current.partnerships[current.partnerships.length - 1];
+  return '<section class="popup-stats" aria-label="Match stats">' +
+    '<div class="line1"><span class="team">' +
+    esc(teamName(state, current.battingTeam)) + "</span>" +
+    '<span class="score tnum">' + current.runs + "/" + current.wickets +
+    "</span>" +
+    '<span class="overs tnum">(' + current.oversText + "/" +
+    state.oversPerInnings + " ov)</span>" +
+    (current.freeHit && state.phase === "live"
+      ? '<span class="freehit">FREE HIT</span>' : "") + "</div>" +
+    '<p class="sub tnum">' + esc(sub) + "</p>" +
+    '<div class="pair tnum"><div class="bat-grid">' +
+    batCell(current.striker, true) +
+    batCell(current.nonStriker, false) + "</div>" +
+    '<p class="bowl-line"><span>' +
+    (opts.bowlerName
+      ? esc(opts.bowlerName) + " " + (bowlerFig
+        ? bowlerFig.oversText + "-" + bowlerFig.maidens + "-" +
+          bowlerFig.runs + "-" + bowlerFig.wickets
+        : "0.0-0-0-0")
+      : "Next bowler to be chosen") + "</span>" +
+    (pship ? '<span class="pship">P\'ship ' + pship.runs +
+      " (" + pship.balls + "b)</span>" : "") +
+    "</p></div>" +
+    '<div class="this-over" aria-label="' + esc(opts.overLabel) + '">' +
+    '<span class="cap">' + esc(opts.overLabel.toUpperCase()) + "</span>" +
+    (opts.overBalls.length > 0
+      ? opts.overBalls.map(function (b) {
+          var cls = b.indexOf("W") !== -1 ? " w"
+            : (b === "4" || b === "6") ? " b" : "";
+          return '<span class="ball-pill tnum' + cls + '">' + esc(b) +
+            "</span>";
+        }).join("")
+      : '<span class="ball-pill tnum" aria-hidden="true">·</span>') +
+    "</div></section>";
+}
+
+/** Over-complete popup: stats on top, then returning bowlers with
+    figures (likely next highlighted), yet-to-bowl names and a
+    type-a-name field. Bowling limits are enforced in nbPick. */
+function bowlerSheetHtml() {
+  var state = match;
+  if (!state) return "";
+  var d = derivedNow();
+  var current = currentInn(d);
+  if (!current || state.phase !== "live" ||
+      state.currentBowler !== null || current.complete) return "";
   var twoOversAgo = current.overBowlers[current.overBowlers.length - 2];
   var twoFig = current.bowlers.filter(function (b) { return b.name === twoOversAgo; })[0];
   var suggested = (twoOversAgo &&
@@ -5985,9 +6297,14 @@ function nextBowlerHtml(d, current) {
     return b.toLowerCase() !== (current.lastOverBowler || "").toLowerCase();
   });
 
-  var h = '<section class="next-bowler"><h2>Over ' + Math.floor(current.balls / 6) +
-    " done — who bowls next?</h2>" +
-    '<p class="small dim">' + esc(teamName(state, current.bowlingTeam)) + " to bowl over " +
+  var overDone = Math.floor(current.balls / 6);
+  var h = popupStatsHtml(d, current, {
+      bowlerName: current.lastOverBowler,
+      overLabel: "Over " + overDone,
+      overBalls: completedOverBalls(),
+    }) +
+    '<section class="next-bowler">' +
+    '<p class="small dim" style="margin:0">' + esc(teamName(state, current.bowlingTeam)) + " to bowl over " +
     (Math.floor(current.balls / 6) + 1) + ". Max " + state.maxOversPerBowler + " overs each" +
     (state.strictBowlingLimits ? "" : " (limits not strict — warnings only)") + "." +
     (current.lastOverBowler
@@ -6029,11 +6346,26 @@ function nextBowlerHtml(d, current) {
     });
   if (nb.error) h += '<p class="err" role="alert">' + esc(nb.error) + "</p>";
   h += '<div class="nb-actions">' +
-    '<button type="button" class="btn btn-accent" style="flex:1" data-act="nb-confirm">Bowl ' +
+    '<button type="button" class="btn btn-accent" style="flex:1" data-act="nb-confirm"' +
+    (nb.name.trim() ? "" : " disabled") + ">Bowl " +
     esc(nb.name.trim() || "…") + "</button>" +
     '<button type="button" class="btn btn-ghost" data-act="undo">↩ Undo ball</button></div>';
   h += "</section>";
-  return h;
+  return sheetShell("Over " + overDone + " done — who bowls next?", h);
+}
+
+/** Behind the popup, a compact card takes the keypad's place so
+    closing the popup never strands the scorer. */
+function nbPlaceholderHtml(current) {
+  var overDone = Math.floor(current.balls / 6);
+  return '<section class="next-bowler nb-placeholder"><h2>Over ' +
+    overDone + " done</h2>" +
+    '<p class="small dim">Choose who bowls over ' + (overDone + 1) +
+    " for " + esc(teamName(match, current.bowlingTeam)) + ".</p>" +
+    '<div class="nb-actions">' +
+    '<button type="button" class="btn btn-accent" style="flex:1" data-act="open-bowler">Choose next bowler</button>' +
+    '<button type="button" class="btn btn-ghost" data-act="undo">↩ Undo ball</button>' +
+    "</div></section>";
 }
 
 function nbPick(candidate) {
@@ -7445,7 +7777,7 @@ function matchHtml() {
     if (state.phase === "live" && !needBowler) {
       h += scoringPadHtml(current, totalEvents);
     }
-    if (needBowler) h += nextBowlerHtml(d, current);
+    if (needBowler) h += nbPlaceholderHtml(current);
     if (state.phase === "inningsBreak") h += secondInningsHtml(current);
     if (state.phase === "finished") h += finishedHtml(d);
   }
@@ -7463,6 +7795,14 @@ function matchHtml() {
     (locked ? "" :
       '<button type="button" class="text-btn" data-act="open-transfer">⇄ Transfer scoring</button>') +
     '<button type="button" class="text-btn" data-act="open-share">📡 Share live</button>' +
+    '<button type="button" class="text-btn" data-act="share-scorer">🏏 Share scorer app</button>' +
+    (hapticsSupported
+      ? '<button type="button" class="text-btn" data-act="toggle-haptics" ' +
+        'aria-pressed="' + (ui.hapticsOn !== false) + '">' +
+        (ui.hapticsOn !== false ? "📳 Haptics on" : "📳 Haptics off") +
+        "</button>"
+      : '<span class="small dim" style="align-self:center">📳 Haptics not ' +
+        "supported on this device — iPhone Safari has no vibration API</span>") +
     (locked ? "" :
       '<button type="button" class="text-btn" data-act="toggle-shot-prompt">' +
       (ui.shotPrompt !== false ? "🎯 Shot prompts on" : "🎯 Shot prompts off") +
@@ -7576,12 +7916,19 @@ function openWicketSheet(extraType, batRuns, extraRuns) {
     completedRuns: batRuns, newBatsman: "", error: "",
   };
   ui.sheet = { kind: "wicket" };
+  haptic(HAPTIC.popup);
   render();
+}
+
+function wkConfirmLabel(name) {
+  var trimmed = (name || "").trim();
+  return "Record wicket" + (trimmed ? " — " + trimmed + " in" : "");
 }
 
 function wicketSheetHtml() {
   var state = match;
-  var current = currentInn(derivedNow());
+  var d = derivedNow();
+  var current = currentInn(d);
   var wk = ui.wk;
   if (!current || !wk) return "";
   var freeHit = current.freeHit && wk.extraType === null;
@@ -7597,7 +7944,11 @@ function wicketSheetHtml() {
     current.batsmen.filter(function (b) { return b.out || b.batting; })
       .map(function (b) { return b.name; }));
 
-  var body = "";
+  var body = popupStatsHtml(d, current, {
+    bowlerName: state.currentBowler,
+    overLabel: "This over",
+    overBalls: current.thisOver,
+  });
   if (freeHit) {
     body += '<p class="freehit-note" style="background:var(--gold);color:#231a04;border-radius:var(--radius);padding:8px 12px;font-size:14px;font-weight:800">Free hit — only a run out (or retired out) can dismiss the batsman.</p>';
   }
@@ -7607,7 +7958,19 @@ function wicketSheetHtml() {
   if (wk.extraType === "noball") {
     body += '<p class="small dim">Off a no-ball, only a run out counts. The penalty run still counts.</p>';
   }
-  body += '<div class="opt-grid">' + DISMISSALS.map(function (d) {
+  if (wk.type !== "runout") {
+    var outFig = current.batsmen.filter(function (b) {
+      return b.name === current.striker;
+    })[0];
+    body += '<p class="out-line">Out: <strong>' + esc(current.striker) +
+      ' *</strong>' + (outFig
+        ? ' <span class="dim tnum">' + outFig.runs + " (" + outFig.balls +
+          "b)</span>"
+        : "") + "</p>";
+  }
+  body += '<p class="pick-label">How out?</p>' +
+    '<div class="opt-grid" style="margin-top:8px">' +
+    DISMISSALS.map(function (d) {
     return '<button type="button" class="opt-btn' + (wk.type === d[0] ? " on-wicket" : "") +
       '" data-act="wk-type" data-type="' + d[0] + '" aria-pressed="' + (wk.type === d[0]) + '"' +
       (allowed(d[0]) ? "" : " disabled") + ">" + d[1] + "</button>";
@@ -7617,10 +7980,15 @@ function wicketSheetHtml() {
     body += '<div style="margin-top:12px"><span class="small" style="font-weight:600">Who is run out?</span>' +
       '<div class="opt-grid" style="margin-top:4px">' +
       [current.striker, current.nonStriker].map(function (name) {
+        var fig = current.batsmen.filter(function (b) {
+          return b.name === name;
+        })[0];
         return '<button type="button" class="opt-btn' + (wk.outName === name ? " on-wicket" : "") +
           '" data-act="wk-out" data-name="' + esc(name) + '" aria-pressed="' +
           (wk.outName === name) + '">' + esc(name) +
-          (name === current.striker ? " *" : "") + "</button>";
+          (name === current.striker ? " *" : "") +
+          (fig ? '<span class="sub tnum">' + fig.runs + " (" + fig.balls +
+            "b)</span>" : "") + "</button>";
       }).join("") + "</div>";
     if (wk.extraType === null) {
       body += stepper("Runs completed", "", wk.completedRuns, 0, 6, "wk-runs");
@@ -7636,22 +8004,51 @@ function wicketSheetHtml() {
     });
   }
   if (!inningsEnds) {
+    var hurt = current.batsmen.filter(function (b) { return b.retiredHurt; });
+    var hurtNames = hurt.map(function (b) { return b.name.toLowerCase(); });
+    var yetToBat = battingSuggestions.filter(function (name) {
+      return hurtNames.indexOf(name.toLowerCase()) === -1;
+    });
+    function newBatChip(name, sub) {
+      var selected = wk.newBatsman.trim().toLowerCase() ===
+        name.toLowerCase();
+      return '<button type="button" class="chip pick' +
+        (selected ? " on" : "") + '" data-act="wk-new" data-name="' +
+        esc(name) + '" aria-pressed="' + selected +
+        '" aria-label="New batsman ' + esc(name) +
+        (sub ? ", retired hurt, resume" : "") + '">' + esc(name) +
+        (sub ? '<span class="sub">' + esc(sub) + "</span>" : "") +
+        "</button>";
+    }
+    body += '<p class="pick-label">New batsman' +
+      (yetToBat.length || hurt.length
+        ? ' <span class="dim">— tap to choose</span>' : "") + "</p>";
+    if (yetToBat.length || hurt.length) {
+      body += '<div class="pick-chips">' +
+        yetToBat.map(function (name) { return newBatChip(name, ""); })
+          .join("") +
+        hurt.map(function (b) {
+          return newBatChip(b.name, "🏥 retired hurt — resume");
+        }).join("") + "</div>";
+    }
     body += regNameField({
-      label: "New batsman", field: "wk.newBatsman", value: wk.newBatsman,
-      suggestions: battingSuggestions,
+      label: yetToBat.length || hurt.length
+        ? "Or type a name not listed" : "New batsman name",
+      field: "wk.newBatsman", value: wk.newBatsman,
+      suggestions: [],
       exclude: [current.striker, current.nonStriker],
     });
-    var hurt = current.batsmen.filter(function (b) { return b.retiredHurt; });
-    if (hurt.length) {
-      body += '<p class="small dim">Retired hurt and able to resume: ' +
-        esc(hurt.map(function (b) { return b.name; }).join(", ")) + "</p>";
-    }
   } else {
     body += '<p style="font-weight:600;margin-top:12px">That\'s the end of the innings.</p>';
   }
   if (wk.error) body += '<p class="err" role="alert">' + esc(wk.error) + "</p>";
-  body += '<button type="button" class="btn btn-wicket btn-block" data-act="wk-confirm" ' +
-    'style="margin-top:16px;padding:14px;font-size:17px">Record wicket</button>';
+  body += '<div class="sheet-actions">' +
+    '<button type="button" class="btn btn-ghost" data-act="sheet-cancel">Cancel</button>' +
+    '<button type="button" class="btn btn-wicket" data-act="wk-confirm" ' +
+    'style="flex:1;padding:14px;font-size:17px"' +
+    (!inningsEnds && !wk.newBatsman.trim() ? " disabled" : "") + ">" +
+    esc(wkConfirmLabel(inningsEnds ? "" : wk.newBatsman)) +
+    "</button></div>";
   return sheetShell("Wicket", body);
 }
 
@@ -7871,12 +8268,15 @@ function transferQr(link) {
     '<path d="' + path + '" fill="#000000"/></svg>';
   return qrCache;
 }
+function transferDisplayLink() {
+  return ui.transferShortLink || ui.transferLink;
+}
 function transferQrHtml() {
-  var qr = transferQr(ui.transferLink);
+  var qr = transferQr(transferDisplayLink());
   if (qr.error) {
     return '<p class="notice qr-note">📷 <strong>No QR code this time.</strong> ' +
       "The whole match travels inside the transfer link, and at " +
-      ui.transferLink.length + " characters it is now too long for a " +
+      transferDisplayLink().length + " characters it is now too long for a " +
       "QR code to scan reliably. Send the link instead — copy or " +
       "share it below.</p>";
   }
@@ -7897,7 +8297,7 @@ function transferQrHtml() {
     "</div>";
 }
 function qrFullHtml() {
-  var qr = transferQr(ui.transferLink);
+  var qr = transferQr(transferDisplayLink());
   if (qr.error) return "";
   return '<div class="qr-full" data-act="qr-close" role="dialog" ' +
     'aria-modal="true" aria-label="Transfer QR code, fullscreen">' +
@@ -7932,7 +8332,7 @@ function transferSheetHtml() {
     body += transferQrHtml() +
       '<p class="notice" style="margin-top:14px">Or send the link. Shares as: <strong>' +
       esc(transferShareTitle(match)) + ":</strong> followed by the link below.</p>" +
-      '<div class="link-box"><span class="url">' + esc(ui.transferLink) + "</span>" +
+      '<div class="link-box"><span class="url">' + esc(transferDisplayLink()) + "</span>" +
       '<button type="button" class="btn btn-accent" data-act="copy-transfer">' +
       (ui.transferCopied ? "Copied!" : "Copy link") + "</button></div>" +
       (navigator.share
@@ -7942,7 +8342,7 @@ function transferSheetHtml() {
   } else {
     body += '<p class="small dim" style="margin-top:12px">Preparing your QR code and transfer link…</p>';
   }
-  body += '<div class="link-box"><span class="url">' + esc(liveUrlFor(match)) + "</span>" +
+  body += '<div class="link-box"><span class="url">' + esc(liveShareUrl(match)) + "</span>" +
     '<button type="button" class="btn btn-ghost" data-act="copy-live">' +
     (ui.liveCopied ? "Copied!" : "Copy live link") + "</button></div>" +
     liveStatusHtml() +
@@ -8051,7 +8451,7 @@ function shareSheetHtml() {
     "scoring is transferred to another phone.</p>" +
     '<p class="notice" style="margin-top:10px;overflow-wrap:anywhere">' +
     esc(liveShareText(match)) + "</p>" +
-    '<div class="link-box"><span class="url">' + esc(liveUrlFor(match)) + "</span>" +
+    '<div class="link-box"><span class="url">' + esc(liveShareUrl(match)) + "</span>" +
     '<button type="button" class="btn btn-accent" data-act="copy-live">' +
     (ui.liveCopied ? "Copied!" : "Copy link") + "</button></div>" +
     (navigator.share
@@ -8124,6 +8524,7 @@ function sheetHtml() {
       return extrasSheetHtml(ui.sheet.kind);
     case "custom": return customSheetHtml();
     case "wicket": return wicketSheetHtml();
+    case "bowler": return bowlerSheetHtml();
     case "retire": return retireSheetHtml();
     case "declare": return declareSheetHtml();
     case "end": return endSheetHtml();
@@ -8139,12 +8540,37 @@ function openTransfer() {
   if (!match) return;
   ui.sheet = { kind: "transfer" };
   ui.transferLink = "";
+  ui.transferShortLink = "";
   ui.transferCopied = false;
   ui.qrFull = false;
   render();
+  ensureLiveShortUrl(match).then(function (short) {
+    if (short && ui.sheet.kind === "transfer") render();
+  });
   transferLinkFor(match).then(function (link) {
     ui.transferLink = link;
-    if (ui.sheet.kind === "transfer") render();
+    var cached = cachedShortUrl(link);
+    if (cached) {
+      ui.transferShortLink = cached;
+      if (ui.sheet.kind === "transfer") render();
+      return;
+    }
+    /* Shorten before showing the QR so it encodes the short link;
+       if the shortener is slow, show the full link after a few
+       seconds and swap to the short one when it lands. Either
+       link transfers the same match. */
+    var settled = false;
+    var timer = setTimeout(function () {
+      if (!settled && ui.sheet.kind === "transfer") render();
+    }, 3500);
+    shortenUrl(link).then(function (short) {
+      settled = true;
+      clearTimeout(timer);
+      if (short && ui.transferLink === link) {
+        ui.transferShortLink = short;
+      }
+      if (ui.sheet.kind === "transfer") render();
+    });
   });
 }
 
@@ -8237,7 +8663,17 @@ document.addEventListener("input", function (e) {
   }
   if (field === "nb.name") {
     var bowlBtn = $('[data-act="nb-confirm"]');
-    if (bowlBtn) bowlBtn.textContent = "Bowl " + (e.target.value.trim() || "…");
+    if (bowlBtn) {
+      bowlBtn.textContent = "Bowl " + (e.target.value.trim() || "…");
+      bowlBtn.disabled = !e.target.value.trim();
+    }
+  }
+  if (field === "wk.newBatsman") {
+    var wkBtn = $('[data-act="wk-confirm"]');
+    if (wkBtn) {
+      wkBtn.disabled = !e.target.value.trim();
+      wkBtn.textContent = wkConfirmLabel(e.target.value);
+    }
   }
 });
 
@@ -8283,6 +8719,79 @@ document.addEventListener("keydown", function (e) {
   render();
 });
 
+/* Suggestion chips (bowler / batsman / fielder names) are tapped
+   halfway through typing, with the keyboard up. A plain click
+   can be lost on touch devices: the input blurs, the sheet
+   scrolls as the keyboard dismisses, and the tap is cancelled
+   before click fires. So chips select on pointerdown/touchstart
+   — before blur — with preventDefault keeping focus and the
+   keyboard open. The compatibility click that follows is
+   swallowed; keyboard users tabbing to a chip still select it
+   with Enter/Space through the click handler below. */
+var lastChipPointer = { act: "", field: "", name: "", at: 0 };
+function selectNameChip(field, name) {
+  setField(field, name);
+  var input = document.querySelector('[data-field="' + field + '"]');
+  if (input) input.value = name;
+  var cfg = nameFieldConfigs[field];
+  if (cfg) {
+    cfg.value = name;
+    var box = document.querySelector('[data-chips-for="' + field + '"]');
+    if (box) box.innerHTML = chipsHtml(cfg);
+  }
+  if (field === "nb.name") {
+    var bb = $('[data-act="nb-confirm"]');
+    if (bb) { bb.textContent = "Bowl " + name; bb.disabled = false; }
+  }
+  if (field === "wk.newBatsman") {
+    var wkBtn = $('[data-act="wk-confirm"]');
+    if (wkBtn) {
+      wkBtn.disabled = false;
+      wkBtn.textContent = wkConfirmLabel(name);
+    }
+  }
+  if (field === "ret.replacement") render();
+  scheduleSave();
+}
+function chipPointerSelect(e) {
+  var el = e.target.closest
+    ? e.target.closest('[data-act="chip"],[data-act="wk-new"]') : null;
+  if (!el) return;
+  var act = el.getAttribute("data-act");
+  var field = el.getAttribute("data-field") || "";
+  var name = el.getAttribute("data-name") || "";
+  var now = Date.now();
+  /* pointerdown and touchstart can both fire for one tap. */
+  if (lastChipPointer.act === act && lastChipPointer.field === field &&
+      lastChipPointer.name === name && now - lastChipPointer.at < 700) {
+    e.preventDefault();
+    return;
+  }
+  lastChipPointer = { act: act, field: field, name: name, at: now };
+  e.preventDefault(); // no blur: keyboard stays up, tap can't cancel
+  if (act === "chip") {
+    selectNameChip(field, name);
+  } else if (ui.wk) {
+    var wasTyping = document.activeElement &&
+      document.activeElement.getAttribute &&
+      document.activeElement.getAttribute("data-field") === "wk.newBatsman";
+    ui.wk.newBatsman = name;
+    ui.wk.error = "";
+    render();
+    /* Re-render drops focus; if the keyboard was up, put focus
+       back in the name field so it stays open. */
+    var input = wasTyping
+      ? document.querySelector('[data-field="wk.newBatsman"]') : null;
+    if (input && document.activeElement !== input) {
+      try { input.focus({ preventScroll: true }); }
+      catch (err) { input.focus(); }
+    }
+  }
+}
+document.addEventListener("pointerdown", chipPointerSelect);
+document.addEventListener("touchstart", chipPointerSelect,
+  { passive: false });
+
 document.addEventListener("click", function (e) {
   var el = e.target.closest ? e.target.closest("[data-act]") : null;
   if (!el) return;
@@ -8294,7 +8803,7 @@ document.addEventListener("click", function (e) {
   var scoringActs = ["ball", "swap-strike", "undo", "sheet",
     "extras-record", "extras-wicket", "custom-record", "wk-confirm",
     "ret-confirm-batsman", "ret-confirm-bowler", "retire-bowler-mark",
-    "nb-pick", "nb-confirm", "si-start", "open-declare",
+    "nb-pick", "nb-confirm", "open-bowler", "si-start", "open-declare",
     "declare-confirm", "open-end", "end-confirm", "resume-match",
     "open-transfer", "open-shot-last", "shot-save", "stop-live",
     "resume-live", "handback", "handback-confirm"];
@@ -8444,13 +8953,26 @@ document.addEventListener("click", function (e) {
         ui.extrasSel = kind === "wide" || kind === "noball" ? 0 : 1;
         ui.sheet = { kind: kind }; render();
       }
+      if (kind !== "wicket") haptic(HAPTIC.popup);
       break;
     }
     case "sheet-close":
       if (e.target === el || el.classList.contains("icon-btn")) {
-        ui.sheet = { kind: "none" }; ui.qrFull = false; render();
+        var closing = ui.sheet.kind;
+        ui.qrFull = false;
+        if (closing === "shot") {
+          ui.shot = null; // closing the map = skipping it
+          ui.sheet = { kind: needsBowlerNow() ? "bowler" : "none" };
+        } else {
+          ui.sheet = { kind: "none" };
+        }
+        render();
       }
       break;
+    case "sheet-cancel":
+      ui.sheet = { kind: "none" }; render(); break;
+    case "open-bowler":
+      ui.sheet = { kind: "bowler" }; haptic(HAPTIC.popup); render(); break;
     case "extras-sel":
       ui.extrasSel = Number(el.getAttribute("data-n")); render(); break;
     case "extras-record": {
@@ -8479,6 +9001,12 @@ document.addEventListener("click", function (e) {
       ui.wk.completedRuns = Math.min(6, Math.max(0,
         ui.wk.completedRuns + Number(el.getAttribute("data-dir"))));
       render(); break;
+    case "wk-new":
+      if (lastChipPointer.act === "wk-new" &&
+          lastChipPointer.name === el.getAttribute("data-name") &&
+          Date.now() - lastChipPointer.at < 700) break;
+      ui.wk.newBatsman = el.getAttribute("data-name");
+      ui.wk.error = ""; render(); break;
     case "wk-confirm": wicketConfirm(); break;
     case "ret-who":
       ui.ret.who = el.getAttribute("data-who");
@@ -8517,20 +9045,11 @@ document.addEventListener("click", function (e) {
     case "chip": {
       var field = el.getAttribute("data-field");
       var name = el.getAttribute("data-name");
-      setField(field, name);
-      var input = document.querySelector('[data-field="' + field + '"]');
-      if (input) input.value = name;
-      var cfg = nameFieldConfigs[field];
-      if (cfg) {
-        cfg.value = name;
-        var box = document.querySelector('[data-chips-for="' + field + '"]');
-        if (box) box.innerHTML = chipsHtml(cfg);
-      }
-      if (field === "nb.name") {
-        var bb = $('[data-act="nb-confirm"]');
-        if (bb) bb.textContent = "Bowl " + name;
-      }
-      if (field === "ret.replacement") render();
+      if (lastChipPointer.act === "chip" &&
+          lastChipPointer.field === field &&
+          lastChipPointer.name === name &&
+          Date.now() - lastChipPointer.at < 700) break;
+      selectNameChip(field, name);
       break;
     }
     /* wagon wheel / pitch map */
@@ -8568,14 +9087,23 @@ document.addEventListener("click", function (e) {
     }
     case "shot-save": saveShot(); break;
     case "shot-skip":
-      ui.sheet = { kind: "none" }; ui.shot = null; render(); break;
+      ui.sheet = { kind: needsBowlerNow() ? "bowler" : "none" };
+      ui.shot = null; render(); break;
     case "shot-clear":
       if (ui.shot) { ui.shot.wagon = null; ui.shot.pitch = null; }
       render(); break;
     case "shot-disable":
       ui.shotPrompt = false;
-      ui.sheet = { kind: "none" }; ui.shot = null;
+      ui.sheet = { kind: needsBowlerNow() ? "bowler" : "none" };
+      ui.shot = null;
       showToast("Shot prompts off — turn them on in Analysis anytime.");
+      render(); break;
+    case "toggle-haptics":
+      ui.hapticsOn = ui.hapticsOn === false;
+      showToast(ui.hapticsOn
+        ? "📳 Haptics on — feel each ball, boundary, wicket and over."
+        : "Haptics off.");
+      if (ui.hapticsOn) haptic(HAPTIC.popup); // preview pulse
       render(); break;
     case "toggle-shot-prompt":
       ui.shotPrompt = ui.shotPrompt === false;
@@ -8621,14 +9149,30 @@ document.addEventListener("click", function (e) {
     case "qr-enlarge": ui.qrFull = true; render(); break;
     case "qr-close": ui.qrFull = false; render(); break;
     case "open-share":
-      ui.sheet = { kind: "share" }; ui.liveCopied = false; render(); break;
+      ui.sheet = { kind: "share" }; ui.liveCopied = false; render();
+      ensureLiveShortUrl(match).then(function (short) {
+        if (short && ui.sheet.kind === "share") render();
+      });
+      break;
+    case "share-scorer":
+      if (navigator.share) {
+        navigator.share({
+          title: "Cricket Score Keeper",
+          text: scorerShareText(),
+        }).catch(function () { /* user dismissed the share sheet */ });
+      } else {
+        copyText(scorerShareText()).then(function () {
+          showToast("🏏 Scorer link copied — is.gd/cricketkeeper");
+        });
+      }
+      break;
     case "share-live":
       if (match && navigator.share) {
         resumeLiveSharing(); // sharing the link turns publishing back on
         navigator.share({
           title: liveShareTitle(match),
           text: liveShareTitle(match) + ":",
-          url: liveUrlFor(match),
+          url: liveShareUrl(match),
         }).catch(function () { /* user dismissed the share sheet */ });
         render();
       }
@@ -8638,8 +9182,8 @@ document.addEventListener("click", function (e) {
     case "retry-live": retryLiveSharing(); render(); break;
     case "copy-transfer":
       if (ui.transferLink) {
-        copyText(match ? transferShareText(match, ui.transferLink)
-          : ui.transferLink).then(function () {
+        copyText(match ? transferShareText(match, transferDisplayLink())
+          : transferDisplayLink()).then(function () {
           ui.transferCopied = true; render();
           setTimeout(function () { ui.transferCopied = false; }, 2000);
         });
@@ -8652,7 +9196,7 @@ document.addEventListener("click", function (e) {
             : "Cricket scoring handover",
           text: (match ? transferShareTitle(match)
             : "Your turn to score — open this link and continue the match") + ":",
-          url: ui.transferLink,
+          url: transferDisplayLink(),
         }).catch(function () { /* user dismissed the share sheet */ });
       }
       break;
@@ -8663,8 +9207,14 @@ document.addEventListener("click", function (e) {
       }
       /* Dormant saved match: copy the link only. Publishing its
          snapshot from here could overwrite the phone that is
-         actually scoring it, so a watcher never publishes. */
-      copyText(liveState ? liveShareText(liveState) : GITHUB_LIVE_BASE)
+         actually scoring it, so a watcher never publishes. The
+         short link is created first when needed; on failure the
+         full live link is copied instead. */
+      (liveState ? ensureLiveShortUrl(liveState) : Promise.resolve(null))
+        .then(function () {
+          return copyText(liveState ? liveShareText(liveState)
+            : scorerShareText());
+        })
         .then(function () {
           ui.liveCopied = true;
           ui.liveCopiedId = liveState ? liveState.matchId : "";
@@ -8716,6 +9266,7 @@ function loadTransferred(payload, fromPaste) {
     }
     if (handoff && handoff.from === scorerId()) {
       beginLockCheck(); // own link reopened — no handoff to claim
+      maybeOpenBowlerSheet();
       render();
     } else {
       /* Opening a transfer link claims the scoring lock: publish
