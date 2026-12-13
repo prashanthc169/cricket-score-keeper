@@ -97,6 +97,24 @@
     background:rgba(242,193,78,.13);border:1px solid rgba(242,193,78,.4);
   }
   .need b{color:var(--gold)}
+  /* DLS panel: revised target + live par score after an overs cut */
+  .dls{
+    margin-top:12px;padding:13px 14px;border-radius:14px;
+    background:linear-gradient(160deg,rgba(94,200,230,.16),rgba(94,200,230,.06));
+    border:1px solid rgba(94,200,230,.55);
+  }
+  .dls-head{font-weight:850;font-size:15px;color:#9fdcf2;overflow-wrap:anywhere}
+  .dls-head .dls-reason{color:var(--muted);font-weight:650}
+  .dls-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:11px}
+  .dls-tile{background:rgba(4,26,17,.45);border:1px solid rgba(94,200,230,.3);border-radius:12px;padding:9px 10px;text-align:center;min-width:0}
+  .dls-tile .dls-v{display:block;font-size:clamp(22px,6vw,30px);font-weight:900;line-height:1.1;font-variant-numeric:tabular-nums}
+  .dls-tile .dls-k{display:block;margin-top:2px;font-size:11px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#9fdcf2}
+  .dls-tile .dls-sub{display:block;margin-top:3px;font-size:12.5px;color:var(--muted);line-height:1.35;overflow-wrap:anywhere}
+  .dls-sub.ahead{color:#7ee2a0;font-weight:750}
+  .dls-sub.behind{color:#ff9a9e;font-weight:750}
+  .dls-sub.level{color:var(--gold);font-weight:750}
+  .dls-note{margin-top:10px;color:var(--muted);font-size:13px;line-height:1.5}
+  @media(max-width:420px){.dls-tiles{gap:7px}.dls-tile{padding:8px 5px}.dls-tile .dls-sub{font-size:11.5px}}
   .result-banner{
     margin-top:16px;padding:16px;border-radius:16px;text-align:center;
     background:linear-gradient(160deg,rgba(242,193,78,.22),rgba(242,193,78,.1));
@@ -193,6 +211,10 @@
   .comm-item.k-milestone{background:linear-gradient(90deg,rgba(242,193,78,.2),rgba(242,193,78,.05))}
   .comm-item.k-milestone .comm-over{background:var(--gold);border-color:var(--gold);color:#231a02}
   .comm-kind.k-milestone{background:var(--gold);color:#231a02}
+  .comm-item.k-dls{background:rgba(94,200,230,.14)}
+  .comm-item.k-dls .comm-over{background:#5ec8e6;border-color:#5ec8e6;color:#04222e}
+  .comm-item.k-dls .comm-text{font-weight:700}
+  .comm-kind.k-dls{background:#5ec8e6;color:#04222e}
   .comm-item.k-over .comm-text,.comm-item.k-innings .comm-text,.comm-item.k-result .comm-text{font-weight:700}
   .comm-item.k-innings,.comm-item.k-result{background:rgba(255,255,255,.06)}
   .comm-item.comm-new{animation:comm-in .55s cubic-bezier(.2,.9,.3,1.15) both}
@@ -1215,6 +1237,214 @@
     return Math.floor(mins / 60) + "h ago";
   }
 
+  /* ---------- DLS (Duckworth-Lewis-Stern) ----------
+     Shown when overs are cut mid-game (low light, weather). The scorer
+     may publish the answer outright — a dls{} object or top-level
+     revisedTarget / parScore fields, read tolerantly below — and that
+     always wins. Otherwise, when the chase is plainly shorter than the
+     first innings actually batted, the revised target and the live par
+     score are worked out here from the standard DLS resource model:
+     resources depend on overs left and wickets lost, the revised
+     target is first-innings runs scaled by the resource ratio, and
+     par is the score that ties the match if no more play is possible. */
+  function dlsResource(oversLeft, wicketsLost) {
+    // Standard-edition resource curve Z(u,w) = Z0(w)·(1 − e^(−b(w)·u)).
+    var Z0 = [235, 229, 211, 193, 167, 137, 105, 74, 44, 17];
+    var B = [0.026, 0.028, 0.031, 0.035, 0.040, 0.047, 0.056, 0.069, 0.090, 0.140];
+    var w = Math.max(0, Math.min(9, Math.floor(num(wicketsLost))));
+    if (!(oversLeft > 0) || num(wicketsLost) >= 10) return 0;
+    return Z0[w] * (1 - Math.exp(-B[w] * oversLeft));
+  }
+  function pickNum(sources, fields) {
+    for (var i = 0; i < sources.length; i++) {
+      var src = sources[i];
+      if (!src) continue;
+      for (var j = 0; j < fields.length; j++) {
+        var v = src[fields[j]];
+        if (v != null && v !== "" && isFinite(Number(v))) return Number(v);
+      }
+    }
+    return null;
+  }
+  function pickStr(sources, fields) {
+    for (var i = 0; i < sources.length; i++) {
+      var src = sources[i];
+      if (!src) continue;
+      for (var j = 0; j < fields.length; j++) {
+        if (src[fields[j]] != null && String(src[fields[j]]).trim() !== "") {
+          return String(src[fields[j]]).trim();
+        }
+      }
+    }
+    return "";
+  }
+  function dlsInfo(d, match, innings) {
+    var first = innings[0] || {};
+    var second = innings[1] || null;
+    var dlsObjs = [obj(d.dls), obj(match.dls), obj(d.duckworthLewis),
+      obj(match.duckworthLewis), obj(d.revised), obj(d.rain)];
+    var applied = dlsObjs.some(function (o) {
+      return o.applied === true || o.active === true || o.reduced === true ||
+        o.oversReduced === true ||
+        /dls|duckworth/i.test(String(o.method || ""));
+    }) || d.dlsApplied === true || match.dlsApplied === true ||
+      d.oversReduced === true || match.oversReduced === true ||
+      d.dls === true || match.dls === true;
+    var explicitTarget = pickNum(dlsObjs.concat([d, match, second || {}]),
+      ["revisedTarget", "dlsTarget", "newTarget", "targetAfterReduction"]);
+    var explicitPar = pickNum(dlsObjs.concat([d, match]),
+      ["parScore", "parScoreNow", "currentPar", "dlsPar", "par"]);
+    var originalOvers = pickNum(dlsObjs.concat([d, match, first]),
+      ["originalOvers", "originalOversPerInnings", "oversPerInningsOriginal",
+       "oversBeforeReduction", "oversBefore", "fromOvers", "initialOvers",
+       "scheduledOvers", "fullOvers", "originalAllocation"]);
+    var revisedOvers = pickNum(dlsObjs.concat([d, match, second || {}]),
+      ["revisedOvers", "revisedOversPerInnings", "oversPerInningsRevised",
+       "oversAfterReduction", "oversAfter", "toOvers", "newOvers",
+       "newOversPerInnings", "reducedOvers", "chaseOvers",
+       "allocatedOvers", "oversAllocated"]);
+    var alloc = revisedOvers != null && revisedOvers > 0
+      ? revisedOvers
+      : (num(match.oversPerInnings) > 0 ? num(match.oversPerInnings) : null);
+    var firstFaced = num(first.balls) / 6;
+    // No explicit original: if the first innings batted more overs than
+    // the chase now gets, overs were plainly cut between innings.
+    if (originalOvers == null && alloc != null && firstFaced > alloc + 0.001) {
+      originalOvers = Math.ceil(firstFaced - 0.001);
+    }
+    if (originalOvers == null && alloc != null) {
+      var oversLost = pickNum(dlsObjs.concat([d, match]),
+        ["oversLost", "oversCut", "oversRemoved"]);
+      if (oversLost != null && oversLost > 0) originalOvers = alloc + oversLost;
+    }
+    var reduced = applied || explicitTarget != null || explicitPar != null ||
+      (originalOvers != null && alloc != null && originalOvers > alloc);
+    if (!reduced) return null;
+
+    var reason = pickStr(dlsObjs.concat([d, match]),
+      ["reason", "note", "reductionReason"]);
+    var info = {
+      originalOvers: originalOvers, alloc: alloc, reason: reason,
+      revisedTarget: explicitTarget, par: explicitPar, parFloat: explicitPar,
+      originalTarget: null, resourcePct: null, firstInnings: false
+    };
+    var curNum = num(d.currentInnings, innings.length || 1);
+    if (curNum < 2 || !second) { info.firstInnings = true; return info; }
+
+    var S = num(first.runs);
+    info.originalTarget = pickNum(dlsObjs.concat([d, match]),
+      ["originalTarget", "targetBeforeReduction"]) || (S > 0 ? S + 1 : null);
+    // Team 1 resources: their full allocation, less what an interrupted
+    // first innings never got to use (when that is clearly what happened).
+    var baseOvers = originalOvers != null ? originalOvers
+      : Math.max(alloc || 0, Math.ceil(firstFaced));
+    var R1 = baseOvers > 0 ? dlsResource(baseOvers, 0) : 0;
+    var maxWkts = num(match.playersPerTeam) > 1 ? num(match.playersPerTeam) - 1 : 10;
+    if (R1 > 0 && firstFaced > 0 && firstFaced < baseOvers - 0.001 &&
+        num(first.wickets) < maxWkts && !first.declared &&
+        (applied || explicitTarget != null)) {
+      R1 -= dlsResource(baseOvers - firstFaced, num(first.wickets));
+    }
+    if (info.revisedTarget == null && second.target != null &&
+        info.originalTarget != null && num(second.target) !== info.originalTarget) {
+      info.revisedTarget = num(second.target); // scorer already revised it
+    }
+    if (info.revisedTarget == null && d.target != null &&
+        info.originalTarget != null && num(d.target) !== info.originalTarget) {
+      info.revisedTarget = num(d.target); // scorer already revised it
+    }
+    if (info.revisedTarget == null && S > 0 && alloc != null &&
+        firstFaced > alloc + 0.001 && R1 > 0) {
+      // Chase cut short of what Team 1 batted: scale by resources.
+      var R2 = dlsResource(alloc, 0);
+      info.revisedTarget = Math.floor(S * R2 / R1) + 1;
+      info.resourcePct = Math.round(R2 / R1 * 1000) / 10;
+    }
+    if (info.revisedTarget == null && d.target != null) {
+      info.revisedTarget = num(d.target);
+    }
+    if (info.resourcePct == null && S > 0 && info.revisedTarget != null) {
+      info.resourcePct = Math.round((info.revisedTarget - 1) / S * 1000) / 10;
+    }
+    // Live par: revised tie score less the value of resources still in
+    // hand (overs left + wickets standing), so it climbs ball by ball.
+    if (info.par == null && info.revisedTarget != null && S > 0 && R1 > 0 &&
+        alloc != null) {
+      var oversLeft = Math.max(0, alloc - num(second.balls) / 6);
+      var parFloat = (info.revisedTarget - 1) -
+        S * dlsResource(oversLeft, num(second.wickets)) / R1;
+      info.parFloat = Math.max(0, Math.min(info.revisedTarget - 1, parFloat));
+      info.par = Math.round(info.parFloat);
+    }
+    return info;
+  }
+  function dlsPanel(info, d, match, cur, finished) {
+    if (!info) return "";
+    var cut = info.originalOvers != null && info.alloc != null &&
+        info.originalOvers !== info.alloc
+      ? "Overs reduced " + info.originalOvers + " → " + info.alloc
+      : "Overs reduced";
+    var head = '<div class="dls-head">🌧 DLS · ' + esc(cut) +
+      (info.reason ? ' <span class="dls-reason">· ' + esc(info.reason) + "</span>" : "") +
+      "</div>";
+    if (info.firstInnings) {
+      return '<section class="dls" aria-label="DLS overs reduction">' + head +
+        '<div class="dls-note">' + (info.revisedTarget != null
+          ? "Revised target <b>" + info.revisedTarget + "</b> will apply to the chase."
+          : "The DLS revised target and par score will be set for the chase at the innings break.") +
+        "</div></section>";
+    }
+    var chasing = esc(teamName(match, cur.battingTeam));
+    var targetSub = info.originalTarget != null &&
+        info.revisedTarget !== info.originalTarget
+      ? "was " + info.originalTarget + " before the cut"
+      : "to win";
+    var parSub, parCls = "";
+    if (info.par == null) {
+      parSub = "updates ball by ball";
+    } else if (num(cur.balls) === 0 && num(cur.wickets) === 0) {
+      parSub = "at the start of the chase";
+    } else {
+      var diff = num(cur.runs) - (info.parFloat != null ? info.parFloat : info.par);
+      if (Math.abs(diff) < 0.5) {
+        parSub = chasing + " level with par"; parCls = " level";
+      } else if (diff > 0) {
+        parSub = chasing + " " + Math.round(diff) +
+          (Math.round(diff) === 1 ? " run" : " runs") + " ahead of par";
+        parCls = " ahead";
+      } else {
+        parSub = chasing + " " + Math.round(-diff) +
+          (Math.round(-diff) === 1 ? " run" : " runs") + " behind par";
+        parCls = " behind";
+      }
+    }
+    var oversSub = info.originalOvers != null && info.originalOvers !== info.alloc
+      ? "reduced from " + info.originalOvers
+      : "for the chase";
+    var note = finished
+      ? "Final DLS par score was " + (info.par != null ? info.par : "—") + "."
+      : "Par score is the score that ties the match if no more play is possible — it updates every ball.";
+    if (info.resourcePct != null && info.resourcePct !== 100) {
+      note += " Chase resources: " + info.resourcePct + "% of the first innings.";
+    }
+    return '<section class="dls" aria-label="DLS revised target and par score">' + head +
+      '<div class="dls-tiles">' +
+      '<div class="dls-tile"><span class="dls-v">' +
+        (info.revisedTarget != null ? info.revisedTarget : "—") + "</span>" +
+        '<span class="dls-k">Revised target</span>' +
+        '<span class="dls-sub">' + esc(targetSub) + "</span></div>" +
+      '<div class="dls-tile"><span class="dls-v">' +
+        (info.par != null ? info.par : "—") + "</span>" +
+        '<span class="dls-k">Par score now</span>' +
+        '<span class="dls-sub' + parCls + '">' + parSub + "</span></div>" +
+      '<div class="dls-tile"><span class="dls-v">' +
+        (info.alloc != null ? info.alloc : "—") + "</span>" +
+        '<span class="dls-k">Overs</span>' +
+        '<span class="dls-sub">' + esc(oversSub) + "</span></div>" +
+      "</div>" +
+      '<div class="dls-note">' + esc(note) + "</div></section>";
+  }
+
   /* ---------- render pieces ---------- */
   function chip(ball) {
     var b = String(ball);
@@ -1639,7 +1869,7 @@
   /* ---------- live commentary ---------- */
   var COMM_KIND_LABEL = {
     four: "Four", six: "Six", wicket: "Wicket", milestone: "Milestone",
-    ai: "✨ AI commentary"
+    dls: "DLS", ai: "✨ AI commentary"
   };
   function isAiLine(c) {
     return !!(c.ai === true || c.isAI === true || c.kind === "ai" ||
@@ -1683,7 +1913,7 @@
     var rows = items.map(function (c) {
       var ai = isAiLine(c);
       var kind = ai ? "ai"
-        : (["ball", "four", "six", "wicket", "milestone", "over", "innings", "result"]
+        : (["ball", "four", "six", "wicket", "milestone", "over", "innings", "result", "dls"]
           .indexOf(c.kind) >= 0 ? c.kind : "ball");
       var mainText = ai && c.aiText ? c.aiText : c.text;
       var key = String(c.ts || "") + "|" + String(c.over || "") + "|" + String(mainText || "");
@@ -2524,10 +2754,14 @@
         s.points.forEach(function (p) { if (p.cum > maxY) maxY = p.cum; });
       }
     });
-    var target = mode === "worm" && d.target != null && num(d.currentInnings) >= 2
-      ? num(d.target) : null;
+    var dls = dlsInfo(d, match, arr(d.innings).map(obj));
+    var target = mode === "worm" && num(d.currentInnings) >= 2
+      ? (dls && dls.revisedTarget != null ? dls.revisedTarget
+        : (d.target != null ? num(d.target) : null))
+      : null;
     if (target != null && target > maxY) maxY = target;
-    var formatOvers = num(match.oversPerInnings);
+    var formatOvers = dls && dls.alloc != null ? dls.alloc
+      : num(match.oversPerInnings);
     var domainX = Math.max(1, Math.ceil(maxX),
       formatOvers > 0 && formatOvers <= 60 ? formatOvers : 0);
     var steps = [5, 10, 20, 25, 50, 100, 200];
@@ -2565,8 +2799,8 @@
         '" y2="' + y(target).toFixed(1) + '" stroke="rgba(255,255,255,.65)" stroke-width="1.6" ' +
         'stroke-dasharray="6 5"/>' +
         '<text x="' + (W - padR - 2) + '" y="' + (y(target) - 6).toFixed(1) +
-        '" fill="rgba(244,251,246,.85)" font-size="11.5" font-weight="700" text-anchor="end">Target ' +
-        target + "</text>";
+        '" fill="rgba(244,251,246,.85)" font-size="11.5" font-weight="700" text-anchor="end">' +
+        (dls ? "DLS target " : "Target ") + target + "</text>";
     }
     if (mode === "manhattan") {
       var groupW = iw / domainX;
@@ -2794,8 +3028,18 @@
     var cur = innings[curIdx] || {};
     var finished = d.status === "finished";
 
+    var dls = dlsInfo(d, match, innings);
+    var effTarget = dls && dls.revisedTarget != null ? dls.revisedTarget
+      : (d.target != null ? num(d.target) : null);
+    var effAlloc = dls && dls.alloc != null ? dls.alloc
+      : (match.oversPerInnings ? num(match.oversPerInnings) : null);
+
     var formatBits = [];
-    if (match.oversPerInnings) formatBits.push(num(match.oversPerInnings) + " overs a side");
+    if (effAlloc) {
+      formatBits.push(effAlloc + " overs a side" +
+        (dls && dls.originalOvers != null && dls.originalOvers !== effAlloc
+          ? " (reduced from " + dls.originalOvers + " · DLS)" : ""));
+    }
     if (match.playersPerTeam) formatBits.push(num(match.playersPerTeam) + " players a side");
     if (match.maxOversPerBowler) formatBits.push("max " + num(match.maxOversPerBowler) + " overs per bowler");
 
@@ -2823,19 +3067,29 @@
     var rr = d.runRate != null ? num(d.runRate)
       : (num(cur.balls) > 0 ? num(cur.runs) / (num(cur.balls) / 6) : 0);
     rates += "<span>Run rate <b>" + fmt2(rr) + "</b></span>";
-    if (d.requiredRunRate != null) {
+    // With a DLS cut, required rate follows the revised target and the
+    // overs actually left, not the scorer's pre-cut figures.
+    var ballsLeftNow = effAlloc != null
+      ? Math.max(0, effAlloc * 6 - num(cur.balls)) : null;
+    if (!finished && effTarget != null && num(d.currentInnings) >= 2 &&
+        ballsLeftNow) {
+      rates += "<span>Required <b>" +
+        fmt2(Math.max(0, effTarget - num(cur.runs)) / (ballsLeftNow / 6)) + "</b></span>";
+    } else if (d.requiredRunRate != null) {
       rates += "<span>Required <b>" + fmt2(num(d.requiredRunRate)) + "</b></span>";
     }
 
     var need = "";
-    if (!finished && d.target != null && num(d.currentInnings) >= 2) {
-      var runsNeeded = Math.max(0, num(d.target) - num(cur.runs));
-      var ballsLeft = Math.max(0, num(match.oversPerInnings) * 6 - num(cur.balls));
+    if (!finished && effTarget != null && num(d.currentInnings) >= 2) {
+      var runsNeeded = Math.max(0, effTarget - num(cur.runs));
+      var ballsLeft = ballsLeftNow != null ? ballsLeftNow : 0;
       need = '<div class="need"><b>' + esc(teamName(match, cur.battingTeam)) + "</b> need <b>" +
         runsNeeded + (runsNeeded === 1 ? " run" : " runs") + "</b> off <b>" +
-        ballsLeft + (ballsLeft === 1 ? " ball" : " balls") + "</b> · target " + num(d.target) + "</div>";
-    } else if (d.target != null && num(d.currentInnings) >= 2) {
-      need = '<div class="need">Target <b>' + num(d.target) + "</b></div>";
+        ballsLeft + (ballsLeft === 1 ? " ball" : " balls") + "</b> · " +
+        (dls ? "DLS revised target " : "target ") + effTarget + "</div>";
+    } else if (effTarget != null && num(d.currentInnings) >= 2) {
+      need = '<div class="need">' + (dls ? "DLS revised target " : "Target ") +
+        "<b>" + effTarget + "</b></div>";
     }
 
     var hero =
@@ -2845,8 +3099,9 @@
       (cur.freeHit && !finished ? '<span class="freehit">FREE HIT</span>' : "") +
       "</div>" +
       '<div class="big-score"><span class="score">' + num(cur.runs) + "/" + num(cur.wickets) + "</span>" +
-      '<span class="overs">(' + esc(oversText(cur)) + (match.oversPerInnings ? " / " + num(match.oversPerInnings) : "") + " ov)</span></div>" +
-      '<div class="rates">' + rates + "</div>" + need + "</section>";
+      '<span class="overs">(' + esc(oversText(cur)) + (effAlloc ? " / " + effAlloc : "") + " ov)</span></div>" +
+      '<div class="rates">' + rates + "</div>" +
+      dlsPanel(dls, d, match, cur, finished) + need + "</section>";
 
     var result = finished && d.result
       ? '<div class="result-banner">' + esc(d.result) + "</div>" : "";
@@ -2973,6 +3228,7 @@
     var innings = arr(d.innings).map(obj);
     var curIdx = Math.min(Math.max(num(d.currentInnings, 1) - 1, 0), Math.max(innings.length - 1, 0));
     var cur = innings[curIdx] || {};
+    var dls = dlsInfo(d, match, innings);
     var batting = cur.battingTeam ? teamName(match, cur.battingTeam) : "";
     var scoreText = batting
       ? batting + " " + num(cur.runs) + "/" + num(cur.wickets) + " (" + oversText(cur) + " ov)"
@@ -2989,7 +3245,11 @@
           (scoreText ? " — " + scoreText : " — Live"),
         "Check out live ball-by-ball scoring for " + match.teamA + " vs " + match.teamB + "." +
           (scoreText ? " " + scoreText + "." : "") +
-          (d.target != null && num(d.currentInnings) >= 2 ? " Target " + num(d.target) + "." : "") +
+          (num(d.currentInnings) >= 2 && dls && dls.revisedTarget != null
+            ? " DLS revised target " + dls.revisedTarget +
+              (dls.par != null ? ", par score " + dls.par : "") + "."
+            : d.target != null && num(d.currentInnings) >= 2
+              ? " Target " + num(d.target) + "." : "") +
           " Follow the commentary, scorecard and stats live."
       );
     }

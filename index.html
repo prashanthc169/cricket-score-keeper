@@ -322,6 +322,18 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
 .declare-btn{width:100%;margin-top:16px;border:1px solid var(--accent);border-radius:var(--radius);
   padding:14px;font-family:var(--font-display);font-weight:800;color:var(--accent);
   background:var(--surface);min-height:52px}
+.settings-btn{width:100%;margin-top:16px;border:2px solid var(--gold);border-radius:var(--radius);
+  padding:14px;font-family:var(--font-display);font-weight:800;color:var(--text);
+  background:var(--surface);min-height:52px}
+.scorebug .dls-line{color:var(--gold);font-weight:800;font-size:14px;margin:4px 0 0}
+.popup-stats .dls-line{color:var(--gold);font-weight:800;font-size:13px;margin:4px 0 0}
+.cfg-preview{border:2px solid var(--gold);border-radius:var(--radius);
+  background:var(--surface);padding:12px 14px;margin-top:16px}
+.cfg-preview p{margin:4px 0}
+.cfg-preview .big{font-family:var(--font-display);font-size:19px;font-weight:900}
+.dls-list{list-style:none;margin:8px 0 0;padding:0;font-size:14px}
+.dls-list li{padding:8px 0;border-top:1px solid var(--border)}
+.dls-list li:first-child{border-top:none}
 .end-preview{border-radius:var(--radius);background:var(--surface-2);padding:12px 14px;margin-top:14px}
 .end-preview p{margin:0}
 .sheet-back{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.55)}
@@ -971,6 +983,204 @@ function suggestedMaxOvers(oversPerInnings) {
 function oversText(legalBalls) {
   return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
 }
+
+/* ---------------------------------------------------------- DLS
+   Mid-match configuration + Duckworth-Lewis-Stern (Standard
+   Edition, the published resource table). State additions, all
+   optional so older saves / transfer links load unchanged:
+     scheduledOvers  overs the match was set up for
+     inningsOvers    [alloc1, alloc2] — current allocation per
+                     innings (fractional only when an innings is
+                     closed mid-over, e.g. 10.5 = 10 overs 3 balls)
+     dls: { enabled, g50, interruptions: [{ at, innings, reason,
+            note, ballsBowled, wickets, score, oversBefore,
+            oversAfter, resourceLost }] }
+   oversPerInnings stays = scheduledOvers for older readers.
+   Resource accounting: an innings' total resources R = resource
+   at its original allocation (0 wkts) minus the resource lost at
+   each interruption (table value with the overs remaining before
+   the cut minus the value after it, at the wickets then down).
+   Closing an innings early records a cut to the overs bowled, so
+   the unused resource is lost in that entry. Revised par:
+   R2 <= R1 -> S * R2/R1;  R2 > R1 -> S + G50*(R2-R1)/100.
+   Target = floor(par)+1; the live par score uses the resources
+   Team 2 has used so far (R2 minus resource still remaining).
+   Part-overs and non-11-a-side wickets are interpolated in the
+   table (official ball-by-ball values can differ by a fraction). */
+var DLS_TABLE = [ /* overs remaining 0..50, wickets lost 0..9 */
+  [0,0,0,0,0,0,0,0,0,0],
+  [3.6,3.6,3.6,3.6,3.6,3.5,3.5,3.4,3.2,2.5],
+  [7.2,7.1,7.1,7.0,7.0,6.8,6.6,6.2,5.5,3.7],
+  [10.6,10.5,10.4,10.3,10.2,9.9,9.5,8.7,7.2,4.2],
+  [13.9,13.8,13.7,13.5,13.2,12.7,12.0,10.7,8.4,4.5],
+  [17.2,17.0,16.8,16.5,16.1,15.4,14.3,12.5,9.4,4.6],
+  [20.3,20.1,19.8,19.4,18.8,17.8,16.4,13.9,10.1,4.6],
+  [23.4,23.1,22.7,22.2,21.4,20.1,18.2,15.2,10.5,4.7],
+  [26.4,26.0,25.5,24.8,23.8,22.3,19.9,16.2,10.9,4.7],
+  [29.3,28.9,28.2,27.4,26.1,24.2,21.4,17.1,11.2,4.7],
+  [32.1,31.6,30.8,29.8,28.3,26.1,22.8,17.9,11.4,4.7],
+  [34.9,34.2,33.4,32.1,30.4,27.8,24.0,18.5,11.5,4.7],
+  [37.6,36.8,35.8,34.3,32.3,29.4,25.1,19.0,11.6,4.7],
+  [40.2,39.3,38.1,36.5,34.2,30.8,26.1,19.5,11.7,4.7],
+  [42.7,41.7,40.4,38.5,35.9,32.2,27.0,19.9,11.8,4.7],
+  [45.2,44.1,42.6,40.5,37.6,33.5,27.8,20.2,11.8,4.7],
+  [47.6,46.3,44.7,42.3,39.1,34.7,28.5,20.5,11.8,4.7],
+  [49.9,48.5,46.7,44.1,40.6,35.8,29.2,20.7,11.9,4.7],
+  [52.2,50.7,48.6,45.9,42.0,36.8,29.8,20.9,11.9,4.7],
+  [54.4,52.8,50.5,47.5,43.4,37.7,30.3,21.1,11.9,4.7],
+  [56.6,54.8,52.4,49.1,44.6,38.6,30.8,21.2,11.9,4.7],
+  [58.7,56.7,54.1,50.6,45.8,39.4,31.2,21.3,11.9,4.7],
+  [60.7,58.6,55.8,52.0,47.0,40.2,31.6,21.4,11.9,4.7],
+  [62.7,60.4,57.4,53.4,48.0,40.9,32.0,21.5,11.9,4.7],
+  [64.6,62.2,59.0,54.7,49.0,41.6,32.3,21.6,11.9,4.7],
+  [66.5,63.9,60.5,56.0,50.0,42.2,32.6,21.6,11.9,4.7],
+  [68.3,65.6,62.0,57.2,50.9,42.8,32.8,21.7,11.9,4.7],
+  [70.1,67.2,63.4,58.4,51.8,43.3,33.0,21.7,11.9,4.7],
+  [71.8,68.8,64.8,59.5,52.6,43.8,33.2,21.8,11.9,4.7],
+  [73.5,70.3,66.0,60.5,53.4,44.2,33.4,21.8,11.9,4.7],
+  [75.1,71.8,67.3,61.6,54.1,44.7,33.6,21.8,11.9,4.7],
+  [76.7,73.2,68.6,62.5,54.8,45.1,33.7,21.9,11.9,4.7],
+  [78.3,74.6,69.7,63.5,55.4,45.4,33.9,21.9,11.9,4.7],
+  [79.8,75.9,70.9,64.4,56.0,45.8,34.0,21.9,11.9,4.7],
+  [81.3,77.2,72.0,65.2,56.6,46.1,34.1,21.9,11.9,4.7],
+  [82.7,78.5,73.0,66.0,57.2,46.4,34.2,21.9,11.9,4.7],
+  [84.1,79.7,74.1,66.8,57.7,46.6,34.3,21.9,11.9,4.7],
+  [85.4,80.9,75.0,67.6,58.2,46.9,34.4,21.9,11.9,4.7],
+  [86.7,82.0,76.0,68.3,58.7,47.1,34.5,21.9,11.9,4.7],
+  [88.0,83.1,76.9,69.0,59.1,47.4,34.5,21.9,11.9,4.7],
+  [89.3,84.2,77.8,69.6,59.5,47.6,34.6,21.9,11.9,4.7],
+  [90.5,85.3,78.7,70.3,59.9,47.8,34.6,21.9,11.9,4.7],
+  [91.7,86.3,79.5,70.9,60.3,47.9,34.7,21.9,11.9,4.7],
+  [92.8,87.3,80.3,71.4,60.7,48.1,34.7,22.0,11.9,4.7],
+  [93.9,88.2,81.0,72.0,61.0,48.3,34.8,22.0,11.9,4.7],
+  [95.0,89.1,81.8,72.5,61.3,48.4,34.8,22.0,11.9,4.7],
+  [96.1,90.0,82.5,73.0,61.6,48.5,34.8,22.0,11.9,4.7],
+  [97.1,90.9,83.2,73.5,61.9,48.6,34.9,22.0,11.9,4.7],
+  [98.1,91.7,83.8,74.0,62.2,48.8,34.9,22.0,11.9,4.7],
+  [99.1,92.6,84.5,74.4,62.5,48.9,34.9,22.0,11.9,4.7],
+  [100.0,93.4,85.1,74.9,62.7,49.0,34.9,22.0,11.9,4.7],
+];
+function scheduledOvers(state) {
+  var v = Number(state && state.scheduledOvers);
+  return isFinite(v) && v > 0 ? v : (state && state.oversPerInnings) || 20;
+}
+function inningsAllocOvers(state, number) {
+  var a = state && state.inningsOvers;
+  var v = a ? Number(a[number - 1]) : NaN;
+  return isFinite(v) && v >= 0 ? v : scheduledOvers(state);
+}
+function fmtAllocOvers(v) {
+  var balls = Math.round(Number(v) * 6);
+  return balls % 6 === 0 ? String(balls / 6) : oversText(balls);
+}
+function dlsEnabled(state) {
+  return !state || !state.dls || state.dls.enabled !== false;
+}
+function dlsG50(state) {
+  var v = state && state.dls ? Number(state.dls.g50) : NaN;
+  return isFinite(v) && v > 0 ? v : 245;
+}
+function dlsInterruptions(state) {
+  return state && state.dls && Array.isArray(state.dls.interruptions)
+    ? state.dls.interruptions : [];
+}
+function dlsResourcePct(state, oversRemaining, wicketsLost) {
+  var overs = Math.max(0, Number(oversRemaining) || 0);
+  var players = Math.max(2, Number(state && state.playersPerTeam) || 11);
+  /* Scale wickets lost onto the table's 10-wicket innings. */
+  var wkts = Math.max(0, Math.min(10,
+    (Number(wicketsLost) || 0) * 10 / (players - 1)));
+  if (wkts >= 10 || overs <= 0) return 0;
+  function rowAt(o) {
+    if (o <= 50) {
+      var lo = Math.floor(o), hi = Math.min(50, lo + 1), f = o - lo;
+      return DLS_TABLE[lo].map(function (v, i) {
+        return v + (DLS_TABLE[hi][i] - v) * f;
+      });
+    }
+    /* Beyond the table: extend the 45->50 slope. */
+    return DLS_TABLE[50].map(function (v, i) {
+      return v + (o - 50) * (v - DLS_TABLE[45][i]) / 5;
+    });
+  }
+  var row = rowAt(overs);
+  var wLo = Math.floor(wkts), wHi = Math.min(9, wLo + 1), wf = wkts - wLo;
+  var vLo = row[wLo], vHi = wkts >= 9 ? 0 : row[wHi];
+  return Math.max(0, vLo + (vHi - vLo) * wf);
+}
+function inningsResourcePct(state, number) {
+  var list = dlsInterruptions(state).filter(function (x) {
+    return x && x.innings === number;
+  });
+  var base = list.length && isFinite(Number(list[0].oversBefore))
+    ? Number(list[0].oversBefore) : inningsAllocOvers(state, number);
+  var lost = list.reduce(function (sum, x) {
+    var v = Number(x.resourceLost);
+    if (isFinite(v)) return sum + v;
+    var bowled = (Number(x.ballsBowled) || 0) / 6;
+    return sum + dlsResourcePct(state,
+        Math.max(0, Number(x.oversBefore) - bowled), x.wickets) -
+      dlsResourcePct(state,
+        Math.max(0, Number(x.oversAfter) - bowled), x.wickets);
+  }, 0);
+  return Math.max(0, dlsResourcePct(state, base, 0) - lost);
+}
+function dlsParFromResources(state, firstRuns, r1, r2) {
+  if (firstRuns == null) return null;
+  if (!(r1 > 0)) return firstRuns;
+  return r2 <= r1 ? firstRuns * r2 / r1
+    : firstRuns + dlsG50(state) * (r2 - r1) / 100;
+}
+function dlsIsActive(state) {
+  if (!dlsEnabled(state)) return false;
+  if (dlsInterruptions(state).length > 0) return true;
+  var sched = scheduledOvers(state);
+  return inningsAllocOvers(state, 1) !== sched ||
+    inningsAllocOvers(state, 2) !== sched;
+}
+/** DLS picture for a match. first/second are derived innings
+    (either may be null). Target/par are null until Team 1's
+    innings is complete; r1/r2 are provisional while play goes on
+    (they assume the current allocations are bowled out). */
+function dlsInfo(state, first, second) {
+  var r1 = inningsResourcePct(state, 1);
+  var r2 = inningsResourcePct(state, 2);
+  var active = dlsIsActive(state);
+  var firstRuns = first ? first.runs : null;
+  var parTotal = first && first.complete
+    ? dlsParFromResources(state, firstRuns, r1, r2) : null;
+  var target = parTotal === null ? null
+    : active ? Math.floor(parTotal + 1e-9) + 1 : firstRuns + 1;
+  var parNow = null, parNowFloat = null, r2Used = null, r2Remaining = null;
+  if (first && first.complete && second) {
+    var remOvers = Math.max(0,
+      inningsAllocOvers(state, 2) - second.balls / 6);
+    r2Remaining = dlsResourcePct(state, remOvers, second.wickets);
+    r2Used = Math.max(0, r2 - r2Remaining);
+    parNowFloat = active
+      ? dlsParFromResources(state, firstRuns, r1, r2Used)
+      : firstRuns * Math.min(1, second.balls /
+          Math.max(1, inningsAllocOvers(state, 2) * 6));
+    parNow = Math.floor(parNowFloat + 1e-9);
+  }
+  return {
+    enabled: dlsEnabled(state), active: active, g50: dlsG50(state),
+    r1: Math.round(r1 * 10) / 10, r2: Math.round(r2 * 10) / 10,
+    alloc1: inningsAllocOvers(state, 1),
+    alloc2: inningsAllocOvers(state, 2),
+    scheduledOvers: scheduledOvers(state),
+    originalTarget: firstRuns === null ? null : firstRuns + 1,
+    parTotal: parTotal === null ? null
+      : Math.round(parTotal * 100) / 100,
+    target: target, parScore: parNow,
+    parScoreFloat: parNowFloat === null ? null
+      : Math.round(parNowFloat * 100) / 100,
+    r2Used: r2Used === null ? null : Math.round(r2Used * 10) / 10,
+    r2Remaining: r2Remaining === null ? null
+      : Math.round(r2Remaining * 10) / 10,
+    interruptions: dlsInterruptions(state),
+  };
+}
 function dismissalText(w, bowler) {
   switch (w.type) {
     case "bowled":
@@ -1144,6 +1354,9 @@ function deriveInnings(state, inn, target) {
         " declare at " + dRuns + "/" + dWkts + " (" + dOvers + " ov)";
       return;
     }
+    if (ev.type === "configChange") {
+      return; // overs/DLS settings change: not a ball
+    }
     if (ev.type === "retireBowler") {
       retiredBowlers.add(ev.name);
       if (ev.replacement) {
@@ -1259,7 +1472,8 @@ function deriveInnings(state, inn, target) {
   for (const b of bowlers)
     b.oversText = oversText(b.balls);
   const allOut = wickets >= state.playersPerTeam - 1;
-  const oversDone = legalBalls >= state.oversPerInnings * 6;
+  const allocOvers = inningsAllocOvers(state, inn.number);
+  const oversDone = legalBalls >= Math.round(allocOvers * 6);
   const targetReached = target !== null && runs >= target;
   const complete = allOut || oversDone || targetReached || declared;
   for (const b of batsmen) {
@@ -1305,6 +1519,7 @@ function deriveInnings(state, inn, target) {
     currentBowler: currentBowlerName,
     freeHit: complete ? false : freeHit,
     complete,
+    allocOvers,
     declared,
     declarationCommentary,
     lastOverBowler,
@@ -1326,7 +1541,7 @@ function deriveMatch(state) {
     const d1 = deriveInnings(state, first, null);
     derived.push(d1);
     if (d1.complete)
-      target = d1.runs + 1;
+      target = dlsInfo(state, d1, null).target;
   }
   if (second) {
     derived.push(deriveInnings(state, second, target));
@@ -1337,24 +1552,29 @@ function deriveMatch(state) {
   let requiredRunRate = null;
   let ballsRemaining = null;
   if (current && current.number === 2 && target !== null && !current.complete) {
-    ballsRemaining = state.oversPerInnings * 6 - current.balls;
+    ballsRemaining = Math.max(0, Math.round(inningsAllocOvers(state, 2) * 6) - current.balls);
     requiredRunRate = ballsRemaining > 0 ? (target - current.runs) / ballsRemaining * 6 : null;
   }
   let result = null;
   const d1 = derived[0];
   const d2 = derived[1];
+  const dls = dlsInfo(state, d1 || null, d2 || null);
   if (d1 && d2 && d2.complete && target !== null) {
     const battingFirst = teamName(state, d1.battingTeam);
     const battingSecond = teamName(state, d2.battingTeam);
+    const parScore = dls.active && dls.parScore !== null
+      ? dls.parScore : d1.runs;
+    const suffix = dls.active ? " (DLS method)" : "";
     if (d2.runs >= target) {
       const wktsLeft = state.playersPerTeam - 1 - d2.wickets;
-      const ballsLeft = state.oversPerInnings * 6 - d2.balls;
-      result = `${battingSecond} won by ${wktsLeft} wicket${wktsLeft === 1 ? "" : "s"} (${ballsLeft} ball${ballsLeft === 1 ? "" : "s"} remaining)`;
-    } else if (d2.runs === d1.runs) {
-      result = "Match tied";
+      const ballsLeft = Math.max(0,
+        Math.round(inningsAllocOvers(state, 2) * 6) - d2.balls);
+      result = `${battingSecond} won by ${wktsLeft} wicket${wktsLeft === 1 ? "" : "s"} (${ballsLeft} ball${ballsLeft === 1 ? "" : "s"} remaining)${suffix}`;
+    } else if (d2.runs === parScore) {
+      result = "Match tied" + suffix;
     } else {
-      const margin = d1.runs - d2.runs;
-      result = `${battingFirst} won by ${margin} run${margin === 1 ? "" : "s"}`;
+      const margin = parScore - d2.runs;
+      result = `${battingFirst} won by ${margin} run${margin === 1 ? "" : "s"}${suffix}`;
     }
   }
   // Ended early (bad weather etc.): the stored result stands even
@@ -1369,6 +1589,7 @@ function deriveMatch(state) {
     runRate: Math.round(runRate * 100) / 100,
     requiredRunRate: requiredRunRate === null ? null : Math.round(requiredRunRate * 100) / 100,
     ballsRemaining,
+    dls,
     result,
     inningsComplete: current ? current.complete : false,
     matchComplete: result !== null
@@ -1390,7 +1611,7 @@ function computeManOfTheMatch(state) {
   } else if (d1 && d2 && d.target !== null) {
     if (d2.runs >= d.target)
       winner = d2.battingTeam;
-    else if (d2.runs < d1.runs)
+    else if (d2.runs < d.target - 1)
       winner = d1.battingTeam;
   }
   const map = new Map;
@@ -1713,19 +1934,19 @@ function shotOutcomeColor(entry) {
    chase is a normal approximation around that expectation, the first
    innings a logistic of projected vs par. Capped 1..99 while the
    match is live so it never claims certainty early. */
-function parRunRate(state) {
-  var o = state.oversPerInnings;
+function parRunRate(state, allocOvers) {
+  var o = allocOvers != null ? allocOvers : scheduledOvers(state);
   if (o <= 6) return 10;
   if (o <= 10) return 9;
   if (o <= 20) return 8;
   if (o <= 50) return 6;
   return 4.6;
 }
-function expectedRemaining(state, wickets, ballsLeft) {
+function expectedRemaining(state, wickets, ballsLeft, allocOvers) {
   var wktsLeft = Math.max(0, state.playersPerTeam - 1 - wickets);
   var wkFrac = wktsLeft / Math.max(1, state.playersPerTeam - 1);
   var factor = wktsLeft === 0 ? 0 : 0.25 + 0.75 * Math.sqrt(wkFrac);
-  return (ballsLeft / 6) * parRunRate(state) * factor;
+  return (ballsLeft / 6) * parRunRate(state, allocOvers) * factor;
 }
 function normalCdf(z) {
   var t = 1 / (1 + 0.2316419 * Math.abs(z));
@@ -1736,28 +1957,33 @@ function normalCdf(z) {
 }
 function winProbModel(state, innNumber, battingTeam, runs, wickets,
     balls, firstRuns) {
-  var totalBalls = state.oversPerInnings * 6;
+  var allocOvers = inningsAllocOvers(state, innNumber);
+  var totalBalls = Math.round(allocOvers * 6);
   var ballsLeft = Math.max(0, totalBalls - balls);
   var wktsLeft = Math.max(0, state.playersPerTeam - 1 - wickets);
-  var par = Math.round(state.oversPerInnings * parRunRate(state));
-  var projected = Math.round(runs + expectedRemaining(state, wickets, ballsLeft));
+  var par = Math.round(allocOvers * parRunRate(state, allocOvers));
+  var projected = Math.round(runs +
+    expectedRemaining(state, wickets, ballsLeft, allocOvers));
   var battingProb;
   var target = null, need = null;
   if (innNumber === 2 && firstRuns != null) {
-    target = firstRuns + 1;
+    /* Revised (DLS) target when overs have been cut. */
+    var info = dlsInfo(state,
+      { runs: firstRuns, complete: true, balls: 0, wickets: 0 }, null);
+    target = info.target !== null ? info.target : firstRuns + 1;
     need = Math.max(0, target - runs);
     if (need <= 0) battingProb = 1;
     else if (wktsLeft === 0 || ballsLeft === 0)
       battingProb = need === 1 ? 0.5 : 0;
     else {
-      var mean = expectedRemaining(state, wickets, ballsLeft);
+      var mean = expectedRemaining(state, wickets, ballsLeft, allocOvers);
       var sd = Math.max(1.6, Math.sqrt(ballsLeft) * 1.55 *
         (0.55 + 0.45 * Math.sqrt(wktsLeft /
           Math.max(1, state.playersPerTeam - 1))));
       battingProb = normalCdf((mean - (need - 0.5)) / sd);
     }
   } else {
-    var scale = Math.max(14, state.oversPerInnings * 1.5);
+    var scale = Math.max(14, allocOvers * 1.5);
     battingProb = 1 / (1 + Math.exp(-(projected - par) / scale));
   }
   battingProb = Math.min(0.99, Math.max(0.01, battingProb));
@@ -1806,8 +2032,10 @@ function currentWinProb(state) {
   }
   if (d.matchComplete && d.innings.length > 1) {
     var second = d.innings[1];
-    var winner = second.runs > firstRuns ? second.battingTeam
-      : second.runs < firstRuns ? d.innings[0].battingTeam : null;
+    var winner = d.target !== null && second.runs >= d.target
+        ? second.battingTeam
+      : d.target !== null && second.runs < d.target - 1
+        ? d.innings[0].battingTeam : null;
     var a2 = winner === "A" ? 100 : winner === "B" ? 0 : 50;
     return { teamA: a2, teamB: 100 - a2, battingTeam: cur.battingTeam,
       projectedScore: null, parScore: null, target: d.target,
@@ -1829,7 +2057,8 @@ function winProbHistory(state) {
   state.innings.forEach(function (inn, innIdx) {
     var runs = 0, wickets = 0, balls = 0;
     inn.events.forEach(function (ev) {
-      if (!ev || ev.type === "swapStrike" || ev.type === "retireBowler")
+      if (!ev || ev.type === "swapStrike" || ev.type === "retireBowler" ||
+          ev.type === "configChange")
         return;
       if (ev.type === "retireBatsman") {
         if (ev.mode !== "out") return;
@@ -2062,13 +2291,19 @@ function buildCommentary(state) {
     var partnershipRuns = 0, partnershipBalls = 0;
     var recentBalls = []; // {runs, boundary, dot} last 12 balls
     var dotStreak = 0, overRuns = 0, overWickets = 0;
-    var targetRuns = innIdx === 1 && d.innings[0]
-      ? d.innings[0].runs + 1 : null;
+    var targetRuns = innIdx === 1 ? d.target : null;
 
     inn.events.forEach(function (ev) {
       globalIndex += 1;
       var ts = eventTs(ev, globalIndex);
       var overLabel = Math.floor(legal / 6) + "." + ((legal % 6) + 1);
+      if (ev.type === "configChange") {
+        var cText = "🌧️ " + (ev.summary || "Match settings changed.");
+        entries.push({ over: oversText(legal), text: cText,
+          kind: "innings", ts: ts });
+        lastEvent = { kind: "innings", ts: ts, text: cText };
+        return;
+      }
       if (ev.type === "declareInnings") {
         declaredEntryPushed = true;
         var dText = "📋 " + batting + " declare at " +
@@ -2077,7 +2312,9 @@ function buildCommentary(state) {
           (ev.overs || oversText(legal)) + " ov)." +
           (inn.number === 1
             ? " " + teamName(state, inn.bowlingTeam) + " need " +
-              ((ev.runs != null ? ev.runs : runs) + 1) + " to win."
+              (d.target !== null ? d.target
+                : (ev.runs != null ? ev.runs : runs) + 1) + " to win" +
+              (d.dls && d.dls.active ? " (DLS revised target)" : "") + "."
             : " Innings closed.");
         entries.push({ over: ev.overs || oversText(legal), text: dText, kind: "innings", ts: ts });
         lastEvent = { kind: "ball", ts: ts, text: dText };
@@ -2245,7 +2482,7 @@ function buildCommentary(state) {
       }
       if (targetRuns !== null && !e.wicket || targetRuns !== null) {
         var needNow = targetRuns - runs;
-        var ballsLeftNow = state.oversPerInnings * 6 - legal;
+        var ballsLeftNow = Math.round(inningsAllocOvers(state, 2) * 6) - legal;
         if (needNow > 0 && ballsLeftNow > 0) {
           var rrrNow = needNow / ballsLeftNow * 6;
           if (needNow <= 18 || rrrNow >= 9 || dotStreak >= 3 ||
@@ -2318,7 +2555,7 @@ function buildCommentary(state) {
           (legal ? (runs / legal * 6).toFixed(2) : "0.00") + ").";
         if (targetRuns !== null) {
           var needEnd = targetRuns - runs;
-          var leftEnd = state.oversPerInnings * 6 - legal;
+          var leftEnd = Math.round(inningsAllocOvers(state, 2) * 6) - legal;
           if (needEnd > 0 && leftEnd > 0) {
             overText += " Need " + needEnd + " off " + leftEnd +
               " (RRR " + (needEnd / leftEnd * 6).toFixed(2) + ").";
@@ -2352,7 +2589,9 @@ function buildCommentary(state) {
           text: inn.number === 1
             ? "📋 " + batting + " declare at " + derivedInn.runs + "/" +
               derivedInn.wickets + " (" + derivedInn.oversText + " ov). " +
-              teamName(state, inn.bowlingTeam) + " need " + (derivedInn.runs + 1) + " to win."
+              teamName(state, inn.bowlingTeam) + " need " +
+              (d.target !== null ? d.target : derivedInn.runs + 1) +
+              " to win" + (d.dls && d.dls.active ? " (DLS revised target)" : "") + "."
             : "📋 " + batting + " declare at " + derivedInn.runs + "/" +
               derivedInn.wickets + " (" + derivedInn.oversText + " ov) — innings closed.",
           kind: "innings",
@@ -2363,7 +2602,10 @@ function buildCommentary(state) {
           over: derivedInn.oversText,
           text: "Innings break: " + batting + " finish on " + derivedInn.runs +
             "/" + derivedInn.wickets + ". " + teamName(state, inn.bowlingTeam) +
-            " need " + (derivedInn.runs + 1) + " to win.",
+            " need " + (d.target !== null ? d.target : derivedInn.runs + 1) +
+            " to win" + (d.dls && d.dls.active
+              ? " (DLS revised target, " +
+                fmtAllocOvers(inningsAllocOvers(state, 2)) + " overs)" : "") + ".",
           kind: "innings",
           ts: lastTs,
         });
@@ -2682,7 +2924,14 @@ function liveStateJson(state) {
       teamA: state.teamA,
       teamB: state.teamB,
       playersPerTeam: state.playersPerTeam,
-      oversPerInnings: state.oversPerInnings,
+      /* Current innings allocation, so viewers' balls-left maths
+         follows a mid-match reduction; scheduled + per-innings
+         allocations and the full DLS picture ride alongside. */
+      oversPerInnings: inningsAllocOvers(state,
+        d.innings.length > 1 || state.phase === "inningsBreak" ? 2 : 1),
+      scheduledOvers: scheduledOvers(state),
+      inningsOvers: [inningsAllocOvers(state, 1),
+        inningsAllocOvers(state, 2)],
       maxOversPerBowler: state.maxOversPerBowler,
       toss: state.toss,
     },
@@ -2721,12 +2970,31 @@ function liveStateJson(state) {
         nonStriker: inn.nonStriker,
         freeHit: inn.freeHit,
         declared: inn.declared,
+        allocOvers: inn.allocOvers,
         wagonWheel: compactWagon(shots.wagon),
         pitchMap: compactPitch(shots.pitch),
       };
     }),
     currentInnings: d.currentInnings,
     target: d.target,
+    dls: {
+      enabled: d.dls.enabled, active: d.dls.active, g50: d.dls.g50,
+      r1: d.dls.r1, r2: d.dls.r2,
+      alloc1: d.dls.alloc1, alloc2: d.dls.alloc2,
+      scheduledOvers: d.dls.scheduledOvers,
+      originalTarget: d.dls.originalTarget,
+      revisedTarget: d.dls.active ? d.target : null,
+      parScore: d.dls.parScore,
+      interruptions: d.dls.interruptions.map(function (x) {
+        return {
+          at: x.at || null, innings: x.innings, reason: x.reason || "",
+          note: x.note || "", ballsBowled: x.ballsBowled,
+          wickets: x.wickets, score: x.score,
+          oversBefore: x.oversBefore, oversAfter: x.oversAfter,
+          resourceLost: x.resourceLost,
+        };
+      }),
+    },
     result: d.result,
     endedEarly: state.ended ? {
       reason: state.ended.reason,
@@ -2806,9 +3074,43 @@ function normalizeMatchState(value) {
     ? value.teamB : "Team B";
   value.playersPerTeam = numOr(value.playersPerTeam, 11, 2, 30);
   value.oversPerInnings = numOr(value.oversPerInnings, 20, 1, 200);
+  value.scheduledOvers = numOr(value.scheduledOvers,
+    value.oversPerInnings, 1, 200);
+  value.oversPerInnings = value.scheduledOvers;
+  value.inningsOvers = [1, 2].map(function (n) {
+    var a = Array.isArray(value.inningsOvers)
+      ? Number(value.inningsOvers[n - 1]) : NaN;
+    if (!isFinite(a)) return value.scheduledOvers;
+    return Math.min(200, Math.max(0, Math.round(a * 6) / 6));
+  });
   value.maxOversPerBowler = numOr(value.maxOversPerBowler,
-    suggestedMaxOvers(value.oversPerInnings), 1, value.oversPerInnings);
+    suggestedMaxOvers(value.scheduledOvers), 1, 200);
   value.strictBowlingLimits = value.strictBowlingLimits !== false;
+  if (!isPlainObject(value.dls)) value.dls = {};
+  value.dls = {
+    enabled: value.dls.enabled !== false,
+    g50: numOr(value.dls.g50, 245, 50, 500),
+    interruptions: (Array.isArray(value.dls.interruptions)
+      ? value.dls.interruptions : []).filter(isPlainObject).slice(0, 50)
+      .map(function (x) {
+        function num(v, fb) {
+          var n = Number(v);
+          return isFinite(n) ? n : fb;
+        }
+        return {
+          at: typeof x.at === "string" ? x.at : null,
+          innings: x.innings === 2 ? 2 : 1,
+          reason: typeof x.reason === "string" ? x.reason.slice(0, 40) : "",
+          note: typeof x.note === "string" ? x.note.slice(0, 120) : "",
+          ballsBowled: Math.max(0, Math.round(num(x.ballsBowled, 0))),
+          wickets: Math.max(0, Math.round(num(x.wickets, 0))),
+          score: Math.max(0, Math.round(num(x.score, 0))),
+          oversBefore: Math.min(200, Math.max(0, num(x.oversBefore, value.scheduledOvers))),
+          oversAfter: Math.min(200, Math.max(0, num(x.oversAfter, value.scheduledOvers))),
+          resourceLost: Math.round(num(x.resourceLost, 0) * 100) / 100,
+        };
+      }),
+  };
   if (!isPlainObject(value.players))
     value.players = { A: [], B: [] };
   ["A", "B"].forEach((team) => {
@@ -3045,6 +3347,7 @@ var ui = {
   nb: null,               // next-bowler fields {forBalls,name,error,bringBack}
   si: null,               // second-innings fields
   end: null,              // end-match sheet {reason,note,outcome,error}
+  cfg: null,              // match settings / DLS sheet fields
   pdfStatus: "",          // feedback after Share/Download PDF
   confirmDeleteId: "",    // saved match awaiting delete confirmation
   confirmDiscardSetup: false,
@@ -3142,6 +3445,7 @@ function sanitizeWizard(w) {
   out.maxOvers = numOr(w.maxOvers, suggestedMaxOvers(out.overs), 1, out.overs);
   out.maxTouched = !!w.maxTouched;
   out.strict = w.strict !== false;
+  out.dls = w.dls !== false;
   ["teamA", "teamB", "striker", "nonStriker", "bowler", "error"]
     .forEach(function (k) {
       out[k] = typeof w[k] === "string" ? w[k] : "";
@@ -3189,6 +3493,7 @@ function snapshotUi() {
     nb: sheetFieldsOrNull(ui.nb),
     si: sheetFieldsOrNull(ui.si),
     end: sheetFieldsOrNull(ui.end),
+    cfg: sheetFieldsOrNull(ui.cfg),
     shotPrompt: ui.shotPrompt !== false,
     hapticsOn: ui.hapticsOn !== false,
     shotMapVersion: SHOT_MAP_VERSION,
@@ -3204,7 +3509,8 @@ function restoreUiSnapshot(snap) {
     ? snap.tab : "score";
   var kind = isPlainObject(snap.sheet) ? snap.sheet.kind : "none";
   var kinds = ["none", "wide", "noball", "bye", "legbye", "custom",
-    "wicket", "bowler", "retire", "declare", "end", "transfer", "share", "shot"];
+    "wicket", "bowler", "retire", "declare", "end", "transfer", "share", "shot",
+    "settings"];
   ui.sheet = { kind: kinds.indexOf(kind) !== -1 ? kind : "none" };
   restoreTransferSheet = ui.sheet.kind === "transfer";
   ui.confirmNew = !!snap.confirmNew;
@@ -3220,6 +3526,7 @@ function restoreUiSnapshot(snap) {
   ui.nb = sheetFieldsOrNull(snap.nb);
   ui.si = sheetFieldsOrNull(snap.si);
   ui.end = sheetFieldsOrNull(snap.end);
+  ui.cfg = sheetFieldsOrNull(snap.cfg);
   ui.shotPrompt = snap.shotPrompt !== false;
   ui.hapticsOn = snap.hapticsOn !== false;
   ui.shot = sheetFieldsOrNull(snap.shot);
@@ -3249,6 +3556,7 @@ function restoreUiSnapshot(snap) {
   }
   if (ui.sheet.kind === "shot" && !ui.shot) ui.sheet = { kind: "none" };
   if (ui.sheet.kind === "wicket" && !ui.wk) ui.sheet = { kind: "none" };
+  if (ui.sheet.kind === "settings" && !ui.cfg) ui.sheet = { kind: "none" };
   if (ui.view === "wizard" && !ui.wiz) ui.view = "home";
   if (ui.view === "match" && !match) ui.view = "home";
   if (ui.view !== "match") ui.sheet = { kind: "none" };
@@ -5147,7 +5455,29 @@ function undo() {
   next.phase = "live";
   next.result = null;
   next.ended = null;
-  if (popped.type === "retireBowler") {
+  if (popped.type === "configChange" && popped.prev) {
+    /* Undoing a settings change restores the exact prior config
+       (allocations, DLS interruptions, bowler max, …). */
+    var prev = popped.prev;
+    next.inningsOvers = prev.inningsOvers;
+    next.maxOversPerBowler = prev.maxOversPerBowler;
+    next.strictBowlingLimits = prev.strictBowlingLimits;
+    next.playersPerTeam = prev.playersPerTeam;
+    next.dls = prev.dls;
+    var dCfg = deriveMatch(next);
+    var curCfg = currentInn(dCfg);
+    if (dCfg.matchComplete) {
+      next.phase = "finished"; next.result = dCfg.result;
+    } else if (curCfg && curCfg.complete && next.innings.length === 1) {
+      next.phase = "inningsBreak";
+    } else {
+      next.phase = "live";
+    }
+    if (next.currentBowler === null && curCfg && !curCfg.complete &&
+        curCfg.balls % 6 !== 0 && curCfg.currentBowler) {
+      next.currentBowler = curCfg.currentBowler;
+    }
+  } else if (popped.type === "retireBowler") {
     if (popped.replacement) next.currentBowler = popped.name;
   } else if (popped.type === "retireBatsman" || popped.type === "swapStrike" ||
       popped.type === "declareInnings") {
@@ -5202,6 +5532,234 @@ function pickNextBowler(name) {
   update(next);
 }
 
+
+/* ------------------------------------------------- match settings + DLS
+   Change the game configuration mid-match: reduce (or restore)
+   overs for rain / low light / weather, set the 2nd-innings
+   allocation, max overs per bowler, strict limits, players per
+   side, and the DLS switches. Every allocation cut is recorded
+   as a DLS interruption at the score/wickets when it happens, so
+   the revised target and live par score follow automatically.
+   The change is also an event in the innings log (commentary +
+   Undo restores the previous configuration exactly). */
+var CFG_REASONS = ["Rain", "Low light", "Weather", "Time",
+  "Correction", "Other"];
+
+function openSettings() {
+  if (!match) return;
+  var d = derivedNow();
+  var cur = currentInn(d);
+  var alloc1 = inningsAllocOvers(match, 1);
+  var alloc2 = inningsAllocOvers(match, 2);
+  ui.cfg = {
+    reason: "Rain", note: "",
+    alloc1: Math.max(1, Math.ceil(alloc1)),
+    alloc2: Math.max(1, Math.ceil(alloc2)),
+    alloc2Explicit: false,
+    applySame: match.phase === "live" && cur && cur.number === 1,
+    autoMax: match.maxOversPerBowler ===
+      suggestedMaxOvers(cur ? inningsAllocOvers(match, cur.number)
+        : scheduledOvers(match)),
+    maxOvers: match.maxOversPerBowler,
+    strict: match.strictBowlingLimits !== false,
+    players: match.playersPerTeam,
+    dlsEnabled: dlsEnabled(match),
+    g50: dlsG50(match),
+    confirmClose: false,
+    error: "",
+  };
+  ui.sheet = { kind: "settings" };
+  haptic(HAPTIC.popup);
+  render();
+}
+
+/** Apply ui.cfg-shaped settings to a cloned state. Returns an
+    error string, or null and mutates `next`. With preview=true no
+    event is logged (the clone is only for the preview maths). */
+function applyConfigToState(next, cfg, opts) {
+  opts = opts || {};
+  var d0 = deriveMatch(next);
+  var cur = currentInn(d0);
+  if (!cur) return "This match hasn't started.";
+  if (next.ended)
+    return "This match was ended early — resume it first, then change settings.";
+  var inn1 = d0.innings[0];
+  var inn2 = d0.innings[1] || null;
+  var closeNow = !!opts.closeNow;
+  var newAlloc1 = inningsAllocOvers(next, 1);
+  var newAlloc2 = inningsAllocOvers(next, 2);
+  var canEdit1 = next.phase === "live" && cur.number === 1 && !cur.complete;
+  var canEdit2 = !inn2 || (next.phase === "live" && cur.number === 2 &&
+    !cur.complete) || next.phase === "finished";
+  if (closeNow) {
+    if (next.phase !== "live" || cur.complete)
+      return "There is no innings in progress to close.";
+    if (cur.number === 1) newAlloc1 = cur.balls / 6;
+    else newAlloc2 = cur.balls / 6;
+  } else {
+    if (canEdit1) newAlloc1 = Number(cfg.alloc1);
+    if (canEdit2) {
+      newAlloc2 = cfg.applySame && canEdit1 && !inn2
+        ? newAlloc1 : Number(cfg.alloc2);
+    }
+  }
+  function allocError(label, value, derived) {
+    if (!isFinite(value) || value < 0 || value > 200)
+      return label + " overs must be between 1 and 200.";
+    if (!closeNow && value < 1)
+      return label + " overs must be at least 1 — or use “Close innings now”.";
+    if (derived && Math.round(value * 6) < derived.balls)
+      return label + " allocation can't be less than the " +
+        derived.oversText + " overs already bowled.";
+    return null;
+  }
+  var err = allocError("Innings 1", newAlloc1, inn1) ||
+    allocError("Innings 2", newAlloc2, inn2);
+  if (err) return err;
+  var maxWickets = Math.max(inn1 ? inn1.wickets : 0,
+    inn2 ? inn2.wickets : 0);
+  var players = Math.round(Number(cfg.players));
+  if (!isFinite(players) || players < 2 || players > 30)
+    return "Players per team must be between 2 and 30.";
+  if (players < maxWickets + 2)
+    return "Players per team can't drop to " + players + " — " +
+      maxWickets + " wickets are already down, so at least " +
+      (maxWickets + 2) + " a side are needed.";
+  var g50 = Math.round(Number(cfg.g50));
+  if (!isFinite(g50) || g50 < 50 || g50 > 500)
+    return "G50 must be between 50 and 500.";
+
+  var prev = {
+    inningsOvers: [inningsAllocOvers(next, 1),
+      inningsAllocOvers(next, 2)],
+    maxOversPerBowler: next.maxOversPerBowler,
+    strictBowlingLimits: next.strictBowlingLimits,
+    playersPerTeam: next.playersPerTeam,
+    dls: cloneState(next.dls || { enabled: true, g50: 245,
+      interruptions: [] }),
+  };
+  if (!isPlainObject(next.dls))
+    next.dls = { enabled: true, g50: 245, interruptions: [] };
+  if (!Array.isArray(next.dls.interruptions))
+    next.dls.interruptions = [];
+
+  var changes = [];
+  var at = new Date().toISOString();
+  function recordCut(number, before, after, derived) {
+    if (Math.round(before * 6) === Math.round(after * 6)) return;
+    var balls = derived ? derived.balls : 0;
+    var wkts = derived ? derived.wickets : 0;
+    var lost = dlsResourcePct(next, Math.max(0, before - balls / 6), wkts) -
+      dlsResourcePct(next, Math.max(0, after - balls / 6), wkts);
+    next.dls.interruptions.push({
+      at: at, innings: number, reason: cfg.reason || "Rain",
+      note: (cfg.note || "").trim().slice(0, 120),
+      ballsBowled: balls, wickets: wkts,
+      score: derived ? derived.runs : 0,
+      oversBefore: before, oversAfter: after,
+      resourceLost: Math.round(lost * 100) / 100,
+    });
+    changes.push("innings " + number + " " + fmtAllocOvers(before) +
+      " → " + fmtAllocOvers(after) + " overs");
+  }
+  /* Innings 2 following innings 1 (applySame) is not itself an
+     interruption — its starting allocation simply is the reduced
+     one. An explicitly set 2nd-innings allocation is recorded. */
+  var alloc2Follows = !inn2 && cfg.applySame && canEdit1 && !closeNow;
+  if (canEdit1 || closeNow && cur.number === 1)
+    recordCut(1, prev.inningsOvers[0], newAlloc1, inn1);
+  if ((canEdit2 || closeNow && cur.number === 2) && !alloc2Follows)
+    recordCut(2, prev.inningsOvers[1], newAlloc2, inn2);
+  next.inningsOvers = [newAlloc1, newAlloc2];
+  next.scheduledOvers = scheduledOvers(next);
+  next.oversPerInnings = next.scheduledOvers;
+
+  var curAlloc = cur.number === 1 ? newAlloc1 : newAlloc2;
+  var newMax = cfg.autoMax
+    ? suggestedMaxOvers(Math.max(1, Math.ceil(curAlloc)))
+    : Math.round(Number(cfg.maxOvers));
+  if (!isFinite(newMax) || newMax < 1 || newMax > 200)
+    return "Max overs per bowler must be between 1 and 200.";
+  if (newMax !== next.maxOversPerBowler)
+    changes.push("max " + newMax + " overs per bowler");
+  next.maxOversPerBowler = newMax;
+  if (!!cfg.strict !== (next.strictBowlingLimits !== false))
+    changes.push(cfg.strict ? "strict bowling limits on"
+      : "bowling limits warn-only");
+  next.strictBowlingLimits = !!cfg.strict;
+  if (players !== next.playersPerTeam)
+    changes.push(players + " a side");
+  next.playersPerTeam = players;
+  if (!!cfg.dlsEnabled !== dlsEnabled(next))
+    changes.push(cfg.dlsEnabled ? "DLS on" : "DLS off");
+  next.dls.enabled = !!cfg.dlsEnabled;
+  if (g50 !== dlsG50(next)) changes.push("G50 " + g50);
+  next.dls.g50 = g50;
+
+  if (!opts.preview) {
+    var reasonText = (cfg.reason || "Rain") +
+      ((cfg.note || "").trim() ? " — " + cfg.note.trim() : "");
+    var summary = (closeNow
+      ? "Innings closed now (" + reasonText + ") at " + cur.runs + "/" +
+        cur.wickets + " (" + cur.oversText + " ov)."
+      : "Match settings changed (" + reasonText + ")" +
+        (changes.length ? ": " + changes.join(", ") + "." : ".")) ;
+    var dAfter = deriveMatch(next);
+    if (dAfter.dls.active && dAfter.target !== null)
+      summary += " DLS revised target " + dAfter.target + " off " +
+        fmtAllocOvers(newAlloc2) + " overs (R1 " + dAfter.dls.r1 +
+        "%, R2 " + dAfter.dls.r2 + "%).";
+    else if (dAfter.dls.active)
+      summary += " DLS resources: R1 " + dAfter.dls.r1 + "%, R2 " +
+        dAfter.dls.r2 + "% (provisional).";
+    var inn = next.innings[next.innings.length - 1];
+    inn.events.push({
+      type: "configChange", summary: summary, reason: cfg.reason,
+      prev: prev, ts: at,
+    });
+    next._cfgSummary = summary;
+  }
+  return null;
+}
+
+function confirmSettings(closeNow) {
+  if (!match || !ui.cfg) return;
+  var next = cloneState(match);
+  var err = applyConfigToState(next, ui.cfg, { closeNow: closeNow });
+  if (err) {
+    ui.cfg.error = err;
+    ui.cfg.confirmClose = false;
+    render();
+    return;
+  }
+  var summary = next._cfgSummary || "Match settings updated.";
+  delete next._cfgSummary;
+  var d = deriveMatch(next);
+  var cur = currentInn(d);
+  if (d.matchComplete) {
+    next.phase = "finished";
+    next.result = d.result;
+    next.ended = null;
+  } else if (cur && cur.complete && next.innings.length === 1) {
+    next.phase = "inningsBreak";
+    next.result = null;
+  } else {
+    next.phase = "live";
+    next.result = null;
+    next.ended = null;
+    if (cur && !cur.complete && cur.balls > 0 && cur.balls % 6 === 0 &&
+        next.currentBowler === cur.lastOverBowler) {
+      next.currentBowler = null; // reopened between overs
+    }
+  }
+  ui.sheet = { kind: "none" };
+  ui.cfg = null;
+  ui.tab = "score";
+  haptic(HAPTIC.over);
+  update(next);
+  showToast("🌧️ " + summary);
+}
+
 /* ------------------------------------------------------- end match early
    Ending early (bad weather, bad light, time up, …) finishes the match
    with a chosen outcome. The state carries it so a transfer back shows
@@ -5248,11 +5806,23 @@ function endResultText(state, outcome, reason, note) {
  * bowled, the side ahead of the pro-rata par score is suggested; level
  * with par suggests a draw. The scorer can always change it.
  */
+function minOversForResult(state) {
+  return scheduledOvers(state) >= 40 ? 20 : 5;
+}
 function smartEndOutcome(state) {
   var d = deriveMatch(state);
   var cur = currentInn(d);
   if (!cur || cur.number !== 2 || d.target === null) return "no-result";
-  var totalBalls = state.oversPerInnings * 6;
+  if (d.dls && d.dls.active && d.dls.parScore !== null) {
+    /* DLS par decides, once the competition minimum overs for a
+       result have been bowled (5 in a T20-length game, 20 in a
+       40+ over game — check your playing conditions). */
+    if (cur.balls < minOversForResult(state) * 6) return "no-result";
+    if (cur.runs > d.dls.parScore) return cur.battingTeam;
+    if (cur.runs < d.dls.parScore) return cur.bowlingTeam;
+    return "draw";
+  }
+  var totalBalls = Math.round(inningsAllocOvers(state, 2) * 6);
   if (cur.balls < totalBalls / 2) return "no-result";
   var par = Math.floor((d.target - 1) * cur.balls / totalBalls);
   if (cur.runs > par) return cur.battingTeam;
@@ -5265,7 +5835,22 @@ function smartEndHint(state) {
   var cur = currentInn(d);
   if (!cur || cur.number !== 2 || d.target === null)
     return "Suggested: No result — the chase hasn't started.";
-  var totalBalls = state.oversPerInnings * 6;
+  if (d.dls && d.dls.active && d.dls.parScore !== null) {
+    var diff = cur.runs - d.dls.parScore;
+    var where = diff > 0 ? diff + " ahead of DLS par"
+      : diff < 0 ? (-diff) + " behind DLS par" : "level with DLS par";
+    if (cur.balls < minOversForResult(state) * 6)
+      return "DLS par is " + d.dls.parScore + " (" +
+        teamName(state, cur.battingTeam) + " are " + where + "), but only " +
+        cur.oversText + " overs have been bowled — under the usual " +
+        minOversForResult(state) + "-over minimum for a result, so No " +
+        "result is suggested. Change it if your competition rules differ.";
+    return "Suggested by DLS: par score is " + d.dls.parScore + " and " +
+      teamName(state, cur.battingTeam) + " are " + cur.runs + "/" +
+      cur.wickets + " (" + where + ") chasing the revised target of " +
+      d.target + ". Change it if your competition rules say otherwise.";
+  }
+  var totalBalls = Math.round(inningsAllocOvers(state, 2) * 6);
   if (cur.balls < totalBalls / 2)
     return "Suggested: No result — less than half the chase has been bowled.";
   var par = Math.floor((d.target - 1) * cur.balls / totalBalls);
@@ -5398,12 +5983,14 @@ function matchSummaryLine(state) {
   if (!cur) return "";
   var line = teamName(state, cur.battingTeam) + " " + cur.runs + "/" +
     cur.wickets + (cur.declared ? " dec" : "") +
-    " (" + cur.oversText + "/" + state.oversPerInnings + " ov)";
+    " (" + cur.oversText + "/" + fmtAllocOvers(cur.allocOvers) + " ov)";
   if (state.phase === "finished" && d.result) line += " · " + d.result;
   else if (state.phase === "inningsBreak") line += " · innings break";
   else if (cur.number === 2 && d.target) {
     line += " · need " + Math.max(0, d.target - cur.runs) + " off " +
-      (d.ballsRemaining || 0);
+      (d.ballsRemaining || 0) +
+      (d.dls && d.dls.active && d.dls.parScore !== null
+        ? " · DLS par " + d.dls.parScore : "");
   }
   return line;
 }
@@ -5451,8 +6038,12 @@ function savedMatchesHtml() {
       '</div>' +
       '<p class="saved-score tnum">' + esc(matchSummaryLine(state)) + '</p>' +
       '<p class="saved-meta">' + esc(fmtSavedDate(state)) +
-      ' · ' + state.playersPerTeam + ' a side · ' + state.oversPerInnings +
-      ' overs · live link <strong>' + esc(liveShareUrl(state)) + '</strong></p>' +
+      ' · ' + state.playersPerTeam + ' a side · ' +
+      (inningsAllocOvers(state, 1) === inningsAllocOvers(state, 2)
+        ? fmtAllocOvers(inningsAllocOvers(state, 1)) + ' overs'
+        : fmtAllocOvers(inningsAllocOvers(state, 1)) + '/' +
+          fmtAllocOvers(inningsAllocOvers(state, 2)) + ' overs (DLS)') +
+      ' · live link <strong>' + esc(liveShareUrl(state)) + '</strong></p>' +
       '<div class="saved-actions">' +
       '<button type="button" class="btn btn-accent" data-act="open-saved" data-id="' +
       esc(state.matchId) + '">' + (finished ? "Reopen match" : "Resume scoring") +
@@ -5549,7 +6140,7 @@ function openSavedMatch(id) {
   ui.view = "match";
   ui.tab = "score";
   ui.sheet = { kind: "none" };
-  ui.wk = null; ui.ret = null; ui.end = null;
+  ui.wk = null; ui.ret = null; ui.end = null; ui.cfg = null;
   ui.confirmDeleteId = "";
   ui.notice = "";
   saveLocal();
@@ -5761,6 +6352,7 @@ function freshWizard() {
   return {
     step: 0, playersPerTeam: 11, overs: 20, customOvers: "",
     maxOvers: suggestedMaxOvers(20), maxTouched: false, strict: true,
+    dls: true,
     teamA: "", teamB: "", caller: "A", call: "heads",
     flipping: false, tossResult: null, tossAt: null, coinTurns: 0, decision: null,
     striker: "", nonStriker: "", bowler: "", error: "",
@@ -5820,7 +6412,11 @@ function wizardHtml() {
       '<label class="toggle-row divider"><span><span style="font-weight:600">Strict bowling limits</span>' +
       '<span class="hint small dim" style="display:block">Block consecutive overs and exceeding the max. Off = warn but allow.</span></span>' +
       '<input type="checkbox" data-check="wiz.strict" aria-label="Strict bowling limits"' +
-      (w.strict ? " checked" : "") + "></label></section>";
+      (w.strict ? " checked" : "") + "></label>" +
+      '<label class="toggle-row divider"><span><span style="font-weight:600">DLS for rain / low light</span>' +
+      '<span class="hint small dim" style="display:block">Overs can be reduced mid-match; the target and par score are revised by the DLS Standard Edition table.</span></span>' +
+      '<input type="checkbox" data-check="wiz.dls" aria-label="DLS for rain and low light"' +
+      (w.dls !== false ? " checked" : "") + "></label></section>";
   }
 
   if (w.step === 1) {
@@ -5959,8 +6555,11 @@ function wizStartMatch() {
     teamA: nameA, teamB: nameB,
     playersPerTeam: w.playersPerTeam,
     oversPerInnings: w.overs,
+    scheduledOvers: w.overs,
+    inningsOvers: [w.overs, w.overs],
     maxOversPerBowler: w.maxOvers,
     strictBowlingLimits: w.strict,
+    dls: { enabled: w.dls !== false, g50: 245, interruptions: [] },
     toss: {
       callerTeam: w.caller, call: w.call, result: w.tossResult,
       winnerTeam: tossWinner, decision: w.decision,
@@ -5989,6 +6588,40 @@ function wizStartMatch() {
 
 /* -------------------------------------------------------- match screen */
 
+function dlsLineText(state, d, current) {
+  if (!d.dls || !d.dls.active) return "";
+  if (current.number === 2 && d.dls.parScore !== null &&
+      state.phase !== "finished") {
+    var diff = current.runs - d.dls.parScore;
+    var where = diff > 0 ? diff + " ahead of par"
+      : diff < 0 ? (-diff) + " behind par" : "level with par";
+    return "🌧️ DLS par " + d.dls.parScore + " · " + where +
+      " · R1 " + d.dls.r1 + "% · R2 " + d.dls.r2 + "%";
+  }
+  if (state.phase === "inningsBreak" && d.target !== null)
+    return "🌧️ DLS revised target " + d.target + " off " +
+      fmtAllocOvers(d.dls.alloc2) + " overs · R1 " + d.dls.r1 +
+      "% · R2 " + d.dls.r2 + "%";
+  if (current.number === 1 && state.phase === "live")
+    return "🌧️ " + fmtAllocOvers(d.dls.alloc1) + " overs this innings" +
+      " · DLS R1 " + d.dls.r1 + "% · R2 " + d.dls.r2 + "% (provisional)";
+  return "";
+}
+function dlsInterruptionsHtml(state) {
+  var list = dlsInterruptions(state);
+  if (!list.length) return "";
+  return '<ul class="dls-list tnum">' + list.map(function (x) {
+    return "<li><strong>Innings " + x.innings + ":</strong> " +
+      fmtAllocOvers(x.oversBefore) + " → " + fmtAllocOvers(x.oversAfter) +
+      " overs at " + x.score + "/" + x.wickets + " (" +
+      oversText(x.ballsBowled) + " ov) — " + esc(x.reason || "interruption") +
+      (x.note ? " · " + esc(x.note) : "") +
+      '<span class="small dim" style="display:block">Resource ' +
+      (x.resourceLost >= 0 ? "lost " + x.resourceLost
+        : "gained " + Math.abs(x.resourceLost)) + "%</span></li>";
+  }).join("") + "</ul>";
+}
+
 function scorebugHtml(d, current) {
   var state = match;
   var strikerFig = current.batsmen.filter(function (b) { return b.name === current.striker; })[0];
@@ -5998,7 +6631,8 @@ function scorebugHtml(d, current) {
     '<div class="line1"><span class="team">' + esc(teamName(state, current.battingTeam)) + "</span>" +
     '<span class="score tnum">' + current.runs + "/" + current.wickets +
     (current.declared ? ' <span style="font-size:17px;font-weight:800">dec</span>' : "") + "</span>" +
-    '<span class="overs tnum">(' + current.oversText + "/" + state.oversPerInnings + " ov)</span>" +
+    '<span class="overs tnum">(' + current.oversText + "/" +
+    fmtAllocOvers(current.allocOvers) + " ov)</span>" +
     (current.freeHit && state.phase === "live"
       ? '<span class="freehit">FREE HIT</span>' : "") + "</div>";
   var sub;
@@ -6008,18 +6642,22 @@ function scorebugHtml(d, current) {
   } else if (d.matchComplete) {
     sub = d.result || "";
   } else {
-    sub = "Target " + d.target + " · need " + Math.max(0, (d.target || 0) - current.runs) +
+    sub = (d.dls && d.dls.active ? "DLS target " : "Target ") + d.target +
+      " · need " + Math.max(0, (d.target || 0) - current.runs) +
       " off " + (d.ballsRemaining || 0) + " balls · RRR " +
       (d.requiredRunRate != null ? d.requiredRunRate.toFixed(2) : "—") +
       " · CRR " + d.runRate.toFixed(2);
   }
   h += '<p class="sub tnum">' + esc(sub) + "</p>";
+  var dlsLine = dlsLineText(state, d, current);
+  if (dlsLine) h += '<p class="dls-line tnum">' + esc(dlsLine) + "</p>";
   h += winBarHtml(state, currentWinProb(state));
   if (state.phase === "inningsBreak") {
     h += '<p class="gold-note">Innings break' +
       (current.declared ? " — " + esc(teamName(state, current.battingTeam)) + " declared" : "") +
       " — " + esc(teamName(state, otherTeam(current.battingTeam))) + " need " +
-      (current.runs + 1) + " to win.</p>";
+      (d.target !== null ? d.target : current.runs + 1) + " to win" +
+      (d.dls && d.dls.active ? " (DLS revised target)" : "") + ".</p>";
   }
   if (state.phase === "finished" && d.result) {
     h += '<p class="result">' + esc(d.result) + "</p>";
@@ -6219,7 +6857,8 @@ function popupStatsHtml(d, current, opts) {
     sub = "Innings 1 · CRR " + d.runRate.toFixed(2) +
       " · extras " + current.extras.total;
   } else {
-    sub = "Target " + d.target + " · need " +
+    sub = (d.dls && d.dls.active ? "DLS target " : "Target ") + d.target +
+      " · need " +
       Math.max(0, (d.target || 0) - current.runs) +
       " off " + (d.ballsRemaining || 0) + " balls · RRR " +
       (d.requiredRunRate != null ? d.requiredRunRate.toFixed(2) : "—") +
@@ -6235,10 +6874,13 @@ function popupStatsHtml(d, current, opts) {
     '<span class="score tnum">' + current.runs + "/" + current.wickets +
     "</span>" +
     '<span class="overs tnum">(' + current.oversText + "/" +
-    state.oversPerInnings + " ov)</span>" +
+    fmtAllocOvers(current.allocOvers) + " ov)</span>" +
     (current.freeHit && state.phase === "live"
       ? '<span class="freehit">FREE HIT</span>' : "") + "</div>" +
     '<p class="sub tnum">' + esc(sub) + "</p>" +
+    (dlsLineText(state, d, current)
+      ? '<p class="dls-line tnum">' +
+        esc(dlsLineText(state, d, current)) + "</p>" : "") +
     '<div class="pair tnum"><div class="bat-grid">' +
     batCell(current.striker, true) +
     batCell(current.nonStriker, false) + "</div>" +
@@ -6405,10 +7047,20 @@ function secondInningsHtml(current) {
   if (!ui.si) ui.si = { striker: "", nonStriker: "", bowler: "", error: "" };
   var si = ui.si;
   var battingTeam = otherTeam(first.battingTeam);
-  var target = current.runs + 1;
+  var d = derivedNow();
+  var target = d.target !== null ? d.target : current.runs + 1;
+  var alloc2 = inningsAllocOvers(state, 2);
   var h = '<section class="card" style="margin-top:16px;padding-top:14px;padding-bottom:16px">' +
     '<h2 style="font-size:18px">' + esc(teamName(state, battingTeam)) + " need " + target +
-    " off " + (state.oversPerInnings * 6) + " balls</h2>" +
+    " off " + Math.round(alloc2 * 6) + " balls</h2>" +
+    (d.dls && d.dls.active
+      ? '<p class="small tnum" style="margin:4px 0 0;font-weight:700">🌧️ DLS revised target' +
+        " (originally " + d.dls.originalTarget + ") · " +
+        fmtAllocOvers(alloc2) + " overs · R1 " + d.dls.r1 + "% · R2 " +
+        d.dls.r2 + "%</p>"
+      : "") +
+    '<div class="small-actions"><button type="button" class="text-btn" ' +
+    'data-act="open-settings">🌧️ Adjust overs / DLS before the chase</button></div>' +
     regNameField({
       label: "Striker (" + teamName(state, battingTeam) + ")", field: "si.striker",
       value: si.striker, suggestions: playerSuggestions(state, battingTeam),
@@ -6516,14 +7168,36 @@ function buildMatchPdfBlob() {
 
   // Header
   text(MARGIN, state.teamA + " vs " + state.teamB, 21, true, 0.05); y -= 26;
-  wrapped(state.playersPerTeam + " a side - " + state.oversPerInnings +
-    " overs per innings - max " + state.maxOversPerBowler +
+  wrapped(state.playersPerTeam + " a side - " +
+    (d.dls.alloc1 === d.dls.alloc2
+      ? fmtAllocOvers(d.dls.alloc1) + " overs per innings"
+      : fmtAllocOvers(d.dls.alloc1) + "/" + fmtAllocOvers(d.dls.alloc2) +
+        " overs (scheduled " + d.dls.scheduledOvers + ")") +
+    " - max " + state.maxOversPerBowler +
     " overs per bowler" +
     (state.toss ? " - " + teamName(state, state.toss.winnerTeam) +
       " won the toss and chose to " + state.toss.decision : ""),
     10, false, 0.4, 96, 14);
   y -= 4; rule();
   wrapped(d.result || state.result || "Match in progress", 15, true, 0.05, 64, 19);
+  if (d.dls && d.dls.active) {
+    wrapped("DLS (Standard Edition): revised target " +
+      (d.target !== null ? d.target : "-") + " off " +
+      fmtAllocOvers(d.dls.alloc2) + " overs (originally " +
+      d.dls.originalTarget + ") - R1 " + d.dls.r1 + "% - R2 " +
+      d.dls.r2 + "% - par " +
+      (d.dls.parScore !== null ? d.dls.parScore : "-") + " - G50 " +
+      d.dls.g50 + ".", 10, false, 0.4, 96, 14);
+    d.dls.interruptions.forEach(function (x) {
+      wrapped("Interruption innings " + x.innings + ": " +
+        fmtAllocOvers(x.oversBefore) + " -> " +
+        fmtAllocOvers(x.oversAfter) + " overs at " + x.score + "/" +
+        x.wickets + " (" + oversText(x.ballsBowled) + " ov), " +
+        (x.reason || "interruption") +
+        (x.note ? " - " + x.note : "") + ", resource lost " +
+        x.resourceLost + "%.", 10, false, 0.4, 96, 14);
+    });
+  }
   if (state.ended) {
     wrapped("Ended early - " +
       (state.ended.reason === "Other" && state.ended.note
@@ -6942,6 +7616,13 @@ function finishedHtml(d) {
       esc(ended.reason === "Other" && ended.note ? ended.note : ended.reason) +
       ". Scoring has stopped; the scorecard and stats above stand as they are.</p>";
   }
+  if (d.dls && d.dls.active) {
+    h += '<p class="small dim tnum" style="margin:8px 0 0">🌧️ DLS: revised target ' +
+      (d.target !== null ? d.target : "—") + " off " +
+      fmtAllocOvers(d.dls.alloc2) + " overs · R1 " + d.dls.r1 +
+      "% · R2 " + d.dls.r2 + "% · par " +
+      (d.dls.parScore !== null ? d.dls.parScore : "—") + "</p>";
+  }
   var lastInn = d.innings[d.innings.length - 1];
   if (!ended && lastInn && lastInn.declared) {
     h += '<p class="small dim" style="margin:8px 0 0">📣 ' +
@@ -6976,6 +7657,8 @@ function finishedHtml(d) {
       ? '<div class="action-row"><button type="button" class="btn btn-ghost" data-act="undo">Undo last ball</button></div>'
       : "") +
     '<div class="small-actions center">' +
+    (isLockedOut() || ended ? "" :
+      '<button type="button" class="text-btn" data-act="open-settings">🌧️ Overs / DLS settings</button>') +
     (isLockedOut() ? "" :
       '<button type="button" class="text-btn" data-act="open-transfer">⇄ Transfer scoring</button>') +
     '<button type="button" class="text-btn" data-act="open-share">📡 Share live</button>' +
@@ -6991,7 +7674,8 @@ function scorecardHtml(d) {
     h += '<section class="card" style="padding-top:12px;padding-bottom:12px">' +
       '<h2 style="font-size:18px">' + esc(teamName(state, inn.battingTeam)) + " innings " +
       '<span class="tnum">' + inn.runs + "/" + inn.wickets + (inn.declared ? " dec" : "") + "</span> " +
-      '<span class="tnum small dim">(' + inn.oversText + " ov)</span></h2>" +
+      '<span class="tnum small dim">(' + inn.oversText + "/" +
+      fmtAllocOvers(inn.allocOvers) + " ov)</span></h2>" +
       '<div class="table-scroll tnum"><table><thead><tr><th>Batter</th>' +
       '<th class="r">R</th><th class="r">B</th><th class="r">4s</th><th class="r">6s</th><th class="r">SR</th>' +
       "</tr></thead><tbody>" +
@@ -7025,6 +7709,17 @@ function scorecardHtml(d) {
   if (d.result) {
     h += '<p class="fd" style="text-align:center;font-size:20px;font-weight:900;margin:0">' +
       esc(d.result) + "</p>";
+  }
+  if (d.dls && d.dls.active) {
+    h += '<section class="card" style="padding-top:12px;padding-bottom:12px">' +
+      '<h2 style="font-size:17px">🌧️ DLS</h2>' +
+      '<p class="small tnum" style="margin:4px 0 0">Revised target ' +
+      (d.target !== null ? d.target : "—") + " off " +
+      fmtAllocOvers(d.dls.alloc2) + " overs (originally " +
+      d.dls.originalTarget + ") · R1 " + d.dls.r1 + "% · R2 " +
+      d.dls.r2 + "%" +
+      (d.dls.parScore !== null ? " · par score " + d.dls.parScore : "") +
+      "</p>" + dlsInterruptionsHtml(state) + "</section>";
   }
   h += "</div>";
   return h;
@@ -7343,8 +8038,10 @@ function runsGraphSeries(state) {
   });
   var target = null;
   if (series.length && (state.innings.length > 1 ||
-      state.phase === "inningsBreak"))
-    target = series[0].runs + 1;
+      state.phase === "inningsBreak")) {
+    var gd = deriveMatch(state);
+    target = gd.target !== null ? gd.target : series[0].runs + 1;
+  }
   return { series: series, target: target };
 }
 function niceStep(max, ticks) {
@@ -7626,6 +8323,32 @@ function analysisHtml(d) {
           "and batsman.</span>"
         : "") + "</p></section>";
 
+  /* DLS / overs settings */
+  h += '<section class="card analysis-card"><h2>🌧️ Overs &amp; DLS</h2>' +
+    '<p class="small dim tnum">' +
+    (d.dls.active
+      ? "DLS is in play: innings allocations " +
+        fmtAllocOvers(d.dls.alloc1) + " / " + fmtAllocOvers(d.dls.alloc2) +
+        " overs (scheduled " + d.dls.scheduledOvers + ") · R1 " +
+        d.dls.r1 + "% · R2 " + d.dls.r2 + "%" +
+        (d.target !== null ? " · revised target " + d.target +
+          " (originally " + d.dls.originalTarget + ")" : "") +
+        (d.dls.parScore !== null ? " · par score now " +
+          d.dls.parScore : "") + "."
+      : "No overs lost yet. If rain or low light cuts the match, " +
+        "reduce the overs in Match settings and the DLS revised " +
+        "target and live par score appear here and on the score.") +
+    "</p>" + dlsInterruptionsHtml(state) +
+    '<p class="small dim">Standard Edition resource table' +
+    (state.playersPerTeam !== 11
+      ? ", wickets scaled for " + state.playersPerTeam + " a side" : "") +
+    " · G50 " + d.dls.g50 + ". Official Professional Edition " +
+    "targets can differ by a few runs.</p>" +
+    (isLockedOut() ? ""
+      : '<div class="small-actions"><button type="button" class="text-btn" ' +
+        'data-act="open-settings">🌧️ Match settings — overs &amp; DLS</button></div>') +
+    "</section>";
+
   /* Win probability */
   h += '<section class="card analysis-card"><h2>🏆 Win probability</h2>' +
     '<div style="color:var(--text)">' + winBarHtml(state, wp) + "</div>" +
@@ -7788,11 +8511,20 @@ function matchHtml() {
      sheet (tap the ● Live indicator up top). */
   h += '<div class="head-extra">' +
     '<p class="small dim" style="margin:4px 0 0">' + state.playersPerTeam + " a side · " +
-    state.oversPerInnings + " overs · max " + state.maxOversPerBowler + " per bowler" +
+    (d.dls.alloc1 === d.dls.alloc2
+      ? fmtAllocOvers(d.dls.alloc1) + " overs"
+      : fmtAllocOvers(d.dls.alloc1) + "/" + fmtAllocOvers(d.dls.alloc2) +
+        " overs") +
+    (d.dls.alloc1 !== d.dls.scheduledOvers ||
+     d.dls.alloc2 !== d.dls.scheduledOvers
+      ? " (scheduled " + d.dls.scheduledOvers + ")" : "") +
+    " · max " + state.maxOversPerBowler + " per bowler" +
+    (d.dls.active ? " · DLS on" : "") +
     (state.toss ? " · " + esc(teamName(state, state.toss.winnerTeam)) +
       " won the toss and chose to " + state.toss.decision : "") + "</p>" +
     '<div class="small-actions">' +
     (locked ? "" :
+      '<button type="button" class="text-btn" data-act="open-settings">🌧️ Overs / DLS settings</button>' +
       '<button type="button" class="text-btn" data-act="open-transfer">⇄ Transfer scoring</button>') +
     '<button type="button" class="text-btn" data-act="open-share">📡 Share live</button>' +
     '<button type="button" class="text-btn" data-act="share-scorer">🏏 Share scorer app</button>' +
@@ -7813,6 +8545,13 @@ function matchHtml() {
 
   h += '<div class="controls-extra">';
   if (!locked) h += handbackHtml();
+  if (!locked && state.phase !== "finished") {
+    h += '<button type="button" class="settings-btn" data-act="open-settings" ' +
+      'aria-label="Match settings — reduce overs for rain or low light, DLS revised target and par score">' +
+      "🌧️ Match settings — overs &amp; DLS…</button>" +
+      '<p class="small dim" style="text-align:center;margin:6px 0 0">Rain or low light? ' +
+      "Reduce overs mid-match and the DLS target / par score update at once.</p>";
+  }
   if (!locked && state.phase === "live") {
     h += '<button type="button" class="declare-btn" data-act="open-declare" ' +
       'aria-label="Declare innings — close this innings at the current score">' +
@@ -7939,7 +8678,7 @@ function wicketSheetHtml() {
     return true;
   }
   var inningsEnds = current.wickets + 1 >= state.playersPerTeam - 1 ||
-    (wk.extraType === null && current.balls + 1 >= state.oversPerInnings * 6);
+    (wk.extraType === null && current.balls + 1 >= Math.round(current.allocOvers * 6));
   var battingSuggestions = playerSuggestions(state, current.battingTeam,
     current.batsmen.filter(function (b) { return b.out || b.batting; })
       .map(function (b) { return b.name; }));
@@ -8057,7 +8796,7 @@ function wicketConfirm() {
   var current = currentInn(derivedNow());
   var wk = ui.wk;
   var inningsEnds = current.wickets + 1 >= state.playersPerTeam - 1 ||
-    (wk.extraType === null && current.balls + 1 >= state.oversPerInnings * 6);
+    (wk.extraType === null && current.balls + 1 >= Math.round(current.allocOvers * 6));
   if (!inningsEnds && !wk.newBatsman.trim()) {
     wk.error = "Name the incoming batsman."; render(); return;
   }
@@ -8371,7 +9110,7 @@ function endSheetHtml() {
     "afterwards if this was a mistake.</p>" +
     (cur ? '<p class="tnum" style="font-weight:700;margin:10px 0 0">' +
       esc(teamName(state, cur.battingTeam)) + " " + cur.runs + "/" + cur.wickets +
-      " (" + cur.oversText + "/" + state.oversPerInnings + " ov)" +
+      " (" + cur.oversText + "/" + fmtAllocOvers(cur.allocOvers) + " ov)" +
       (cur.number === 2 && d.target
         ? " · chasing " + d.target + ", need " + Math.max(0, d.target - cur.runs) +
           " off " + (d.ballsRemaining || 0)
@@ -8414,22 +9153,28 @@ function declareSheetHtml() {
   var batting = teamName(state, cur.battingTeam);
   var body = '<p class="tnum" style="font-weight:700;font-size:17px;margin:10px 0 0">' +
     esc(batting) + " " + cur.runs + "/" + cur.wickets +
-    " (" + cur.oversText + "/" + state.oversPerInnings + " ov) · innings " +
+    " (" + cur.oversText + "/" + fmtAllocOvers(cur.allocOvers) + " ov) · innings " +
     cur.number + "</p>";
   if (cur.number === 1) {
     body += '<p class="small dim">Declaring closes this innings right now at ' +
       cur.runs + "/" + cur.wickets + ". " +
-      esc(teamName(state, cur.bowlingTeam)) + " will need " + (cur.runs + 1) +
-      " to win, with the full " + state.oversPerInnings + " overs to chase. " +
+      esc(teamName(state, cur.bowlingTeam)) + " will need " +
+      (d.target !== null ? d.target : cur.runs + 1) +
+      " to win, with " + fmtAllocOvers(inningsAllocOvers(state, 2)) +
+      " overs to chase" +
+      (d.dls && d.dls.active ? " (DLS revised target)" : "") + ". " +
       "The not-out batsmen stay not out.</p>";
   } else {
     var first = d.innings[0];
     var outcome;
-    if (cur.runs < first.runs) {
+    var parScore = d.dls && d.dls.active && d.dls.parScore !== null
+      ? d.dls.parScore : first.runs;
+    if (cur.runs < parScore) {
       outcome = esc(teamName(state, first.battingTeam)) + " win by " +
-        (first.runs - cur.runs) + " run" + (first.runs - cur.runs === 1 ? "" : "s");
+        (parScore - cur.runs) + " run" + (parScore - cur.runs === 1 ? "" : "s") +
+        (d.dls && d.dls.active ? " (DLS method)" : "");
     } else {
-      outcome = "the scores are level, so the match is tied";
+      outcome = "the scores are level with par, so the match is tied";
     }
     body += '<p class="small dim">This is the second innings — declaring ends the ' +
       "match. " + esc(batting) + " are short of the target of " + (d.target || 0) +
@@ -8443,6 +9188,245 @@ function declareSheetHtml() {
     '<button type="button" class="btn btn-ghost btn-block" data-act="sheet-close" ' +
     'style="margin-top:8px">Keep batting</button>';
   return sheetShell("Declare innings", body);
+}
+
+
+function settingsSheetHtml() {
+  var state = match;
+  if (!state) return "";
+  if (!ui.cfg) { openSettings(); return ""; }
+  var cfg = ui.cfg;
+  var d = derivedNow();
+  var cur = currentInn(d);
+  if (!cur) return "";
+  var inn2Started = state.innings.length > 1;
+  var canEdit1 = state.phase === "live" && cur.number === 1 && !cur.complete;
+  var canEdit2 = !inn2Started ||
+    (state.phase === "live" && cur.number === 2 && !cur.complete) ||
+    state.phase === "finished";
+  var minAlloc1 = Math.max(1, Math.ceil((d.innings[0].balls || 0) / 6));
+  var minAlloc2 = Math.max(1,
+    Math.ceil(((d.innings[1] || {}).balls || 0) / 6));
+  var alloc2Shown = cfg.applySame && canEdit1 && !inn2Started
+    ? cfg.alloc1 : cfg.alloc2;
+
+  /* Live preview: apply the pending settings to a clone and read
+     the revised target / par straight from the engine. */
+  var preview = cloneState(state);
+  var previewErr = applyConfigToState(preview, cfg, { preview: true });
+  var pd = previewErr ? null : deriveMatch(preview);
+  var pCur = pd ? currentInn(pd) : null;
+
+  var h = popupStatsHtml(d, cur, {
+      bowlerName: state.currentBowler,
+      overLabel: "This over", overBalls: cur.thisOver,
+    }) +
+    '<p class="small dim" style="margin-top:12px">Rain, low light or ' +
+    "weather cutting the game? Reduce the overs here — the DLS revised " +
+    "target and live par score update immediately, publish to the live " +
+    "link, and travel with transfer links. Undo (on the scoring pad) " +
+    "takes back the last settings change if it's the latest entry.</p>";
+
+  h += '<p class="pick-label">Reason</p><div class="opt-grid">' +
+    CFG_REASONS.map(function (r) {
+      return '<button type="button" class="opt-btn' +
+        (cfg.reason === r ? " on" : "") + '" data-act="cfg-reason" ' +
+        'data-reason="' + esc(r) + '" aria-pressed="' +
+        (cfg.reason === r) + '">' + esc(r) + "</button>";
+    }).join("") + "</div>" +
+    '<label class="small" for="cfg-note" style="font-weight:600;display:block;margin-top:12px">' +
+    'Note (optional)</label>' +
+    '<input class="text-input" id="cfg-note" data-field="cfg.note" value="' +
+    esc(cfg.note || "") + '" placeholder="e.g. heavy shower, restart 6:40 pm" ' +
+    'autocomplete="off">';
+
+  h += '<section class="card" style="margin-top:16px">';
+  if (canEdit1) {
+    h += stepper("Innings 1 overs — " +
+        teamName(state, d.innings[0].battingTeam),
+      "Currently " + fmtAllocOvers(inningsAllocOvers(state, 1)) +
+        " overs · " + cur.oversText + " bowled",
+      cfg.alloc1, minAlloc1, 200, "cfg-alloc1");
+  } else {
+    h += '<div class="stepper"><div><span class="lbl">Innings 1 overs — ' +
+      esc(teamName(state, d.innings[0].battingTeam)) + "</span>" +
+      '<span class="hint">Finished: ' + d.innings[0].runs + "/" +
+      d.innings[0].wickets + " in " + d.innings[0].oversText + " of " +
+      fmtAllocOvers(inningsAllocOvers(state, 1)) + " overs</span></div>" +
+      '<span class="val tnum">' +
+      fmtAllocOvers(inningsAllocOvers(state, 1)) + "</span></div>";
+  }
+  if (canEdit1 && !inn2Started) {
+    h += '<label class="toggle-row divider"><span>' +
+      '<span style="font-weight:600">Same overs for innings 2</span>' +
+      '<span class="hint small dim" style="display:block">Both sides get ' +
+      "the reduced allocation; DLS still adjusts the target for the " +
+      "resources Team 1 lost mid-innings.</span></span>" +
+      '<input type="checkbox" data-check="cfg.applySame" ' +
+      'aria-label="Same overs for innings 2"' +
+      (cfg.applySame ? " checked" : "") + "></label>";
+  }
+  if (canEdit2 && !(cfg.applySame && canEdit1 && !inn2Started)) {
+    h += '<div class="divider">' + stepper("Innings 2 overs — " +
+        teamName(state, otherTeam(d.innings[0].battingTeam)),
+      inn2Started
+        ? "Currently " + fmtAllocOvers(inningsAllocOvers(state, 2)) +
+          " overs · " + cur.oversText + " bowled"
+        : "Chase allocation · currently " +
+          fmtAllocOvers(inningsAllocOvers(state, 2)) + " overs",
+      cfg.alloc2, minAlloc2, 200, "cfg-alloc2") + "</div>";
+  } else if (canEdit2) {
+    h += '<div class="stepper divider"><div><span class="lbl">Innings 2 overs — ' +
+      esc(teamName(state, otherTeam(d.innings[0].battingTeam))) + "</span>" +
+      '<span class="hint">Follows innings 1</span></div>' +
+      '<span class="val tnum">' + alloc2Shown + "</span></div>";
+  }
+  h += '<div class="divider">' + stepper("Max overs per bowler",
+      cfg.autoMax ? "Auto: ICC suggestion for the new allocation"
+        : "Currently " + state.maxOversPerBowler + " overs",
+      cfg.autoMax
+        ? suggestedMaxOvers(Math.max(1, cur.number === 1 && canEdit1
+            ? cfg.alloc1 : alloc2Shown))
+        : cfg.maxOvers, 1, 200, "cfg-max") + "</div>" +
+    '<label class="toggle-row divider"><span>' +
+    '<span style="font-weight:600">Auto-update bowler max</span>' +
+    '<span class="hint small dim" style="display:block">Set it to the ICC ' +
+    "suggestion (a fifth of the innings) when overs change.</span></span>" +
+    '<input type="checkbox" data-check="cfg.autoMax" ' +
+    'aria-label="Auto-update bowler max"' +
+    (cfg.autoMax ? " checked" : "") + "></label>" +
+    '<label class="toggle-row divider"><span>' +
+    '<span style="font-weight:600">Strict bowling limits</span>' +
+    '<span class="hint small dim" style="display:block">Off = warn but ' +
+    "allow exceeding the max.</span></span>" +
+    '<input type="checkbox" data-check="cfg.strict" ' +
+    'aria-label="Strict bowling limits"' +
+    (cfg.strict ? " checked" : "") + "></label>" +
+    '<div class="divider">' + stepper("Players per team",
+      "Wickets in hand for DLS scale with this",
+      cfg.players, 2, 30, "cfg-players") + "</div>" +
+    '<label class="toggle-row divider"><span>' +
+    '<span style="font-weight:600">DLS revised target &amp; par</span>' +
+    '<span class="hint small dim" style="display:block">Off = target ' +
+    "stays first-innings score + 1 whatever the overs.</span></span>" +
+    '<input type="checkbox" data-check="cfg.dlsEnabled" ' +
+    'aria-label="DLS revised target and par score"' +
+    (cfg.dlsEnabled ? " checked" : "") + "></label>";
+  if (cfg.dlsEnabled) {
+    h += '<div class="divider">' + stepper("G50",
+        "Average 50-over score (245 full members, 200 associates) — " +
+        "only used when Team 2 has more resources than Team 1",
+        cfg.g50, 50, 500, "cfg-g50") + "</div>";
+  }
+  h += "</section>";
+
+  /* Preview */
+  h += '<div class="cfg-preview" aria-live="polite">';
+  if (previewErr) {
+    h += '<p class="err" role="alert">' + esc(previewErr) + "</p>";
+  } else if (pd) {
+    var allocLine = "Allocations: " + fmtAllocOvers(pd.dls.alloc1) +
+      " / " + fmtAllocOvers(pd.dls.alloc2) + " overs (scheduled " +
+      pd.dls.scheduledOvers + ") · max " + preview.maxOversPerBowler +
+      " per bowler";
+    h += '<p class="small dim tnum">' + esc(allocLine) + "</p>";
+    if (pd.dls.active) {
+      h += '<p class="tnum">🌧️ DLS resources — R1 <strong>' + pd.dls.r1 +
+        "%</strong> · R2 <strong>" + pd.dls.r2 + "%</strong>" +
+        (state.phase === "live" && cur.number === 1
+          ? " (provisional until innings 1 ends)" : "") + "</p>";
+    }
+    if (pd.target !== null) {
+      h += '<p class="big tnum">' +
+        (pd.dls.active ? "DLS revised target " : "Target ") + pd.target +
+        " off " + fmtAllocOvers(pd.dls.alloc2) + " overs</p>" +
+        '<p class="small dim tnum">Originally ' + pd.dls.originalTarget +
+        (pCur && pCur.number === 2 && !pd.matchComplete
+          ? " · need " + Math.max(0, pd.target - pCur.runs) + " off " +
+            (pd.ballsRemaining || 0) + " balls · RRR " +
+            (pd.requiredRunRate != null
+              ? pd.requiredRunRate.toFixed(2) : "—")
+          : "") +
+        (pd.dls.parScore !== null && pCur && pCur.number === 2
+          ? " · DLS par now " + pd.dls.parScore + " (" +
+            (pCur.runs > pd.dls.parScore
+              ? (pCur.runs - pd.dls.parScore) + " ahead"
+              : pCur.runs < pd.dls.parScore
+                ? (pd.dls.parScore - pCur.runs) + " behind"
+                : "level") + ")"
+          : "") + "</p>";
+    } else if (pd.dls.active) {
+      h += '<p class="small dim">The revised target is set when ' +
+        "innings 1 ends, from the resources each side has.</p>";
+    }
+    if (pd.matchComplete && pd.result) {
+      h += '<p class="big">🏆 ' + esc(pd.result) + "</p>" +
+        '<p class="small dim">Applying this ends the match with ' +
+        "that result.</p>";
+    } else if (pCur && pCur.complete && pd.innings.length === 1) {
+      h += '<p class="small dim">Applying this closes innings 1 ' +
+        "and starts the innings break.</p>";
+    }
+    var overMax = pCur ? pCur.bowlers.filter(function (b) {
+      return b.balls > preview.maxOversPerBowler * 6;
+    }) : [];
+    if (overMax.length) {
+      h += '<p class="small" style="font-weight:700">⚠️ ' +
+        esc(overMax.map(function (b) { return b.name; }).join(", ")) +
+        " already bowled more than the new max of " +
+        preview.maxOversPerBowler + " overs" +
+        (preview.strictBowlingLimits
+          ? " — strict limits will block them bowling again."
+          : ".") + "</p>";
+    }
+    if (pd.dls.alloc2 < minOversForResult(state) && pd.dls.active) {
+      h += '<p class="small dim">Note: ' + fmtAllocOvers(pd.dls.alloc2) +
+        " overs is under the usual " + minOversForResult(state) +
+        "-over minimum for a result — check your competition rules.</p>";
+    }
+  }
+  h += "</div>";
+
+  if (cfg.error) h += '<p class="err" role="alert">' + esc(cfg.error) + "</p>";
+
+  h += '<div class="sheet-actions">' +
+    '<button type="button" class="btn btn-ghost" data-act="sheet-close">Cancel</button>' +
+    '<button type="button" class="btn btn-accent" style="flex:1" ' +
+    'data-act="cfg-apply"' + (previewErr ? " disabled" : "") +
+    ">Apply settings</button></div>";
+
+  if (state.phase === "live" && !cur.complete) {
+    h += cfg.confirmClose
+      ? '<button type="button" class="btn btn-wicket btn-block" ' +
+        'data-act="cfg-close-innings" style="margin-top:10px;padding:14px">' +
+        "Yes — close innings " + cur.number + " now at " + cur.runs +
+        "/" + cur.wickets + " (" + cur.oversText + " ov)</button>" +
+        '<p class="small dim" style="text-align:center;margin:6px 0 0">' +
+        (cur.number === 1
+          ? "Team 2 then chases the DLS revised target off " +
+            alloc2Shown + " overs."
+          : "The DLS par score decides the result.") + "</p>"
+      : '<button type="button" class="btn btn-block" ' +
+        'data-act="cfg-close-ask" style="margin-top:10px;border:1px solid ' +
+        'var(--wicket);color:var(--wicket);background:var(--surface);padding:14px">' +
+        "🌧️ Close innings now — no more play possible</button>" +
+        '<p class="small dim" style="text-align:center;margin:6px 0 0">' +
+        (cur.number === 1
+          ? "Ends innings 1 here; DLS sets the target for the chase."
+          : "Ends the chase here; the DLS par score decides it.") + "</p>";
+  }
+
+  var history = dlsInterruptionsHtml(state);
+  if (history) {
+    h += '<p class="pick-label">Interruptions so far</p>' + history;
+  }
+  h += '<p class="small dim" style="margin-top:14px">DLS Standard ' +
+    "Edition resource table" +
+    (state.playersPerTeam !== 11
+      ? ", wickets scaled for " + state.playersPerTeam + " a side" : "") +
+    ". Part-overs are interpolated; the official Professional " +
+    "Edition target can differ by a few runs.</p>";
+  return sheetShell("Match settings — overs & DLS", h);
 }
 
 function shareSheetHtml() {
@@ -8527,6 +9511,7 @@ function sheetHtml() {
     case "bowler": return bowlerSheetHtml();
     case "retire": return retireSheetHtml();
     case "declare": return declareSheetHtml();
+    case "settings": return settingsSheetHtml();
     case "end": return endSheetHtml();
     case "transfer": return transferSheetHtml();
     case "share": return shareSheetHtml();
@@ -8599,12 +9584,27 @@ function render() {
       }
     } catch (e) { /* older browser: no refocus */ }
   }
+  /* Preserve inner scroll positions (settings/bowler sheets and
+     the desktop side pane) across the full re-render, so tapping
+     a stepper below the fold doesn't jump the sheet to the top. */
+  var sheetEl = document.querySelector(".sheet");
+  var sheetScroll = sheetEl ? sheetEl.scrollTop : 0;
+  var sideEl = document.querySelector(".pane-side");
+  var sideScroll = sideEl ? sideEl.scrollTop : 0;
   var html;
   if (ui.view === "wizard") html = wizardHtml();
   else if (ui.view === "match" && match) html = matchHtml();
   else html = homeHtml();
   html += sheetHtml();
   $("#app").innerHTML = html;
+  if (sheetScroll) {
+    var nextSheet = document.querySelector(".sheet");
+    if (nextSheet) nextSheet.scrollTop = sheetScroll;
+  }
+  if (sideScroll) {
+    var nextSide = document.querySelector(".pane-side");
+    if (nextSide) nextSide.scrollTop = sideScroll;
+  }
   lastRenderKey = key;
   if (sameScreen) {
     if ((window.scrollY || 0) !== scrollY) window.scrollTo(0, scrollY);
@@ -8700,7 +9700,17 @@ document.addEventListener("change", function (e) {
     return;
   }
   var check = e.target.getAttribute && e.target.getAttribute("data-check");
-  if (check) { setField(check, e.target.checked); scheduleSave(); }
+  if (check) {
+    setField(check, e.target.checked);
+    if (check.indexOf("cfg.") === 0 && ui.cfg) {
+      ui.cfg.error = "";
+      if (check === "cfg.applySame" && !e.target.checked && match) {
+        ui.cfg.alloc2 = ui.cfg.alloc1; // start from the shared value
+      }
+      render();
+    }
+    scheduleSave();
+  }
 });
 
 /* Wicket markers on the runs graph are focusable SVG groups;
@@ -8805,6 +9815,7 @@ document.addEventListener("click", function (e) {
     "ret-confirm-batsman", "ret-confirm-bowler", "retire-bowler-mark",
     "nb-pick", "nb-confirm", "open-bowler", "si-start", "open-declare",
     "declare-confirm", "open-end", "end-confirm", "resume-match",
+    "open-settings", "cfg-apply", "cfg-close-innings",
     "open-transfer", "open-shot-last", "shot-save", "stop-live",
     "resume-live", "handback", "handback-confirm"];
   if (match && (isLockedOut() || scorerLock.mode === "checking") &&
@@ -9015,6 +10026,53 @@ document.addEventListener("click", function (e) {
     case "ret-pick-bowler": ui.ret.replacement = el.getAttribute("data-name"); render(); break;
     case "ret-confirm-batsman": retireConfirmBatsman(); break;
     case "ret-confirm-bowler": retireConfirmBowler(); break;
+    case "open-settings": openSettings(); break;
+    case "cfg-reason":
+      if (ui.cfg) { ui.cfg.reason = el.getAttribute("data-reason");
+        ui.cfg.error = ""; render(); }
+      break;
+    case "cfg-alloc1":
+      if (ui.cfg) {
+        ui.cfg.alloc1 = Math.min(200, Math.max(1,
+          ui.cfg.alloc1 + Number(el.getAttribute("data-dir"))));
+        ui.cfg.error = ""; ui.cfg.confirmClose = false; render();
+      }
+      break;
+    case "cfg-alloc2":
+      if (ui.cfg) {
+        ui.cfg.alloc2 = Math.min(200, Math.max(1,
+          ui.cfg.alloc2 + Number(el.getAttribute("data-dir"))));
+        ui.cfg.alloc2Explicit = true;
+        ui.cfg.error = ""; ui.cfg.confirmClose = false; render();
+      }
+      break;
+    case "cfg-max":
+      if (ui.cfg) {
+        ui.cfg.autoMax = false;
+        ui.cfg.maxOvers = Math.min(200, Math.max(1,
+          ui.cfg.maxOvers + Number(el.getAttribute("data-dir"))));
+        ui.cfg.error = ""; render();
+      }
+      break;
+    case "cfg-players":
+      if (ui.cfg) {
+        ui.cfg.players = Math.min(30, Math.max(2,
+          ui.cfg.players + Number(el.getAttribute("data-dir"))));
+        ui.cfg.error = ""; render();
+      }
+      break;
+    case "cfg-g50":
+      if (ui.cfg) {
+        ui.cfg.g50 = Math.min(500, Math.max(50,
+          ui.cfg.g50 + Number(el.getAttribute("data-dir")) * 5));
+        ui.cfg.error = ""; render();
+      }
+      break;
+    case "cfg-apply": confirmSettings(false); break;
+    case "cfg-close-ask":
+      if (ui.cfg) { ui.cfg.confirmClose = true; render(); }
+      break;
+    case "cfg-close-innings": confirmSettings(true); break;
     case "open-declare":
       ui.sheet = { kind: "declare" }; render(); break;
     case "declare-confirm": applyDeclareInnings(); break;
