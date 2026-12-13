@@ -1227,7 +1227,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.13";
+var APP_VERSION = "v2.14";
 var APP_VERSION_DATE = "Dec 13, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -1296,7 +1296,9 @@ function privacySheetHtml() {
     'details or other sensitive information. Admin activities ' +
     '(adding, editing, merging or removing players) are locked ' +
     'behind a per-person admin PIN; PINs are stored only as ' +
-    'salted hashes in the shared sheet, never as plain text.</p>' +
+    'salted hashes in the shared sheet, never as plain text. ' +
+    'Only Prashanth, the owner admin, can add, remove or ' +
+    'reset admins.</p>' +
     '<h3>What\u2019s stored where</h3>' +
     '<p>Player names (and optional nickname and playing ' +
     'styles), match scores and statistics are stored in a ' +
@@ -6360,6 +6362,7 @@ function sanitizeAdmins(list) {
         ? a.updatedAt : (typeof a.createdAt === "string"
           ? a.createdAt : new Date().toISOString()),
       createdBy: normPlayerName(a.createdBy || ""),
+      role: a.role === "owner" ? "owner" : "",
     });
   });
   return out;
@@ -6587,14 +6590,17 @@ function registryFingerprint(players, aliases, idAliases,
 
 /* ------------------------------------------------------- admins
    Per-person admin PINs gate the admin activities: saving /
-   adding players, rename + styles, merge and remove. Admins
-   live in their own sheet tab ("_admins" payload -> "admins"
-   tab via the bridge), PINs only as salted SHA-256 hashes.
-   The first admin (Prashanth) bootstraps by setting his own
-   PIN — but only after the admins tab has been read back
-   empty, so a phone that simply hasn't loaded yet can never
-   mint a rival first admin. Unlock lasts for the browser
-   session (sessionStorage holds only the admin id). Public
+   adding players, rename + styles, merge and remove — only
+   admins can do those. Prashanth is the owner admin: only he
+   can add, remove or reset admins; other admins cannot manage
+   admins (and Prashanth himself can never be removed).
+   Admins live in their own sheet tab ("_admins" payload ->
+   "admins" tab via the bridge), PINs only as salted hashes.
+   Prashanth bootstraps by setting his own PIN — but only
+   after the admins tab has been read back empty, so a phone
+   that simply hasn't loaded yet can never mint a rival first
+   admin. Unlock lasts for the browser session
+   (sessionStorage holds only the admin id). Public
    registration and scoring stay open, as before. */
 
 var ADMIN_SESSION_KEY = envStorageKey("fun-cricket-admin-session");
@@ -6611,6 +6617,52 @@ function unlockedAdmin() {
   return unlockedAdminId ? adminById(unlockedAdminId) : null;
 }
 function isAdminUnlocked() { return !!unlockedAdmin(); }
+var OWNER_ADMIN_NAME = "Prashanth";
+/** The owner admin (Prashanth) — the only person who can add,
+    remove or reset admins. New setups store role:"owner" on
+    his record; records from before that are recognised by
+    name, falling back to the first admin ever created so an
+    existing setup is never locked out of admin management. */
+function ownerAdmin() {
+  var i, a;
+  for (i = 0; i < adminRegistry.length; i++) {
+    if (adminRegistry[i].role === "owner") {
+      return adminRegistry[i];
+    }
+  }
+  for (i = 0; i < adminRegistry.length; i++) {
+    if (playerKey(adminRegistry[i].name) ===
+        playerKey(OWNER_ADMIN_NAME)) return adminRegistry[i];
+  }
+  for (i = 0; i < adminRegistry.length; i++) {
+    if (playerKey(adminRegistry[i].name).indexOf(
+        playerKey(OWNER_ADMIN_NAME) + " ") === 0) {
+      return adminRegistry[i];
+    }
+  }
+  var first = null;
+  adminRegistry.forEach(function (adm) {
+    if (!adm.createdBy && (!first ||
+        String(adm.createdAt || "") <
+          String(first.createdAt || ""))) first = adm;
+  });
+  return first;
+}
+function ownerAdminName() {
+  var owner = ownerAdmin();
+  return owner ? owner.name : OWNER_ADMIN_NAME;
+}
+function isOwnerAdmin(adm) {
+  var owner = ownerAdmin();
+  return !!adm && !!owner && adm.id === owner.id;
+}
+function isOwnerUnlocked() {
+  return isOwnerAdmin(unlockedAdmin());
+}
+/** Only Prashanth (owner, unlocked) manages admins. */
+function canManageAdmins() { return isOwnerUnlocked(); }
+var ONLY_OWNER_MSG = "Only Prashanth can add, remove or " +
+  "reset admins.";
 function setAdminSession(id) {
   unlockedAdminId = id || "";
   try {
@@ -6710,7 +6762,7 @@ function adminsPayload() {
 function adminsFingerprint() {
   return JSON.stringify([
     adminRegistry.map(function (a) {
-      return [a.id, a.name, a.salt, a.pinHash].join("|");
+      return [a.id, a.name, a.salt, a.pinHash, a.role || ""].join("|");
     }).sort(),
     Object.keys(adminDeletedIds).sort(),
   ]);
@@ -6729,7 +6781,7 @@ function loadAdmins() {
     var before = JSON.stringify([
       sanitizeAdmins(remote ? remote.admins : []).map(
         function (a) {
-          return [a.id, a.name, a.salt, a.pinHash].join("|");
+          return [a.id, a.name, a.salt, a.pinHash, a.role || ""].join("|");
         }).sort(),
       (remote && Array.isArray(remote.deletedIds)
         ? remote.deletedIds.slice() : []).sort(),
@@ -6752,7 +6804,13 @@ function loadAdmins() {
   });
 }
 /** Create an admin with a hashed PIN. cb(error, admin). */
-function createAdmin(name, pin, createdBy, cb) {
+function createAdmin(name, pin, createdBy, cb, role) {
+  /* Adding admins is Prashanth-only. The one exception is
+     bootstrap: no admin exists yet, so Prashanth sets up as
+     owner (the caller fixes the name to his). */
+  if (adminRegistry.length && !canManageAdmins()) {
+    cb(ONLY_OWNER_MSG); return;
+  }
   var clean = normPlayerName(name);
   if (clean.length < 2) { cb("Enter the admin's name."); return; }
   if (!validAdminPin(pin)) {
@@ -6774,6 +6832,7 @@ function createAdmin(name, pin, createdBy, cb) {
       name: clean, salt: salt, pinHash: pinHash,
       createdAt: now, updatedAt: now,
       createdBy: normPlayerName(createdBy || ""),
+      role: role === "owner" ? "owner" : "",
     };
     adminRegistry.push(admin);
     adminRegistry.sort(function (a, b) {
@@ -8228,8 +8287,14 @@ function adminGateHtml() {
   if (me) {
     h += '<p class="small" style="margin:8px 0 0">' +
       "🔐 Admin unlocked: <strong>" + esc(me.name) +
-      "</strong> — adding, editing, merging and removing " +
-      "players is enabled on this phone for this session.</p>" +
+      "</strong>" + (isOwnerAdmin(me)
+        ? " (owner admin) — admin activities are enabled on " +
+          "this phone for this session, and only you can add, " +
+          "remove or reset admins."
+        : " — admin activities (adding, editing, merging and " +
+          "removing players) are enabled on this phone for " +
+          "this session. Only " + esc(ownerAdminName()) +
+          " can add, remove or reset admins.") + "</p>" +
       '<div class="action-row">' +
       '<button type="button" class="btn btn-ghost" ' +
       'data-act="admin-lock">Lock admin</button>' +
@@ -8254,17 +8319,13 @@ function adminGateHtml() {
     /* Bootstrap: the admins tab read back empty, so the first
        admin (Prashanth) sets his own PIN here. */
     h += '<p class="small dim">No admin PIN is set up yet. ' +
-      "Prashanth — set your admin PIN to lock player saving, " +
-      "editing, merging and removing to admins. You can add " +
-      "more admins (each with their own PIN) right after.</p>" +
-      '<div class="name-field"><label for="admin-boot-name">' +
-      "First admin</label>" +
-      '<input type="text" class="text-input" ' +
-      'id="admin-boot-name" name="admin-x-boot-name" ' +
-      'data-field="admin.bootName" value="' +
-      esc(a.bootName) + '" autocomplete="off" ' +
-      'autocapitalize="words" spellcheck="false" ' +
-      'data-lpignore="true" data-1p-ignore="true"></div>' +
+      "Prashanth — set your admin PIN to lock admin activities " +
+      "(saving, editing, merging and removing players) to " +
+      "admins only. You are the owner admin: only you can add " +
+      "more admins (each with their own PIN), remove them or " +
+      "reset their PINs.</p>" +
+      '<p class="small" style="margin:8px 0 0">Owner admin: ' +
+      "<strong>" + esc(OWNER_ADMIN_NAME) + "</strong></p>" +
       adminPinField("admin-boot-pin", "Set your PIN",
         "admin.bootPin", a.bootPin) +
       adminPinField("admin-boot-confirm", "Confirm PIN",
@@ -8279,8 +8340,10 @@ function adminGateHtml() {
   }
   var selected = adminById(a.selectedId) || adminRegistry[0];
   h += '<p class="small dim">Admin only — pick your name and ' +
-    "enter your PIN to save, edit, merge or remove players. " +
-    "Scoring and player registration stay open to everyone.</p>" +
+    "enter your PIN. Only admins can do admin activities " +
+    "(save, edit, merge or remove players), and only " +
+    esc(ownerAdminName()) + " can add new admins. Scoring " +
+    "and player registration stay open to everyone.</p>" +
     '<div class="chips" role="group" aria-label="Admin name">' +
     adminRegistry.map(function (adm) {
       return '<button type="button" class="chip' +
@@ -8302,19 +8365,29 @@ function adminGateHtml() {
 function manageAdminsHtml() {
   var a = ui.admin;
   if (!isAdminUnlocked()) return "";
+  var canManage = canManageAdmins();
   var h = '<section class="card" style="margin-top:14px;' +
     'padding-top:14px;padding-bottom:16px">' +
     '<h2 style="font-size:17px">Admins</h2>' +
     '<p class="small dim">Each admin unlocks with their own ' +
-    "PIN. Add admins here; reset a PIN if someone forgets " +
-    "theirs; removing an admin ends their access at once. " +
+    "PIN and can do admin activities. " +
+    (canManage
+      ? "Only you, " + esc(ownerAdminName()) + ", can add " +
+        "admins here, reset a PIN if someone forgets theirs, " +
+        "or remove an admin (their access ends at once). "
+      : "Only " + esc(ownerAdminName()) + " can add, remove " +
+        "or reset admins — this list is read-only for you. ") +
     "PINs are stored only as salted hashes in the team " +
     "sheet.</p>";
   h += '<ul class="saved-list">' + adminRegistry.map(
     function (adm) {
       var isMe = unlockedAdmin() && adm.id === unlockedAdmin().id;
+      var isOwner = isOwnerAdmin(adm);
       var row = '<li class="saved-item"><div class="saved-head">' +
         "<h3>" + esc(adm.name) + "</h3>" +
+        (isOwner
+          ? '<span class="status-pill break">owner admin</span>'
+          : "") +
         (isMe ? '<span class="status-pill">you, unlocked</span>'
           : "") + "</div>" +
         '<p class="saved-meta">Admin since ' +
@@ -8323,18 +8396,22 @@ function manageAdminsHtml() {
         })) +
         (adm.createdBy ? " · added by " + esc(adm.createdBy)
           : " · first admin") + "</p>" +
-        '<div class="saved-actions">' +
-        '<button type="button" class="btn btn-ghost" ' +
-        'data-act="admin-reset-ask" data-id="' + esc(adm.id) +
-        '">Reset PIN</button>' +
-        (adminRegistry.length > 1
-          ? '<button type="button" class="btn btn-danger-ghost" ' +
-            'data-act="admin-remove-ask" data-id="' +
-            esc(adm.id) + '">Remove admin</button>'
-          : '<span class="small dim">The only admin can\'t ' +
-            "be removed — add another admin first.</span>") +
-        "</div>";
-      if (a.resetId === adm.id) {
+        (canManage
+          ? '<div class="saved-actions">' +
+            '<button type="button" class="btn btn-ghost" ' +
+            'data-act="admin-reset-ask" data-id="' + esc(adm.id) +
+            '">Reset PIN</button>' +
+            (isOwner
+              ? '<span class="small dim">' +
+                esc(adm.name) + " is the owner admin and " +
+                "can't be removed.</span>"
+              : '<button type="button" ' +
+                'class="btn btn-danger-ghost" ' +
+                'data-act="admin-remove-ask" data-id="' +
+                esc(adm.id) + '">Remove admin</button>') +
+            "</div>"
+          : "");
+      if (canManage && a.resetId === adm.id) {
         row += adminPinField("admin-reset-pin",
             "New PIN for " + adm.name, "admin.resetPin",
             a.resetPin, "New 6–8 digit PIN") +
@@ -8346,7 +8423,7 @@ function manageAdminsHtml() {
           '<button type="button" class="btn btn-ghost" ' +
           'data-act="admin-reset-cancel">Cancel</button></div>';
       }
-      if (a.removeConfirmId === adm.id) {
+      if (canManage && a.removeConfirmId === adm.id) {
         row += '<div class="delete-confirm" role="alert"><p>' +
           "Remove " + esc(adm.name) + " as an admin? Their " +
           "PIN will stop working everywhere.</p>" +
@@ -8360,6 +8437,16 @@ function manageAdminsHtml() {
       }
       return row + "</li>";
     }).join("") + "</ul>";
+  if (!canManage) {
+    h += '<p class="small dim" style="margin:12px 0 0">' +
+      "Need another admin added, or a PIN reset? Ask " +
+      esc(ownerAdminName()) + " — only " +
+      esc(ownerAdminName()) + " can do that.</p>" +
+      '<p class="small dim" style="margin:10px 0 0" ' +
+      'role="status">' + esc(syncStatusText()) +
+      "</p></section>";
+    return h;
+  }
   h += '<p class="pick-label">Add an admin</p>' +
     '<div class="name-field"><label for="admin-new-name">' +
     "Admin name</label>" +
@@ -9852,6 +9939,7 @@ function importBackupText(text, sourceLabel) {
   var wasEmpty = savedMatches.length === 0 &&
     !(ui.wiz && !wizIsPristine(ui.wiz));
   var added = 0, updated = 0, kept = 0;
+  var adminsSkipped = false;
   parsed.matches.forEach(function (incoming) {
     ensureMatchId(incoming);
     var incomingMeta = parsed.meta[incoming.matchId] || {};
@@ -9918,10 +10006,17 @@ function importBackupText(text, sourceLabel) {
     var imported = sanitizePlayersData(parsed.playersData);
     mergeRegistryData(imported.registry, imported.aliases,
       imported.idAliases, Object.keys(imported.deletedIds));
-    mergeAdminData(imported.admins,
-      Object.keys(imported.adminDeletedIds));
-    if (imported.admins.length) {
-      queueSync("admins", "_admins", null);
+    /* Restoring admins from a backup is adding admins, so it
+       is Prashanth-only like every other admin change. */
+    if (imported.admins.length ||
+        Object.keys(imported.adminDeletedIds).length) {
+      if (canManageAdmins()) {
+        mergeAdminData(imported.admins,
+          Object.keys(imported.adminDeletedIds));
+        queueSync("admins", "_admins", null);
+      } else {
+        adminsSkipped = true;
+      }
     }
     Object.keys(imported.archives).forEach(function (id) {
       var incomingArchive = imported.archives[id];
@@ -9946,7 +10041,12 @@ function importBackupText(text, sourceLabel) {
   ui.backupStatus = "Import complete: " + added + " added, " + updated +
     " updated, " + kept + " already up to date on this device. " +
     savedMatches.length + " match" +
-    (savedMatches.length === 1 ? "" : "es") + " saved here now.";
+    (savedMatches.length === 1 ? "" : "es") + " saved here now." +
+    (adminsSkipped
+      ? " Admins in the backup were not imported — only " +
+        "Prashanth can add admins. Unlock as Prashanth (or set " +
+        "up his PIN first) and import again to restore them."
+      : "");
   blockEmptySave = false;
   saveLocal();
   if (match) beginLockCheck();
@@ -14334,8 +14434,9 @@ document.addEventListener("click", function (e) {
       ui.admin.error = "";
       render(); break;
     case "admin-bootstrap": {
-      var bootName = fieldDomValue("admin.bootName",
-        ui.admin.bootName);
+      /* Owner setup is Prashanth-only: the name is fixed,
+         never typed, so nobody else can claim ownership. */
+      var bootName = OWNER_ADMIN_NAME;
       var bootPin = fieldDomValue("admin.bootPin",
         ui.admin.bootPin);
       var bootConfirm = fieldDomValue("admin.bootConfirm",
@@ -14366,11 +14467,12 @@ document.addEventListener("click", function (e) {
         if (err) { ui.admin.error = err; render(); return; }
         ui.admin.bootPin = ""; ui.admin.bootConfirm = "";
         setAdminSession(admin.id);
-        ui.admin.status = "✓ " + admin.name + " is the first " +
+        ui.admin.status = "✓ " + admin.name + " is the owner " +
           "admin — PIN saved (hashed) to the team sheet. " +
-          "Add more admins below, each with their own PIN.";
+          "Only you can add more admins below, each with " +
+          "their own PIN.";
         render();
-      });
+      }, "owner");
       break;
     }
     case "admin-unlock": {
@@ -14400,8 +14502,8 @@ document.addEventListener("click", function (e) {
       break;
     }
     case "admin-add": {
-      if (!isAdminUnlocked()) {
-        ui.admin.error = "Unlock admin first.";
+      if (!canManageAdmins()) {
+        ui.admin.error = ONLY_OWNER_MSG;
         render(); break;
       }
       var newAdminName = fieldDomValue("admin.newName",
@@ -14422,6 +14524,9 @@ document.addEventListener("click", function (e) {
       break;
     }
     case "admin-reset-ask":
+      if (!canManageAdmins()) {
+        ui.admin.error = ONLY_OWNER_MSG; render(); break;
+      }
       ui.admin.resetId = el.getAttribute("data-id") || "";
       ui.admin.resetPin = ""; ui.admin.removeConfirmId = "";
       ui.admin.error = ""; render(); break;
@@ -14429,8 +14534,9 @@ document.addEventListener("click", function (e) {
       ui.admin.resetId = ""; ui.admin.resetPin = "";
       render(); break;
     case "admin-reset-save": {
-      if (!isAdminUnlocked()) {
-        ui.admin.error = "Unlock admin first.";
+      if (!canManageAdmins()) {
+        ui.admin.error = ONLY_OWNER_MSG;
+        ui.admin.resetId = ""; ui.admin.resetPin = "";
         render(); break;
       }
       var resetTarget = adminById(
@@ -14468,22 +14574,26 @@ document.addEventListener("click", function (e) {
       break;
     }
     case "admin-remove-ask":
+      if (!canManageAdmins()) {
+        ui.admin.error = ONLY_OWNER_MSG; render(); break;
+      }
       ui.admin.removeConfirmId = el.getAttribute("data-id") || "";
       ui.admin.resetId = ""; ui.admin.error = "";
       render(); break;
     case "admin-remove-cancel":
       ui.admin.removeConfirmId = ""; render(); break;
     case "admin-remove-confirm": {
-      if (!isAdminUnlocked()) {
-        ui.admin.error = "Unlock admin first.";
+      if (!canManageAdmins()) {
+        ui.admin.error = ONLY_OWNER_MSG;
+        ui.admin.removeConfirmId = "";
         render(); break;
       }
       var removeTarget = adminById(el.getAttribute("data-id"));
       ui.admin.error = ""; ui.admin.status = "";
       if (!removeTarget) { render(); break; }
-      if (adminRegistry.length <= 1) {
-        ui.admin.error = "The only admin can't be removed — " +
-          "add another admin first.";
+      if (isOwnerAdmin(removeTarget)) {
+        ui.admin.error = removeTarget.name +
+          " is the owner admin and can't be removed.";
         ui.admin.removeConfirmId = "";
         render(); break;
       }
