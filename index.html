@@ -1071,15 +1071,20 @@ td,th{overflow-wrap:anywhere}
   font-weight:800;margin:18px 0 4px}
 .privacy-body h3:first-child{margin-top:8px}
 .privacy-body p{margin:6px 0}
-/* TEST/PPE environment banner: impossible to mistake for live.
-   Sticky so it stays visible while scoring/scrolling. */
-.env-banner{position:sticky;top:0;z-index:35;text-align:center;
-  font-family:var(--font-display);font-weight:800;font-size:14px;
-  color:#231a04;padding:calc(9px + env(safe-area-inset-top,0px)) 14px 9px;
-  background:repeating-linear-gradient(45deg,var(--gold) 0 18px,#f2c14e 18px 36px);
-  border-bottom:3px solid #231a04}
-.env-banner .env-sub{font-weight:600;font-size:13px}
-.env-banner a{color:#231a04;font-weight:900;white-space:nowrap}
+/* TEST/PPE ribbon: a small gold badge sitting in the header
+   beside the hamburger (home) / Live pill (scoring) instead of a
+   full-width banner, so PPE keeps exactly the Live layout and
+   orientation. No taller than the header buttons beside it. */
+.ppe-ribbon{display:inline-flex;align-items:center;gap:4px;
+  flex-shrink:0;margin-left:auto;min-height:44px;padding:6px 12px;
+  border-radius:999px;border:2px solid #231a04;color:#231a04;
+  background:repeating-linear-gradient(45deg,var(--gold) 0 14px,#f2c14e 14px 28px);
+  font-family:var(--font-display);font-weight:900;font-size:13px;
+  letter-spacing:.02em;text-decoration:none;white-space:nowrap}
+.ppe-ribbon:active{filter:brightness(.94)}
+@media (max-width:380px){
+  .ppe-ribbon{padding:6px 9px;font-size:12px}
+}
 .all-matches-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .all-matches-actions .btn{flex:1 1 140px;min-width:0;text-decoration:none}
 @media (min-width:700px){.timing-summary{grid-template-columns:repeat(4,1fr)}}
@@ -1234,6 +1239,7 @@ html.kb-open .sheet-wicket.wk-roomy .pick-chips{
    right-hand slide-in panel instead of a bottom sheet. */
 .hero-head{display:flex;align-items:flex-start;gap:12px}
 .hero-head .hero-text{flex:1;min-width:0}
+.hero-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
 .menu-btn{flex-shrink:0;width:52px;height:52px;min-height:52px;
   border-radius:14px;background:var(--gold);color:#231a04;
   font-size:26px;font-weight:900;line-height:1}
@@ -1289,7 +1295,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.19";
+var APP_VERSION = "v2.20";
 var APP_VERSION_DATE = "Dec 13, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -1319,12 +1325,19 @@ function envStorageKey(base) {
 function envQuerySuffix(sep) {
   return IS_PPE ? sep + "env=ppe" : "";
 }
-function envBannerHtml() {
+/* Small gold PPE ribbon for the header (beside the hamburger on
+   home, beside the Live pill while scoring, at the right end of
+   every other screen's header) — no full-width banner, so the
+   PPE layout/orientation is identical to Live. Tap = Switch to
+   Live, as the old banner link did. */
+function ppeRibbonHtml() {
   if (!IS_PPE) return "";
-  return '<div class="env-banner" role="status">\uD83E\uDDEA TEST / PPE' +
-    ' <span class="env-sub">\u2014 testing sheet only; live players, ' +
-    'matches &amp; stats are not touched.</span> ' +
-    '<a href="?">Switch to Live</a></div>';
+  return '<a class="ppe-ribbon" href="?" role="status" ' +
+    'title="TEST / PPE \u2014 testing sheet only; live players, ' +
+    'matches &amp; stats are not touched. Tap to switch to Live" ' +
+    'aria-label="TEST / PPE \u2014 testing sheet only; live players, ' +
+    'matches and stats are not touched. Tap to switch to Live">' +
+    '\uD83E\uDDEA PPE</a>';
 }
 function appVersionFooterHtml() {
   /* Standard site footer on every screen: the witty line, a
@@ -8142,7 +8155,8 @@ function playerDetailHtml(c) {
     "<h1>" + esc(c.name) +
     (p && p.nickname && playerKey(p.nickname) !== playerKey(c.name)
       ? ' <span class="dim" style="font-size:15px">“' +
-        esc(p.nickname) + "”</span>" : "") + "</h1></div>";
+        esc(p.nickname) + "”</span>" : "") + "</h1>" +
+    ppeRibbonHtml() + "</div>";
   var meta = [];
   if (p && p.battingStyle) meta.push(p.battingStyle);
   if (p && p.bowlingStyle) meta.push(p.bowlingStyle);
@@ -8549,7 +8563,7 @@ function playersHtml() {
   h += '<div class="topbar">' +
     '<button type="button" class="icon-btn" data-act="players-back" ' +
     'aria-label="Back">←</button>' +
-    "<h1>Fun Cricket players</h1>" +
+    "<h1>Fun Cricket players</h1>" + ppeRibbonHtml() +
     '<button type="button" class="live-pill" ' +
     'data-act="players-refresh">↻ Refresh</button></div>' +
     '<section class="pitch hero" style="margin-top:12px">' +
@@ -8641,11 +8655,13 @@ function registerHtml() {
   });
   var h = '<main class="wrap register-wrap">' +
     '<section class="pitch hero" style="margin-top:16px">' +
+    '<div class="hero-head"><div class="hero-text">' +
     "<h1>🏏 Fun Cricket</h1>" +
     "<p>Register as a player and your stats — runs, wickets, " +
     "catches, Man of the Match — are tracked every game. " +
     "No fixed teams: we divide players into sides each match, " +
-    "and your record follows you.</p></section>";
+    "and your record follows you.</p></div>" + ppeRibbonHtml() +
+    "</div></section>";
   if (reg.doneName || reg.duplicateName) {
     var who = reg.doneName || reg.duplicateName;
     h += '<section class="card" style="margin-top:16px;' +
@@ -10176,10 +10192,11 @@ function homeHtml() {
   h += '<section class="pitch hero"><div class="hero-head">' +
     '<div class="hero-text"><h1>🏏 Fun Cricket</h1>' +
     "<p>Score ball-by-ball · share live · track stats.</p></div>" +
+    '<div class="hero-actions">' + ppeRibbonHtml() +
     '<button type="button" class="menu-btn" data-act="open-menu" ' +
     'aria-label="Open menu" aria-haspopup="dialog" ' +
     'aria-expanded="' + (ui.sheet.kind === "menu") + '">☰</button>' +
-    "</div></section>";
+    "</div></div></section>";
 
   /* Start a new match comes first — the main thing most people
      open the home screen to do. */
@@ -10300,7 +10317,7 @@ function wizardHtml() {
         ' — tap to turn it ' + (soundOn ? "off" : "on") + '">' +
         (soundOn ? "🔊 Sound on" : "🔇 Sound off") + "</button>"
       : "") +
-    "</div>" +
+    ppeRibbonHtml() + "</div>" +
     '<div class="progress" aria-hidden="true">' +
     titles.map(function (_, i) {
       return '<span class="' + (i <= w.step ? "on" : "") + '"></span>';
@@ -12652,7 +12669,7 @@ function matchHtml() {
     '<div class="glance"><div class="pane pane-head"><div class="topbar">' +
     '<button type="button" class="icon-btn" data-act="go-home" aria-label="Back to home">←</button>' +
     "<h1>" + esc(state.teamA) + " vs " + esc(state.teamB) + "</h1>" +
-    liveIndicatorHtml() + "</div>";
+    ppeRibbonHtml() + liveIndicatorHtml() + "</div>";
 
   h += scorebugHtml(d, current);
 
@@ -13861,7 +13878,7 @@ function render() {
   else if (ui.view === "players") html = playersHtml();
   else if (ui.view === "register") html = registerHtml();
   else html = homeHtml();
-  html = envBannerHtml() + html + sheetHtml();
+  html = html + sheetHtml();
   lastRenderedSheetKind = ui.sheet.kind;
   $("#app").innerHTML = html;
   refreshEnterKeyHints();
