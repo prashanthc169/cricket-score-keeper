@@ -393,6 +393,7 @@ td .dismissal{display:block;font-size:12px;color:var(--dim)}
 .live-status{margin:10px 0 0;font-size:13px;font-weight:700;color:var(--dim)}
 .live-status.is-live{color:var(--accent)}
 .live-status.is-publishing{color:var(--text)}
+.live-status.is-failed{color:var(--wicket)}
 .action-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .action-row .btn{flex:1;min-width:150px}
 .link-box{display:flex;align-items:center;gap:8px;border-radius:var(--radius);background:var(--surface-2);padding:10px 12px;margin-top:12px}
@@ -738,6 +739,7 @@ td,th{overflow-wrap:anywhere}
   font-family:var(--font-display);font-weight:800;font-size:13px;color:var(--dim)}
 .live-pill.is-live{color:var(--wicket);border-color:var(--wicket)}
 .live-pill.is-publishing{color:var(--text);border-color:var(--gold)}
+.live-pill.is-failed{color:#fff;background:var(--wicket);border-color:var(--wicket)}
 .small-actions{display:flex;flex-wrap:wrap;gap:2px 20px;margin-top:4px}
 .small-actions.center{justify-content:center}
 .text-btn{min-height:44px;padding:8px 2px;font-weight:700;font-size:14px;
@@ -2470,16 +2472,183 @@ function buildPlayerStats(state) {
   });
 }
 
+/* ------------------------------------------------ compact live JSON
+   The published snapshot lives in ONE Google Sheets cell, and a cell
+   holds at most 50,000 characters. The old payload duplicated
+   overByOver (top level AND per innings, ball-by-ball points and
+   all), carried a win-probability record for every ball, 40
+   commentary lines and full playerStats — match rhwhxd reached
+   49,574 chars at 111/4 after 17 overs and every later write failed
+   silently, freezing the live page. So what we publish is compact
+   by construction (the scorer's own Analysis/PDF still use the full
+   in-memory data), and trimLivePayload() below is a hard size guard:
+   anything over budget sheds history/commentary/shots in stages
+   until it fits, so a write can never die on the cell limit again.
+   Every compact shape below is one the public viewer already reads:
+   - overByOver: top level ONLY, one small record per over, no
+     ball-by-ball points / wicketFalls (graph markers come from
+     fallOfWickets). `balls` is CUMULATIVE legal balls — the viewer
+     plots x = balls/6, so per-over balls would squash the worm
+     into the first over. No `team` name either: the viewer filters
+     top-level records by team||battingTeam against "A"/"B", so a
+     team NAME there matches nothing; battingTeam does the job.
+   - winProbHistory: downsampled to over ends, wicket balls, the
+     innings change and the latest ball; teamB (= 100 - teamA) and
+     projectedScore dropped. The worm and the graph fallback both
+     render from these points.
+   - commentary: latest 25 lines.
+   - playerStats: sr/economy dropped (viewer recomputes), null
+     batting/bowling and all-zero fielding omitted (viewer defaults
+     them); every player still listed so yet-to-bat keeps working.
+   - wagon/pitch entries: only the fields the viewer plots, not the
+     orientation boilerplate repeated on every shot. Pitch keeps
+     `line` — the viewer uses it to recognise centred x coords when
+     every ball so far landed on one side. */
+var LIVE_PAYLOAD_BUDGET = 34000; // hard cap, well under the 50k cell
+function compactOverByOver(obo) {
+  return (obo || []).map(function (o) {
+    return {
+      innings: o.innings,
+      battingTeam: o.battingTeam,
+      over: o.over,
+      balls: o.legalBalls,
+      runs: o.runs,
+      wickets: o.wickets,
+      cumulativeRuns: o.cumulativeRuns,
+      cumulativeWickets: o.cumulativeWickets,
+    };
+  });
+}
+function thinList(list, max) {
+  if (!Array.isArray(list) || list.length <= max) return list;
+  if (max <= 0) return [];
+  if (max === 1) return list.slice(-1);
+  var out = [];
+  for (var i = 0; i < max; i++) {
+    out.push(list[Math.round(i * (list.length - 1) / (max - 1))]);
+  }
+  return out;
+}
+function compactWinProbHistory(hist) {
+  var src = hist || [];
+  var keep = src.filter(function (e, i) {
+    if (i === 0 || i === src.length - 1) return true;
+    if (/\.0$/.test(String(e.over))) return true; // over end
+    var prev = src[i - 1];
+    return e.innings !== prev.innings || e.wickets !== prev.wickets;
+  });
+  return thinList(keep, 80).map(function (e) {
+    return {
+      innings: e.innings, over: e.over, runs: e.runs,
+      wickets: e.wickets, teamA: e.teamA,
+    };
+  });
+}
+function compactPlayerStats(stats) {
+  return (stats || []).map(function (p) {
+    var out = { name: p.name, team: p.team };
+    if (p.batting) {
+      out.batting = {
+        runs: p.batting.runs, balls: p.batting.balls,
+        fours: p.batting.fours, sixes: p.batting.sixes,
+        out: p.batting.out,
+      };
+      if (p.batting.dismissal) out.batting.dismissal = p.batting.dismissal;
+    }
+    if (p.bowling) {
+      out.bowling = {
+        balls: p.bowling.balls, maidens: p.bowling.maidens,
+        runs: p.bowling.runs, wickets: p.bowling.wickets,
+      };
+    }
+    var f = p.fielding || {};
+    if (f.catches || f.runOuts || f.stumpings) {
+      out.fielding = {
+        catches: f.catches || 0, runOuts: f.runOuts || 0,
+        stumpings: f.stumpings || 0,
+      };
+    }
+    return out;
+  });
+}
+function round3(v) {
+  var n = Number(v);
+  return isFinite(n) ? Math.round(n * 1000) / 1000 : v;
+}
+function compactWagon(entries) {
+  return (entries || []).map(function (e) {
+    var out = {
+      batsman: e.batsman, over: e.over, runs: e.runs,
+      angle: Math.round(Number(e.angle) * 10) / 10,
+      dist: round3(e.dist),
+    };
+    if (e.wicket) out.wicket = true;
+    if (e.extraType) out.extra = true;
+    return out;
+  });
+}
+function compactPitch(entries) {
+  return (entries || []).map(function (e) {
+    var out = {
+      bowler: e.bowler, batsman: e.batsman, over: e.over,
+      runs: e.runs, x: round3(e.x), y: round3(e.y), line: e.line,
+    };
+    if (e.wicket) out.wicket = true;
+    if (e.extraType) out.extra = true;
+    return out;
+  });
+}
+/** Hard size guard: shed the bulkiest optional history in stages
+ *  until the snapshot fits the budget. Score, scorecard, graph and
+ *  win-probability essentials go last; scorerState (the handoff
+ *  mirror) only in the final stage, since losing it degrades the
+ *  other phone's mirror but never the public live score. */
+function trimLivePayload(payload, budget) {
+  var text = JSON.stringify(payload);
+  if (text.length <= budget) return text;
+  function capShots(max) {
+    (payload.innings || []).forEach(function (inn) {
+      inn.wagonWheel = thinList(inn.wagonWheel || [], max);
+      inn.pitchMap = thinList(inn.pitchMap || [], max);
+    });
+  }
+  var steps = [
+    function () { payload.commentary = (payload.commentary || []).slice(0, 12); },
+    function () { payload.winProbHistory = thinList(payload.winProbHistory || [], 40); },
+    function () { capShots(80); },
+    function () { payload.commentary = (payload.commentary || []).slice(0, 6); },
+    function () {
+      (payload.playerStats || []).forEach(function (p) { delete p.fielding; });
+    },
+    function () { payload.winProbHistory = thinList(payload.winProbHistory || [], 20); },
+    function () { capShots(40); },
+    function () { payload.playerStats = []; }, // viewer derives from scorecard
+    function () { payload.commentary = (payload.commentary || []).slice(0, 3); },
+    function () { capShots(16); },
+    function () { capShots(0); },
+    function () { payload.commentary = []; },
+    function () { payload.overByOver = []; }, // graph falls back to winProb/FOW
+    function () { payload.winProbHistory = thinList(payload.winProbHistory || [], 1); },
+    function () { payload.scorerState = null; },
+  ];
+  for (var i = 0; i < steps.length && text.length > budget; i++) {
+    steps[i]();
+    text = JSON.stringify(payload);
+  }
+  return text;
+}
+
 /** The exact live-scoreboard JSON schema the public viewer is built on.
  *  Top-level matchId is required: the per-match viewer rejects payloads
- *  whose matchId doesn't match the tab it asked for. */
+ *  whose matchId doesn't match the tab it asked for. Compacted and
+ *  size-guarded per the note above — never over LIVE_PAYLOAD_BUDGET. */
 function liveStateJson(state) {
   var d = deriveMatch(state);
   var status = (d.matchComplete || state.phase === "finished")
     ? "finished" : "live";
   var built = buildCommentary(state);
   var obo = overByOver(state);
-  return JSON.stringify({
+  var payload = {
     version: 1,
     matchId: state.matchId || null,
     status: status,
@@ -2522,18 +2691,14 @@ function liveStateJson(state) {
         fallOfWickets: inn.fallOfWickets,
         boundaries: inn.boundaries,
         highestPartnership: inn.highestPartnership,
-        partnerships: inn.partnerships,
         thisOver: inn.thisOver,
         currentBowler: inn.currentBowler,
         striker: inn.striker,
         nonStriker: inn.nonStriker,
         freeHit: inn.freeHit,
         declared: inn.declared,
-        wagonWheel: shots.wagon,
-        pitchMap: shots.pitch,
-        overByOver: obo.filter(function (o) {
-          return o.innings === innIdx + 1;
-        }),
+        wagonWheel: compactWagon(shots.wagon),
+        pitchMap: compactPitch(shots.pitch),
       };
     }),
     currentInnings: d.currentInnings,
@@ -2548,13 +2713,17 @@ function liveStateJson(state) {
     } : null,
     runRate: d.runRate,
     requiredRunRate: d.requiredRunRate,
-    shotMap: shotMapOrientation(),
-    commentary: built.commentary,
+    shotMap: {
+      version: SHOT_MAP_VERSION,
+      batsmanEnd: "top", bowlerEnd: "bottom", handedness: "right",
+      offSide: "left", legSide: "right",
+    },
+    commentary: built.commentary.slice(0, 25),
     lastEvent: built.lastEvent,
     winProb: currentWinProb(state),
-    winProbHistory: winProbHistory(state),
-    overByOver: obo,
-    playerStats: buildPlayerStats(state),
+    winProbHistory: compactWinProbHistory(winProbHistory(state)),
+    overByOver: compactOverByOver(obo),
+    playerStats: compactPlayerStats(buildPlayerStats(state)),
     manOfTheMatch: d.matchComplete ? computeManOfTheMatch(state) : null,
     /* Handoff lock + the full match state (compressed, same encoding
        as a transfer link) so the previous scorer's phone can mirror
@@ -2563,7 +2732,8 @@ function liveStateJson(state) {
        viewer ignores these extra fields. */
     scorerLock: scorerLockForPublish(state),
     scorerState: scorerStatePayloadFor(state),
-  });
+  };
+  return trimLivePayload(payload, LIVE_PAYLOAD_BUDGET);
 }
 
 function isPlainObject(v) {
@@ -3356,7 +3526,7 @@ function transferShareText(state, url) {
 var livePub = {
   status: "idle",   // idle | publishing | live | offline
   matchId: "",
-  lastAt: 0,        // ms epoch of last successful publish
+  lastAt: 0,        // ms epoch of last publish sent
   pending: null,    // latest {matchId, state} awaiting publish
   inFlight: false,
   timer: 0,
@@ -3364,8 +3534,20 @@ var livePub = {
   attempts: 0,
   stopped: false,   // scorer stopped live sharing for stoppedFor
   stoppedFor: "",
+  /* The bridge POST is no-cors/opaque: fetch resolving proves
+     nothing about the sheet write (that is exactly how the 50k-cell
+     failures stayed invisible while the pill said LIVE). So every
+     publish is verified by reading the sheet back; `failed` stays
+     set — pill and status line show it — until a read-back confirms
+     a snapshot at least as new as the one we sent. */
+  failed: false,
+  lastSize: 0,      // chars in the last snapshot sent
+  verifyTimer: 0,
+  verifySeq: 0,     // only the newest publish's verification counts
 };
 function liveStatusClass() {
+  if (livePub.failed && !livePub.stopped && !isLockedOut())
+    return "is-failed";
   return livePub.status === "live" ? "is-live"
     : livePub.status === "publishing" ? "is-publishing" : "is-offline";
 }
@@ -3382,6 +3564,10 @@ function liveStatusText() {
     ? new Date(livePub.lastAt).toLocaleTimeString([],
         { hour: "numeric", minute: "2-digit", second: "2-digit" })
     : "";
+  if (livePub.failed) {
+    return "⚠️ Live publish didn't land — retrying automatically" +
+      (t ? " · last sent " + t : "");
+  }
   if (livePub.status === "live") return "🔴 LIVE · last published " + t;
   if (livePub.status === "publishing") {
     return "🟡 Publishing live…" + (t ? " · last published " + t : "");
@@ -3407,6 +3593,7 @@ function liveIndicatorLabel() {
     return scorerLock.mode === "released" ? "● Handed back" : "● Watching";
   }
   if (livePub.stopped) return "○ Live off";
+  if (livePub.failed) return "⚠️ Live retrying";
   return (livePub.status === "live" || livePub.status === "publishing")
     ? "● Live" : "○ Live";
 }
@@ -3438,8 +3625,11 @@ function stopLiveSharing() {
   livePub.stopped = true;
   livePub.stoppedFor = match.matchId;
   livePub.pending = null;
+  livePub.failed = false;
+  livePub.verifySeq += 1; // cancel any pending verification
   if (livePub.timer) { clearTimeout(livePub.timer); livePub.timer = 0; }
   if (livePub.retryTimer) { clearTimeout(livePub.retryTimer); livePub.retryTimer = 0; }
+  if (livePub.verifyTimer) { clearTimeout(livePub.verifyTimer); livePub.verifyTimer = 0; }
   setLiveStatus("idle");
 }
 function resumeLiveSharing() {
@@ -3447,6 +3637,15 @@ function resumeLiveSharing() {
   livePub.stopped = false;
   livePub.stoppedFor = "";
   schedulePublish(true);
+}
+/** Manual retry from the share sheet after a failed publish. */
+function retryLiveSharing() {
+  if (!match || isLockedOut() || scorerLock.mode === "checking") return;
+  livePub.stopped = false;
+  livePub.stoppedFor = "";
+  if (livePub.retryTimer) { clearTimeout(livePub.retryTimer); livePub.retryTimer = 0; }
+  schedulePublish(true); // fresh snapshot; `failed` clears on read-back
+  refreshLiveIndicator();
 }
 function setLiveStatus(status) {
   livePub.status = status;
@@ -3487,6 +3686,8 @@ function schedulePublish(immediate) {
     livePub.matchId = match.matchId;
     livePub.lastAt = 0;
     livePub.attempts = 0;
+    livePub.failed = false;
+    livePub.verifySeq += 1;
   }
   try {
     livePub.pending = { matchId: match.matchId, state: liveStateJson(match) };
@@ -3526,6 +3727,24 @@ function flushPublish() {
       queuedLock.id === scorerId();
     if (!isRelease) { livePub.pending = null; return; }
   }
+  /* Belt-and-braces size guard: liveStateJson already caps the
+     snapshot, but never send a write the 50,000-char sheet cell
+     would reject — trim it here rather than fail silently. */
+  if (payload.state.length > 44000) {
+    try {
+      payload = {
+        matchId: payload.matchId,
+        state: trimLivePayload(JSON.parse(payload.state),
+          LIVE_PAYLOAD_BUDGET),
+      };
+    } catch (e) { /* unparseable: verification below will flag it */ }
+  }
+  var sentUpdatedAt = 0;
+  try {
+    sentUpdatedAt =
+      Date.parse(JSON.parse(payload.state).updatedAt || "") || 0;
+  } catch (e) { sentUpdatedAt = 0; }
+  livePub.lastSize = payload.state.length;
   livePub.pending = null;
   livePub.inFlight = true;
   setLiveStatus("publishing");
@@ -3541,17 +3760,72 @@ function flushPublish() {
     keepalive: true,
   }).then(function () {
     livePub.inFlight = false;
-    livePub.attempts = 0;
     livePub.lastAt = Date.now();
-    setLiveStatus(livePub.pending ? "publishing" : "live");
+    /* Opaque no-cors response: sent is not landed. Stay in
+       "publishing" (or keep the failure flag) until the read-back
+       verification confirms the sheet holds this snapshot. */
+    setLiveStatus(livePub.pending || livePub.failed
+      ? "publishing" : "live");
     if (livePub.pending) flushPublish();
+    else schedulePublishVerify(payload.matchId, sentUpdatedAt);
   }).catch(function () {
     livePub.inFlight = false;
     if (!livePub.pending) livePub.pending = payload;
     livePub.attempts += 1;
+    livePub.failed = true;
     setLiveStatus("offline");
     schedulePublishRetry(
       Math.min(30000, 2000 * Math.pow(2, Math.min(livePub.attempts, 4))));
+  });
+}
+/** Read the sheet back ~5s after a publish (gviz, the viewer's own
+ *  read path). Confirmed only when the stored snapshot's updatedAt
+ *  is at least the one we sent — both timestamps come from this
+ *  phone, so clock skew can't fake a pass. A stale/missing snapshot
+ *  gets one recheck (gviz can lag a few seconds), then the publish
+ *  is declared failed: the pill shows ⚠️ and a fresh snapshot is
+ *  retried with backoff. A read that itself fails is inconclusive,
+ *  not a publish failure. */
+function schedulePublishVerify(matchId, sentUpdatedAt) {
+  if (!sentUpdatedAt) return;
+  if (livePub.verifyTimer) clearTimeout(livePub.verifyTimer);
+  var seq = ++livePub.verifySeq;
+  livePub.verifyTimer = setTimeout(function () {
+    livePub.verifyTimer = 0;
+    verifyPublish(matchId, sentUpdatedAt, seq, 0);
+  }, 5000);
+}
+function verifyPublish(matchId, sentUpdatedAt, seq, tries) {
+  if (seq !== livePub.verifySeq) return; // superseded by a newer publish
+  if (livePub.pending || livePub.inFlight) return; // newer one verifies itself
+  if (livePub.stopped && livePub.stoppedFor === matchId) return;
+  if (!match || match.matchId !== matchId) return;
+  fetchLivePayload(matchId, function (payload, readFailed) {
+    if (seq !== livePub.verifySeq) return;
+    if (livePub.pending || livePub.inFlight) return;
+    var storedAt = payload
+      ? (Date.parse(payload.updatedAt || "") || 0) : 0;
+    if (!readFailed && storedAt >= sentUpdatedAt) {
+      livePub.failed = false;
+      livePub.attempts = 0;
+      setLiveStatus("live");
+      return;
+    }
+    if (tries < 1) {
+      livePub.verifyTimer = setTimeout(function () {
+        livePub.verifyTimer = 0;
+        verifyPublish(matchId, sentUpdatedAt, seq, tries + 1);
+      }, 6000);
+      return;
+    }
+    if (readFailed) return; // couldn't read: don't blame the write
+    livePub.failed = true;
+    livePub.attempts += 1;
+    setLiveStatus("offline");
+    if (!isLockedOut()) {
+      schedulePublishRetry(
+        Math.min(30000, 2000 * Math.pow(2, Math.min(livePub.attempts, 4))));
+    }
   });
 }
 window.addEventListener("online", function () {
@@ -7792,6 +8066,12 @@ function shareSheetHtml() {
     body += '<button type="button" class="btn btn-accent btn-block" data-act="resume-live" ' +
       'style="margin-top:14px;padding:14px;font-size:17px">Resume live sharing</button>';
   } else {
+    if (livePub.failed) {
+      body += '<button type="button" class="btn btn-gold btn-block" data-act="retry-live" ' +
+        'style="margin-top:14px;padding:14px;font-size:17px">⚠️ Retry live publish now</button>' +
+        '<p class="small dim">The last publish didn\'t reach the live page. ' +
+        'It retries on its own — or tap to send the current score again right away.</p>';
+    }
     body += '<button type="button" class="btn btn-block" data-act="stop-live" ' +
       'style="margin-top:14px;border:1px solid var(--wicket);color:var(--wicket);background:var(--surface)">' +
       "Stop live sharing</button>" +
@@ -8355,6 +8635,7 @@ document.addEventListener("click", function (e) {
       break;
     case "stop-live": stopLiveSharing(); render(); break;
     case "resume-live": resumeLiveSharing(); render(); break;
+    case "retry-live": retryLiveSharing(); render(); break;
     case "copy-transfer":
       if (ui.transferLink) {
         copyText(match ? transferShareText(match, ui.transferLink)
