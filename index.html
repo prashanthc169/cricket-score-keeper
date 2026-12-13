@@ -896,6 +896,28 @@ td,th{overflow-wrap:anywhere}
   border-top:1px solid var(--border)}
 .zone-list li:first-child{border-top:none}
 .analysis-card{padding-top:14px;padding-bottom:16px}
+/* Over / crease timing + app version footer */
+.scorebug .time-line,.popup-stats .time-line{margin:6px 0 0;font-size:13px;
+  font-weight:700;color:var(--gold)}
+.live-timer{font-variant-numeric:tabular-nums}
+.timing-summary{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
+.timing-summary .stat{background:var(--surface-2);border-radius:var(--radius);padding:10px 12px}
+.timing-summary .stat .cap{display:block;font-size:11px;font-weight:800;
+  letter-spacing:.05em;color:var(--dim)}
+.timing-summary .stat .val{display:block;font-family:var(--font-display);
+  font-size:19px;font-weight:900;margin-top:2px}
+.timing-summary .stat .sub{display:block;font-size:12px;color:var(--dim)}
+.time-list{list-style:none;margin:8px 0 0;padding:0;font-size:14px}
+.time-list li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;
+  border-top:1px solid var(--border)}
+.time-list li:first-child{border-top:none}
+.time-list .who{min-width:0}
+.time-list .dur{font-weight:800;white-space:nowrap}
+.time-list li.fastest .dur{color:var(--accent)}
+.time-list li.slowest .dur{color:var(--wicket)}
+.app-version{text-align:center;font-size:12px;color:var(--dim);
+  margin:22px 0 0;font-weight:600}
+@media (min-width:700px){.timing-summary{grid-template-columns:repeat(4,1fr)}}
 .analysis-card h2{font-size:18px}
 .win-history{width:100%;height:auto;display:block;margin-top:8px}
 /* Runs-by-over graph: worm (cumulative) / Manhattan (per over) */
@@ -929,9 +951,10 @@ td,th{overflow-wrap:anywhere}
   .winbar{margin-top:7px}
   .winbar-track{height:22px;font-size:12px}
   .winbar-cap{margin-top:2px;font-size:11px}
-  .run-btn{height:clamp(50px,11svh,96px);min-height:50px}
-  .pad .extras button{height:clamp(44px,6.5svh,58px);min-height:44px}
-  .pad .row3 button{height:clamp(48px,7svh,62px);min-height:48px}
+  .run-btn{height:clamp(50px,10.2svh,96px);min-height:50px}
+  .pad .extras button{height:clamp(44px,6.1svh,58px);min-height:44px}
+  .pad .row3 button{height:clamp(48px,6.6svh,62px);min-height:48px}
+  .scorebug .time-line{margin-top:4px;font-size:12px}
   .retire-btn{height:44px}
 }
 @media (max-width:699px) and (orientation:portrait) and (max-height:740px){
@@ -982,6 +1005,102 @@ function suggestedMaxOvers(oversPerInnings) {
 }
 function oversText(legalBalls) {
   return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
+}
+
+/* App version — bump BOTH values on every release. Shown in the
+   home + scoring footers, the PDF footer and the live payload. */
+var APP_VERSION = "v1.7";
+var APP_VERSION_DATE = "Dec 12, 2026";
+function appVersionText() {
+  return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
+}
+function appVersionFooterHtml() {
+  return '<p class="app-version">Cricket Score Keeper ' +
+    appVersionText() + "</p>";
+}
+
+/* ---------------------------------------------------------- timing
+   Every scored ball (and retire / declare / swap event) already
+   carries an ISO `ts` stamped when the scorer tapped it, so all
+   timing is derived from the event log — nothing extra is stored,
+   and undo / transfer / resume keep the times exact.
+   - Over duration: first ball tap of the over to its last ball
+     tap. The over in progress ticks live from its first ball.
+     Between-over changeovers are not counted in either over.
+   - Batsman at the crease: from the ball that brought him in
+     (openers: the first ball of the innings; a new batsman: the
+     wicket ball) to the ball that dismissed / retired him, or
+     ticking live while he is batting. Retired-hurt time off the
+     field is excluded; stints are added together on return.
+   - The innings break is excluded: each innings times from its
+     own first ball. Breaks inside an innings (drinks, rain,
+     scorer pauses) are included — tap times are approximate. */
+function eventTimeMs(ev) {
+  var t = ev && ev.ts ? Date.parse(ev.ts) : NaN;
+  return isFinite(t) ? t : null;
+}
+/* 4:32 / 1:05:20 — compact clock for headers and tables. */
+function fmtClock(sec) {
+  if (sec == null || !isFinite(sec)) return "\u2014";
+  var total = Math.max(0, Math.round(sec));
+  var h = Math.floor(total / 3600);
+  var m = Math.floor((total % 3600) / 60);
+  var r = total % 60;
+  var mm = h > 0 && m < 10 ? "0" + m : String(m);
+  var ss = r < 10 ? "0" + r : String(r);
+  return h > 0 ? h + ":" + mm + ":" + ss : m + ":" + ss;
+}
+/* 4m 32s / 1h 05m / 45s — words for commentary, lists and PDF. */
+function fmtDuration(sec) {
+  if (sec == null || !isFinite(sec)) return "\u2014";
+  var total = Math.max(0, Math.round(sec));
+  var h = Math.floor(total / 3600);
+  var m = Math.floor((total % 3600) / 60);
+  var r = total % 60;
+  if (h > 0) return h + "h " + (m < 10 ? "0" : "") + m + "m";
+  if (m > 0) return m + "m " + (r < 10 ? "0" : "") + r + "s";
+  return r + "s";
+}
+/* A ticking clock span: data-timer-start is the effective start
+   (epoch ms) so accumulated stints tick from the right total.
+   tickLiveTimers() refreshes the text once a second without a
+   re-render, so typing / popups / the keypad are never disturbed. */
+function liveTimerSpan(sinceMs, sec) {
+  if (sinceMs == null) return fmtClock(sec);
+  return '<span class="live-timer" data-timer-start="' +
+    Math.round(sinceMs) + '">' + fmtClock(sec) + "</span>";
+}
+function tickLiveTimers() {
+  var now = Date.now();
+  var nodes = document.querySelectorAll("[data-timer-start]");
+  for (var i = 0; i < nodes.length; i++) {
+    var start = Number(nodes[i].getAttribute("data-timer-start"));
+    if (isFinite(start)) {
+      nodes[i].textContent = fmtClock((now - start) / 1000);
+    }
+  }
+}
+/* Avg / fastest / slowest over completed (6 legal ball) overs. */
+function overTimingSummary(overTimes) {
+  var done = (overTimes || []).filter(function (o) {
+    return o.complete && o.durationSec != null;
+  });
+  if (!done.length) {
+    return { completedOvers: 0, avgOverSec: null, fastest: null,
+      slowest: null };
+  }
+  var total = 0, fastest = done[0], slowest = done[0];
+  done.forEach(function (o) {
+    total += o.durationSec;
+    if (o.durationSec < fastest.durationSec) fastest = o;
+    if (o.durationSec > slowest.durationSec) slowest = o;
+  });
+  return {
+    completedOvers: done.length,
+    avgOverSec: total / done.length,
+    fastest: fastest,
+    slowest: slowest,
+  };
 }
 
 /* ---------------------------------------------------------- DLS
@@ -1244,7 +1363,13 @@ function deriveInnings(state, inn, target) {
         dismissal: "",
         batting: false,
         onStrike: false,
-        retiredHurt: false
+        retiredHurt: false,
+        creaseSeconds: null,
+        creaseSinceMs: null,
+        _creaseAccumSec: 0,
+        _creaseStartMs: null,
+        _creaseUnknown: false,
+        _creasePending: false
       };
       batByName.set(name, b);
       batsmen.push(b);
@@ -1290,7 +1415,32 @@ function deriveInnings(state, inn, target) {
   const retiredBowlers = new Set;
   const overBowlers = [];
   const lastBowledAt = new Map;
-  const bringIn = (outName, newName) => {
+  /* Timing (see fmtClock note): derived from event timestamps. */
+  const overTimes = [];
+  let currentOverTime = null;
+  let firstBallMs = null;
+  let lastBallMs = null;
+  let lastEventMs = null;
+  ensureBat(striker)._creasePending = true;
+  ensureBat(nonStriker)._creasePending = true;
+  const startCrease = (name, ms) => {
+    const b = ensureBat(name);
+    b._creasePending = false;
+    if (ms == null) { b._creaseUnknown = true; return; }
+    if (b._creaseStartMs == null && !b.out) b._creaseStartMs = ms;
+  };
+  const endCrease = (name, ms) => {
+    const b = ensureBat(name);
+    b._creasePending = false;
+    if (b._creaseStartMs != null) {
+      if (ms == null) b._creaseUnknown = true;
+      else b._creaseAccumSec += Math.max(0, (ms - b._creaseStartMs) / 1000);
+      b._creaseStartMs = null;
+    } else if (ms == null) {
+      b._creaseUnknown = true;
+    }
+  };
+  const bringIn = (outName, newName, ms) => {
     const incoming = ensureBat(newName);
     incoming.retiredHurt = false;
     if (striker === outName)
@@ -1299,22 +1449,31 @@ function deriveInnings(state, inn, target) {
       nonStriker = newName;
     else
       striker = newName;
+    startCrease(newName, ms);
   };
   const partnerships = [
-    { players: [striker, nonStriker], runs: 0, balls: 0, out: false }
+    { players: [striker, nonStriker], runs: 0, balls: 0, out: false,
+      _startMs: null, _pending: true, durationSec: null, sinceMs: null }
   ];
   const currentPartnership = () => partnerships[partnerships.length - 1];
-  const startPartnership = () => {
+  const startPartnership = (ms) => {
     partnerships.push({
       players: [striker, nonStriker],
       runs: 0,
       balls: 0,
-      out: false
+      out: false,
+      _startMs: ms != null ? ms : null,
+      _pending: false,
+      durationSec: null,
+      sinceMs: null
     });
   };
   inn.events.forEach((ev, evIndex) => {
+    const evMs = eventTimeMs(ev);
+    if (evMs != null) lastEventMs = evMs;
     if (ev.type === "retireBatsman") {
       const bat = ensureBat(ev.name);
+      endCrease(ev.name, evMs);
       if (ev.mode === "hurt") {
         bat.retiredHurt = true;
         bat.dismissal = "retired hurt";
@@ -1331,9 +1490,13 @@ function deriveInnings(state, inn, target) {
         });
       }
       currentPartnership().out = ev.mode === "out";
+      if (currentPartnership()._startMs != null && evMs != null) {
+        currentPartnership().durationSec = Math.max(0,
+          (evMs - currentPartnership()._startMs) / 1000);
+      }
       if (ev.newBatsman) {
-        bringIn(ev.name, ev.newBatsman);
-        startPartnership();
+        bringIn(ev.name, ev.newBatsman, evMs);
+        startPartnership(evMs);
       }
       return;
     }
@@ -1366,6 +1529,40 @@ function deriveInnings(state, inn, target) {
       return;
     }
     const e = ev;
+    if (firstBallMs == null) {
+      firstBallMs = evMs;
+      /* Openers' crease clocks start on the first ball, so the
+         innings break / walk-out is never counted. */
+      if (ensureBat(striker)._creasePending) startCrease(striker, evMs);
+      if (ensureBat(nonStriker)._creasePending) startCrease(nonStriker, evMs);
+      if (currentPartnership()._pending) {
+        currentPartnership()._pending = false;
+        currentPartnership()._startMs = evMs;
+      }
+    }
+    if (evMs != null) lastBallMs = evMs;
+    if (!currentOverTime) {
+      currentOverTime = {
+        innings: inn.number,
+        over: Math.floor(legalBalls / 6) + 1,
+        bowler: e.bowler,
+        bowlers: [e.bowler],
+        runs: 0,
+        wickets: 0,
+        balls: 0,
+        deliveries: 0,
+        complete: false,
+        inProgress: true,
+        startedAtMs: evMs,
+        endedAtMs: null,
+        durationSec: null
+      };
+      overTimes.push(currentOverTime);
+    }
+    if (currentOverTime.bowlers.indexOf(e.bowler) === -1) {
+      currentOverTime.bowlers.push(e.bowler);
+    }
+    currentOverTime.deliveries += 1;
     retiredBowlers.delete(e.bowler);
     const bat = ensureBat(e.striker);
     const bowl = ensureBowl(e.bowler);
@@ -1413,6 +1610,8 @@ function deriveInnings(state, inn, target) {
       crossed = e.batRuns;
     }
     runs += teamRuns;
+    currentOverTime.runs += teamRuns;
+    if (e.wicket) currentOverTime.wickets += 1;
     currentPartnership().runs += teamRuns;
     if (e.extraType !== "wide")
       currentPartnership().balls += 1;
@@ -1421,6 +1620,7 @@ function deriveInnings(state, inn, target) {
     if (legal) {
       legalBalls += 1;
       bowl.balls += 1;
+      currentOverTime.balls += 1;
     }
     thisOver.push(ballLabel(e));
     if (crossed % 2 === 1) {
@@ -1449,9 +1649,14 @@ function deriveInnings(state, inn, target) {
         name: e.wicket.outBatsman
       });
       currentPartnership().out = true;
+      if (currentPartnership()._startMs != null && evMs != null) {
+        currentPartnership().durationSec = Math.max(0,
+          (evMs - currentPartnership()._startMs) / 1000);
+      }
+      endCrease(e.wicket.outBatsman, evMs);
       if (e.wicket.newBatsman) {
-        bringIn(e.wicket.outBatsman, e.wicket.newBatsman);
-        startPartnership();
+        bringIn(e.wicket.outBatsman, e.wicket.newBatsman, evMs);
+        startPartnership(evMs);
       }
     }
     if (e.extraType === "noball")
@@ -1459,6 +1664,16 @@ function deriveInnings(state, inn, target) {
     else if (legal)
       freeHit = false;
     if (legal && legalBalls % 6 === 0) {
+      if (currentOverTime) {
+        currentOverTime.complete = true;
+        currentOverTime.inProgress = false;
+        currentOverTime.endedAtMs = evMs;
+        currentOverTime.durationSec =
+          currentOverTime.startedAtMs != null && evMs != null
+            ? Math.max(0, (evMs - currentOverTime.startedAtMs) / 1000)
+            : null;
+        currentOverTime = null;
+      }
       if (overBowlerRuns === 0)
         ensureBowl(overBowler).maidens += 1;
       overBowlerRuns = 0;
@@ -1501,6 +1716,71 @@ function deriveInnings(state, inn, target) {
       highestPartnership = { runs: p.runs, players: p.players };
     }
   }
+  /* Finalise timing: live clocks tick to now; a completed innings
+     (or an early-ended match) freezes at its last ball, so the
+     innings break and everything after it never counts. */
+  const nowMs = Date.now();
+  const endedMs = state.ended && state.ended.at
+    ? Date.parse(state.ended.at) : NaN;
+  const timingFrozen = complete || state.phase === "finished" ||
+    !!state.ended;
+  const freezeMs = declared && lastEventMs != null ? lastEventMs
+    : lastBallMs != null ? lastBallMs
+    : isFinite(endedMs) ? endedMs
+    : lastEventMs;
+  for (const b of batsmen) {
+    if (b._creaseUnknown) {
+      b.creaseSeconds = null;
+      b.creaseSinceMs = null;
+    } else if (b._creaseStartMs != null) {
+      const endMs = timingFrozen
+        ? (freezeMs != null ? freezeMs : b._creaseStartMs) : nowMs;
+      b.creaseSeconds = b._creaseAccumSec +
+        Math.max(0, (endMs - b._creaseStartMs) / 1000);
+      b.creaseSinceMs = timingFrozen
+        ? null : nowMs - b.creaseSeconds * 1000;
+    } else if (b._creasePending) {
+      b.creaseSeconds = 0; // innings not started: clock not running
+      b.creaseSinceMs = null;
+    } else {
+      b.creaseSeconds = b._creaseAccumSec;
+      b.creaseSinceMs = null;
+    }
+  }
+  for (const pship of partnerships) {
+    if (pship.durationSec == null && pship._startMs != null) {
+      const endMs = timingFrozen
+        ? (freezeMs != null ? freezeMs : pship._startMs) : nowMs;
+      pship.durationSec = Math.max(0, (endMs - pship._startMs) / 1000);
+      pship.sinceMs = timingFrozen
+        ? null : nowMs - pship.durationSec * 1000;
+    }
+  }
+  if (currentOverTime) {
+    if (timingFrozen) {
+      currentOverTime.inProgress = false;
+      currentOverTime.endedAtMs = lastBallMs;
+      currentOverTime.durationSec =
+        currentOverTime.startedAtMs != null && lastBallMs != null
+          ? Math.max(0, (lastBallMs - currentOverTime.startedAtMs) / 1000)
+          : null;
+    } else {
+      currentOverTime.durationSec = currentOverTime.startedAtMs != null
+        ? Math.max(0, (nowMs - currentOverTime.startedAtMs) / 1000)
+        : null;
+    }
+  }
+  const timing = overTimingSummary(overTimes);
+  timing.durationSec = firstBallMs != null
+    ? Math.max(0, ((timingFrozen
+        ? (freezeMs != null ? freezeMs : firstBallMs) : nowMs) -
+        firstBallMs) / 1000)
+    : null;
+  timing.startedAtMs = firstBallMs;
+  timing.endedAtMs = timingFrozen ? freezeMs : null;
+  timing.currentOver = currentOverTime && currentOverTime.inProgress
+    ? currentOverTime : null;
+  timing.lastOver = overTimes.length ? overTimes[overTimes.length - 1] : null;
   return {
     number: inn.number,
     battingTeam: inn.battingTeam,
@@ -1529,7 +1809,9 @@ function deriveInnings(state, inn, target) {
     bowlerRecency: [...lastBowledAt.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name),
     boundaries,
     partnerships,
-    highestPartnership
+    highestPartnership,
+    overTimes,
+    timing
   };
 }
 function deriveMatch(state) {
@@ -1582,8 +1864,16 @@ function deriveMatch(state) {
   if (!result && state.ended && state.result) {
     result = state.result;
   }
+  const allOverTimes = derived.reduce(
+    (all, inn) => all.concat(inn.overTimes || []), []);
+  const matchTiming = overTimingSummary(allOverTimes);
+  matchTiming.playingSec = derived.reduce((sum, inn) =>
+    sum + (inn.timing && inn.timing.durationSec != null
+      ? inn.timing.durationSec : 0), 0);
+  matchTiming.overTimes = allOverTimes;
   return {
     innings: derived,
+    timing: matchTiming,
     currentInnings,
     target: second ? target : null,
     runRate: Math.round(runRate * 100) / 100,
@@ -2117,6 +2407,8 @@ function overByOver(state) {
           legalBalls: legal, oversText: oversText(legal),
           cumulativeRuns: runs, cumulativeWickets: wickets,
           complete: false, points: [], wicketFalls: [],
+          bowler: null, bowlers: [],
+          startedAtMs: null, endedAtMs: null, durationSec: null,
         };
         out.push(cur);
       }
@@ -2149,6 +2441,13 @@ function overByOver(state) {
       }
       if (ev.type) return; // swap / declare / retire bowler: not a ball
       var o = ensureOver();
+      var evMs = eventTimeMs(ev);
+      if (o.startedAtMs == null) o.startedAtMs = evMs;
+      if (!o.bowler) o.bowler = ev.bowler;
+      if (o.bowlers.indexOf(ev.bowler) === -1) o.bowlers.push(ev.bowler);
+      o.endedAtMs = evMs;
+      o.durationSec = o.startedAtMs != null && evMs != null
+        ? Math.max(0, (evMs - o.startedAtMs) / 1000) : null;
       var tr = ballTeamRuns(ev);
       runs += tr;
       o.runs += tr;
@@ -2167,6 +2466,11 @@ function overByOver(state) {
         runs: runs,
         wickets: wickets,
       });
+      if (!o.complete && o.startedAtMs != null &&
+          innIdx === (state.innings || []).length - 1 &&
+          state.phase === "live") {
+        o.durationSec = Math.max(0, (Date.now() - o.startedAtMs) / 1000);
+      }
     });
   });
   return out;
@@ -2291,6 +2595,23 @@ function buildCommentary(state) {
     var partnershipRuns = 0, partnershipBalls = 0;
     var recentBalls = []; // {runs, boundary, dot} last 12 balls
     var dotStreak = 0, overRuns = 0, overWickets = 0;
+    /* Timing for commentary: over duration + crease stints. */
+    var overStartMs = null, overDurations = [];
+    var creaseStart = new Map(), creaseAccum = new Map();
+    var firstBallSeen = false;
+    function creaseBegin(name, ms) {
+      if (name && ms != null && !creaseStart.has(name)) {
+        creaseStart.set(name, ms);
+      }
+    }
+    function creaseEnd(name, ms) {
+      if (!name || !creaseStart.has(name) || ms == null) return null;
+      var sec = (creaseAccum.get(name) || 0) +
+        Math.max(0, (ms - creaseStart.get(name)) / 1000);
+      creaseAccum.set(name, sec);
+      creaseStart.delete(name);
+      return sec;
+    }
     var targetRuns = innIdx === 1 ? d.target : null;
 
     inn.events.forEach(function (ev) {
@@ -2330,6 +2651,8 @@ function buildCommentary(state) {
           var r = batRuns.get(ev.name) || 0;
           var b = batBalls.get(ev.name) || 0;
           if (ev.mode === "out") wickets += 1;
+          var retireCreaseSec = creaseEnd(ev.name, eventTimeMs(ev));
+          if (ev.newBatsman) creaseBegin(ev.newBatsman, eventTimeMs(ev));
           text = ev.mode === "hurt"
             ? "🏥 " + ev.name + " retires hurt on " + r + " (" + b + ")." +
               (ev.newBatsman ? " " + ev.newBatsman + " comes in." : "") +
@@ -2341,12 +2664,28 @@ function buildCommentary(state) {
           text = "🏥 " + ev.name + " can't continue bowling." +
             (ev.replacement ? " " + ev.replacement + " will complete the over." : "");
         }
+        if (ev.type === "retireBatsman" && retireCreaseSec != null) {
+          text += " \u23f1 At the crease for " +
+            fmtDuration(retireCreaseSec) + ".";
+        }
         partnershipRuns = 0; partnershipBalls = 0;
         entries.push({ over: oversText(legal), text: text, kind: "ball", ts: ts });
         lastEvent = { kind: "ball", ts: ts, text: text };
         return;
       }
       var e = ev;
+      var ballMs = eventTimeMs(e);
+      if (!firstBallSeen) {
+        firstBallSeen = true;
+        creaseBegin(inn.openers[0], ballMs);
+        creaseBegin(inn.openers[1], ballMs);
+      }
+      if (overStartMs == null) overStartMs = ballMs;
+      var wicketCreaseSec = null;
+      if (e.wicket) {
+        wicketCreaseSec = creaseEnd(e.wicket.outBatsman, ballMs);
+        if (e.wicket.newBatsman) creaseBegin(e.wicket.newBatsman, ballMs);
+      }
       var before = batRuns.get(e.striker) || 0;
       var teamRuns = 0;
       if (e.extraType === "wide") teamRuns = 1 + e.extraRuns;
@@ -2497,6 +2836,10 @@ function buildCommentary(state) {
         }
       }
       if (ctx.length) ballText += " " + ctx.join(" ");
+      if (e.wicket && wicketCreaseSec != null) {
+        ballText += " \u23f1 " + e.wicket.outBatsman +
+          " was at the crease for " + fmtDuration(wicketCreaseSec) + ".";
+      }
       entries.push({ over: overLabel, text: ballText, kind: kind, ts: ts });
 
       var milestone = null;
@@ -2567,6 +2910,16 @@ function buildCommentary(state) {
         overText += " Win probability: " + batting + " " + batWinPct +
           "%, " + teamName(state, inn.bowlingTeam) + " " +
           (100 - batWinPct) + "%.";
+        if (overStartMs != null && ballMs != null) {
+          var overSec = Math.max(0, (ballMs - overStartMs) / 1000);
+          overDurations.push(overSec);
+          var avgSec = overDurations.reduce(function (a, b) {
+            return a + b;
+          }, 0) / overDurations.length;
+          overText += " \u23f1 Over took " + fmtDuration(overSec) +
+            " (avg " + fmtDuration(avgSec) + " per over).";
+        }
+        overStartMs = null;
         entries.push({
           over: (legal / 6) + ".0",
           text: overText,
@@ -2605,7 +2958,14 @@ function buildCommentary(state) {
             " need " + (d.target !== null ? d.target : derivedInn.runs + 1) +
             " to win" + (d.dls && d.dls.active
               ? " (DLS revised target, " +
-                fmtAllocOvers(inningsAllocOvers(state, 2)) + " overs)" : "") + ".",
+                fmtAllocOvers(inningsAllocOvers(state, 2)) + " overs)" : "") + "." +
+            (derivedInn.timing && derivedInn.timing.durationSec != null
+              ? " \u23f1 Innings took " +
+                fmtDuration(derivedInn.timing.durationSec) +
+                (derivedInn.timing.avgOverSec != null
+                  ? ", avg " + fmtDuration(derivedInn.timing.avgOverSec) +
+                    " per over" : "") + "."
+              : ""),
           kind: "innings",
           ts: lastTs,
         });
@@ -2679,8 +3039,11 @@ function buildPlayerStats(state) {
     inn.batsmen.forEach(function (b) {
       var a = ensure(b.name, inn.battingTeam);
       if (!a.bat) {
-        a.bat = { runs: 0, balls: 0, fours: 0, sixes: 0, out: false, dismissal: "" };
+        a.bat = { runs: 0, balls: 0, fours: 0, sixes: 0, out: false,
+          dismissal: "", creaseSeconds: 0, creaseSinceMs: null };
       }
+      if (b.creaseSeconds != null) a.bat.creaseSeconds += b.creaseSeconds;
+      if (b.creaseSinceMs != null) a.bat.creaseSinceMs = b.creaseSinceMs;
       a.bat.runs += b.runs;
       a.bat.balls += b.balls;
       a.bat.fours += b.fours;
@@ -2720,6 +3083,10 @@ function buildPlayerStats(state) {
         sr: a.bat.balls > 0 ? Math.round((a.bat.runs / a.bat.balls) * 1000) / 10 : 0,
         out: a.bat.out,
         dismissal: a.bat.dismissal,
+        creaseSeconds: Math.round(a.bat.creaseSeconds),
+        creaseMinutes: Math.floor(a.bat.creaseSeconds / 60),
+        creaseSince: a.bat.creaseSinceMs != null
+          ? new Date(a.bat.creaseSinceMs).toISOString() : null,
       } : null,
       bowling: a.bowl ? {
         balls: a.bowl.balls,
@@ -2773,7 +3140,7 @@ function buildPlayerStats(state) {
 var LIVE_PAYLOAD_BUDGET = 34000; // hard cap, well under the 50k cell
 function compactOverByOver(obo) {
   return (obo || []).map(function (o) {
-    return {
+    var out = {
       innings: o.innings,
       battingTeam: o.battingTeam,
       over: o.over,
@@ -2782,8 +3149,61 @@ function compactOverByOver(obo) {
       wickets: o.wickets,
       cumulativeRuns: o.cumulativeRuns,
       cumulativeWickets: o.cumulativeWickets,
+      complete: !!o.complete,
     };
+    if (o.bowler) out.bowler = o.bowler;
+    if (o.durationSec != null) {
+      out.durationSec = Math.round(o.durationSec);
+    }
+    return out;
   });
+}
+/* Per-over timing for the live viewer: duration of every over
+   (first ball tap to last), the over in progress with its start
+   so the viewer can tick it live, and each bowler. */
+function compactOverTimes(d) {
+  var out = [];
+  (d.innings || []).forEach(function (inn) {
+    (inn.overTimes || []).forEach(function (o) {
+      var rec = {
+        innings: inn.number,
+        over: o.over,
+        bowler: o.bowler,
+        runs: o.runs,
+        wickets: o.wickets,
+        balls: o.balls,
+        complete: !!o.complete,
+        inProgress: !!o.inProgress,
+        durationSec: o.durationSec != null
+          ? Math.round(o.durationSec) : null,
+        startedAt: o.startedAtMs != null
+          ? new Date(o.startedAtMs).toISOString() : null,
+        endedAt: o.endedAtMs != null
+          ? new Date(o.endedAtMs).toISOString() : null,
+      };
+      if (o.bowlers && o.bowlers.length > 1) rec.bowlers = o.bowlers;
+      out.push(rec);
+    });
+  });
+  return out;
+}
+function compactTimingSummary(t) {
+  if (!t) return null;
+  function ref(o) {
+    return o ? { innings: o.innings || null, over: o.over,
+      bowler: o.bowler || null,
+      durationSec: o.durationSec != null
+        ? Math.round(o.durationSec) : null } : null;
+  }
+  return {
+    completedOvers: t.completedOvers || 0,
+    avgOverSec: t.avgOverSec != null ? Math.round(t.avgOverSec) : null,
+    fastest: ref(t.fastest),
+    slowest: ref(t.slowest),
+    durationSec: t.durationSec != null
+      ? Math.round(t.durationSec) : null,
+    playingSec: t.playingSec != null ? Math.round(t.playingSec) : null,
+  };
 }
 function thinList(list, max) {
   if (!Array.isArray(list) || list.length <= max) return list;
@@ -2818,7 +3238,12 @@ function compactPlayerStats(stats) {
         runs: p.batting.runs, balls: p.batting.balls,
         fours: p.batting.fours, sixes: p.batting.sixes,
         out: p.batting.out,
+        creaseSeconds: p.batting.creaseSeconds || 0,
+        creaseMinutes: p.batting.creaseMinutes || 0,
       };
+      if (p.batting.creaseSince) {
+        out.batting.creaseSince = p.batting.creaseSince;
+      }
       if (p.batting.dismissal) out.batting.dismissal = p.batting.dismissal;
     }
     if (p.bowling) {
@@ -2893,6 +3318,12 @@ function trimLivePayload(payload, budget) {
     function () { capShots(16); },
     function () { capShots(0); },
     function () { payload.commentary = []; },
+    function () {
+      (payload.overTimes || []).forEach(function (o) {
+        delete o.startedAt; delete o.endedAt;
+      });
+    },
+    function () { payload.overTimes = []; },
     function () { payload.overByOver = []; }, // graph falls back to winProb/FOW
     function () { payload.winProbHistory = thinList(payload.winProbHistory || [], 1); },
     function () { payload.scorerState = null; },
@@ -2916,6 +3347,8 @@ function liveStateJson(state) {
   var obo = overByOver(state);
   var payload = {
     version: 1,
+    appVersion: APP_VERSION,
+    appVersionDate: APP_VERSION_DATE,
     matchId: state.matchId || null,
     status: status,
     updatedAt: new Date().toISOString(),
@@ -2952,6 +3385,12 @@ function liveStateJson(state) {
             sixes: b.sixes, out: b.out, dismissal: b.dismissal,
             batting: b.batting, onStrike: b.onStrike,
             retiredHurt: b.retiredHurt,
+            creaseSeconds: b.creaseSeconds != null
+              ? Math.round(b.creaseSeconds) : null,
+            creaseMinutes: b.creaseSeconds != null
+              ? Math.floor(b.creaseSeconds / 60) : null,
+            creaseSince: b.creaseSinceMs != null
+              ? new Date(b.creaseSinceMs).toISOString() : null,
           };
         }),
         bowlers: inn.bowlers.map(function (b) {
@@ -2971,6 +3410,7 @@ function liveStateJson(state) {
         freeHit: inn.freeHit,
         declared: inn.declared,
         allocOvers: inn.allocOvers,
+        timing: compactTimingSummary(inn.timing),
         wagonWheel: compactWagon(shots.wagon),
         pitchMap: compactPitch(shots.pitch),
       };
@@ -3015,6 +3455,8 @@ function liveStateJson(state) {
     winProb: currentWinProb(state),
     winProbHistory: compactWinProbHistory(winProbHistory(state)),
     overByOver: compactOverByOver(obo),
+    overTimes: compactOverTimes(d),
+    timing: compactTimingSummary(d.timing),
     playerStats: compactPlayerStats(buildPlayerStats(state)),
     manOfTheMatch: d.matchComplete ? computeManOfTheMatch(state) : null,
     /* Handoff lock + the full match state (compressed, same encoding
@@ -6342,6 +6784,7 @@ function homeHtml() {
       : '<a href="' + SCORER_SHORT_URL + '" target="_blank" rel="noreferrer">' +
         "Open the scorer</a> — each match has its own live link, " +
         "shared by whoever is scoring.</p>");
+  h += appVersionFooterHtml();
   h += "</main>";
   return h;
 }
@@ -6622,6 +7065,48 @@ function dlsInterruptionsHtml(state) {
   }).join("") + "</ul>";
 }
 
+/* Time at the crease next to a batsman's figures, ticking live
+   while he is batting. */
+function creaseTimeHtml(fig) {
+  if (!fig || fig.creaseSeconds == null) return "";
+  return " \u00b7 \u23f1 " +
+    liveTimerSpan(fig.creaseSinceMs, fig.creaseSeconds);
+}
+/* One timing line for the score header / popups: the current
+   over ticking (or the last over's duration between overs),
+   with the average over time once an over is complete. */
+function overTimeLineHtml(d, current) {
+  var t = current.timing;
+  if (!t) return "";
+  var avg = t.avgOverSec != null
+    ? " \u00b7 avg over " + fmtClock(t.avgOverSec) : "";
+  var text;
+  if (match && match.phase === "finished" && d.timing &&
+      d.timing.playingSec > 0) {
+    text = "\u23f1 Playing time " + fmtClock(d.timing.playingSec) +
+      " (break excluded)" +
+      (d.timing.avgOverSec != null
+        ? " \u00b7 avg over " + fmtClock(d.timing.avgOverSec) : "");
+  } else if (t.currentOver) {
+    text = "\u23f1 Over " + t.currentOver.over + " \u00b7 " +
+      liveTimerSpan(t.currentOver.startedAtMs,
+        t.currentOver.durationSec) + " elapsed" + avg;
+  } else if (current.complete && t.durationSec != null) {
+    text = "\u23f1 Innings took " + fmtClock(t.durationSec) + avg;
+  } else if (t.lastOver && t.lastOver.durationSec != null) {
+    text = "\u23f1 Over " + t.lastOver.over + " took " +
+      fmtClock(t.lastOver.durationSec) + avg;
+  } else {
+    text = "\u23f1 Over timer starts on the first ball";
+  }
+  return '<p class="time-line tnum">' + text + "</p>";
+}
+function partnershipTimeHtml(pship) {
+  if (!pship || pship.durationSec == null) return "";
+  return " \u00b7 \u23f1 " +
+    liveTimerSpan(pship.sinceMs, pship.durationSec);
+}
+
 function scorebugHtml(d, current) {
   var state = match;
   var strikerFig = current.batsmen.filter(function (b) { return b.name === current.striker; })[0];
@@ -6671,7 +7156,8 @@ function scorebugHtml(d, current) {
     var sr = fig && fig.balls > 0 ? Math.round(fig.runs / fig.balls * 100) : 0;
     return '<span class="bat' + (onStrike ? " on" : "") + '">' +
       '<span class="nm">' + esc(name) + (onStrike ? " *" : "") + "</span>" +
-      '<span class="fig">' + (fig ? fig.runs + " (" + fig.balls + "b) · SR " + sr : "") +
+      '<span class="fig">' + (fig ? fig.runs + " (" + fig.balls + "b) SR" + sr +
+        creaseTimeHtml(fig) : "") +
       "</span></span>";
   }
   var pship = current.partnerships[current.partnerships.length - 1];
@@ -6684,8 +7170,9 @@ function scorebugHtml(d, current) {
         ? bowlerFig.oversText + "-" + bowlerFig.maidens + "-" + bowlerFig.runs + "-" + bowlerFig.wickets
         : "")
       : "Next bowler to be chosen") + "</span>" +
-    (pship ? '<span class="pship">P\'ship ' + pship.runs + " (" + pship.balls + "b)</span>" : "") +
-    "</p></div>";
+    (pship ? '<span class="pship">P\'ship ' + pship.runs + " (" + pship.balls +
+      "b" + partnershipTimeHtml(pship) + ")</span>" : "") +
+    "</p>" + overTimeLineHtml(d, current) + "</div>";
   /* This-over pills and swap share one row; the row is always
      rendered while live so scoring a ball never shifts layout. */
   if (state.phase === "live" && !current.complete &&
@@ -6849,7 +7336,8 @@ function popupStatsHtml(d, current, opts) {
     return '<span class="bat' + (onStrike ? " on" : "") + '">' +
       '<span class="nm">' + esc(name) + (onStrike ? " *" : "") + "</span>" +
       '<span class="fig">' +
-      (fig ? fig.runs + " (" + fig.balls + "b) · SR " + sr : "") +
+      (fig ? fig.runs + " (" + fig.balls + "b) SR" + sr +
+        creaseTimeHtml(fig) : "") +
       "</span></span>";
   }
   var sub;
@@ -6892,8 +7380,8 @@ function popupStatsHtml(d, current, opts) {
         : "0.0-0-0-0")
       : "Next bowler to be chosen") + "</span>" +
     (pship ? '<span class="pship">P\'ship ' + pship.runs +
-      " (" + pship.balls + "b)</span>" : "") +
-    "</p></div>" +
+      " (" + pship.balls + "b" + partnershipTimeHtml(pship) + ")</span>" : "") +
+    "</p>" + overTimeLineHtml(d, current) + "</div>" +
     '<div class="this-over" aria-label="' + esc(opts.overLabel) + '">' +
     '<span class="cap">' + esc(opts.overLabel.toUpperCase()) + "</span>" +
     (opts.overBalls.length > 0
@@ -6940,12 +7428,28 @@ function bowlerSheetHtml() {
   });
 
   var overDone = Math.floor(current.balls / 6);
+  var lastOverTime = current.timing && current.timing.lastOver;
   var h = popupStatsHtml(d, current, {
       bowlerName: current.lastOverBowler,
       overLabel: "Over " + overDone,
       overBalls: completedOverBalls(),
     }) +
     '<section class="next-bowler">' +
+    (lastOverTime && lastOverTime.durationSec != null
+      ? '<p class="tnum" style="margin:0 0 8px;font-weight:800">' +
+        "\u23f1 Over " + lastOverTime.over + " took " +
+        fmtDuration(lastOverTime.durationSec) +
+        (current.timing.avgOverSec != null
+          ? " \u00b7 avg " + fmtDuration(current.timing.avgOverSec) +
+            " per over" : "") +
+        (current.timing.fastest && current.timing.slowest &&
+          current.timing.completedOvers > 1
+          ? " \u00b7 fastest Over " + current.timing.fastest.over +
+            " (" + fmtDuration(current.timing.fastest.durationSec) +
+            ") \u00b7 slowest Over " + current.timing.slowest.over +
+            " (" + fmtDuration(current.timing.slowest.durationSec) + ")"
+          : "") + "</p>"
+      : "") +
     '<p class="small dim" style="margin:0">' + esc(teamName(state, current.bowlingTeam)) + " to bowl over " +
     (Math.floor(current.balls / 6) + 1) + ". Max " + state.maxOversPerBowler + " overs each" +
     (state.strictBowlingLimits ? "" : " (limits not strict — warnings only)") + "." +
@@ -7000,8 +7504,17 @@ function bowlerSheetHtml() {
     closing the popup never strands the scorer. */
 function nbPlaceholderHtml(current) {
   var overDone = Math.floor(current.balls / 6);
+  var phOverTime = current.timing && current.timing.lastOver;
   return '<section class="next-bowler nb-placeholder"><h2>Over ' +
     overDone + " done</h2>" +
+    (phOverTime && phOverTime.durationSec != null
+      ? '<p class="tnum" style="margin:4px 0 0;font-weight:800">' +
+        "\u23f1 Over " + phOverTime.over + " took " +
+        fmtDuration(phOverTime.durationSec) +
+        (current.timing.avgOverSec != null
+          ? " \u00b7 avg " + fmtDuration(current.timing.avgOverSec)
+          : "") + "</p>"
+      : "") +
     '<p class="small dim">Choose who bowls over ' + (overDone + 1) +
     " for " + esc(teamName(match, current.bowlingTeam)) + ".</p>" +
     '<div class="nb-actions">' +
@@ -7310,18 +7823,21 @@ function buildMatchPdfBlob() {
       " (" + inn.oversText + " ov)");
     ensure(18);
     text(MARGIN, "Batter", 9, true, 0.45);
-    textRight(352, "R", 9, true, 0.45); textRight(388, "B", 9, true, 0.45);
-    textRight(422, "4s", 9, true, 0.45); textRight(456, "6s", 9, true, 0.45);
-    textRight(RIGHT, "SR", 9, true, 0.45);
+    textRight(318, "R", 9, true, 0.45); textRight(348, "B", 9, true, 0.45);
+    textRight(378, "4s", 9, true, 0.45); textRight(408, "6s", 9, true, 0.45);
+    textRight(452, "SR", 9, true, 0.45);
+    textRight(RIGHT, "Time", 9, true, 0.45);
     y -= 6; rule();
     inn.batsmen.forEach(function (b) {
       ensure(28);
       text(MARGIN, b.name + (b.onStrike ? " *" : ""), 10, true, 0.08);
-      textRight(352, String(b.runs), 10, true, 0.08);
-      textRight(388, String(b.balls), 10, false, 0.08);
-      textRight(422, String(b.fours), 10, false, 0.08);
-      textRight(456, String(b.sixes), 10, false, 0.08);
-      textRight(RIGHT, strikeRate(b.runs, b.balls), 10, false, 0.08);
+      textRight(318, String(b.runs), 10, true, 0.08);
+      textRight(348, String(b.balls), 10, false, 0.08);
+      textRight(378, String(b.fours), 10, false, 0.08);
+      textRight(408, String(b.sixes), 10, false, 0.08);
+      textRight(452, strikeRate(b.runs, b.balls), 10, false, 0.08);
+      textRight(RIGHT, b.creaseSeconds != null
+        ? fmtClock(b.creaseSeconds) : "-", 10, false, 0.08);
       y -= 12;
       if (b.dismissal) { text(MARGIN, b.dismissal, 8.5, false, 0.45); y -= 13; }
       else y -= 3;
@@ -7334,6 +7850,31 @@ function buildMatchPdfBlob() {
       wrapped("Fall of wickets: " + inn.fallOfWickets.map(function (f) {
         return f.wicket + "-" + f.score + " (" + f.name + ", " + f.over + " ov)";
       }).join(", "), 9.5, false, 0.35, 100, 13);
+    }
+    if (inn.overTimes && inn.overTimes.length) {
+      var it = inn.timing || {};
+      wrapped("Over times" +
+        (it.avgOverSec != null
+          ? " (avg " + fmtDuration(it.avgOverSec) + " per over" +
+            (it.fastest && it.slowest && it.completedOvers > 1
+              ? ", fastest Over " + it.fastest.over + " " +
+                fmtDuration(it.fastest.durationSec) +
+                ", slowest Over " + it.slowest.over + " " +
+                fmtDuration(it.slowest.durationSec)
+              : "") + ")"
+          : "") + ": " +
+        inn.overTimes.map(function (o) {
+          return "Ov " + o.over + " " +
+            (o.bowlers || [o.bowler]).join("+") + " " +
+            fmtDuration(o.durationSec) + " (" + o.runs + " runs" +
+            (o.wickets ? ", " + o.wickets + " wkt" : "") +
+            (o.inProgress ? ", in progress"
+              : !o.complete ? ", innings ended" : "") + ")";
+        }).join(", ") + ".", 9.5, false, 0.35, 100, 13);
+      wrapped("Time = time at the crease. Over time runs from the " +
+        "first ball to the last ball of the over; times come from " +
+        "when the scorer tapped each ball (approximate) and the " +
+        "innings break is excluded.", 9, false, 0.45, 100, 12);
     }
     ensure(34); y -= 6;
     text(MARGIN, "Bowling", 11, true, 0.08); y -= 16;
@@ -7456,7 +7997,7 @@ function buildMatchPdfBlob() {
       byKey[key] = { name: name, team: team, batRuns: 0, batBalls: 0,
         fours: 0, sixes: 0, out: false, batted: false, bowlBalls: 0,
         maidens: 0, bowlRuns: 0, wickets: 0, catches: 0, runOuts: 0,
-        stumpings: 0 };
+        stumpings: 0, creaseSeconds: 0, creaseSinceMs: null };
       rows.push(byKey[key]);
     }
     return byKey[key];
@@ -7469,6 +8010,8 @@ function buildMatchPdfBlob() {
       var r = ensureRow(b.name, inn.battingTeam);
       r.batted = true; r.batRuns += b.runs; r.batBalls += b.balls;
       r.fours += b.fours; r.sixes += b.sixes; r.out = r.out || b.out;
+      if (b.creaseSeconds != null) r.creaseSeconds += b.creaseSeconds;
+      if (b.creaseSinceMs != null) r.creaseSinceMs = b.creaseSinceMs;
     });
     inn.bowlers.forEach(function (b) {
       var r = ensureRow(b.name, inn.bowlingTeam);
@@ -7490,7 +8033,8 @@ function buildMatchPdfBlob() {
       var parts = [r.batted
         ? "Bat " + r.batRuns + (r.out ? "" : "*") + " (" + r.batBalls + "b, " +
           r.fours + "x4, " + r.sixes + "x6, SR " +
-          strikeRate(r.batRuns, r.batBalls) + ")"
+          strikeRate(r.batRuns, r.batBalls) + ", " +
+          fmtDuration(r.creaseSeconds) + " at crease)"
         : "Did not bat"];
       if (r.bowlBalls > 0) {
         parts.push("Bowl " + oversText(r.bowlBalls) + "-" + r.maidens + "-" +
@@ -7520,6 +8064,9 @@ function buildMatchPdfBlob() {
   pages.forEach(function (pageOps, index) {
     var footer = "BT /F1 8 Tf 0.55 g 1 0 0 1 " + MARGIN + " 34 Tm (" +
       pdfEscape(state.teamA + " vs " + state.teamB) + ") Tj ET\n" +
+      "BT /F1 8 Tf 0.55 g 1 0 0 1 " + (PAGE_W / 2 - 52) + " 34 Tm (" +
+      pdfEscape("Cricket Score Keeper " + appVersionText()) +
+      ") Tj ET\n" +
       "BT /F1 8 Tf 0.55 g 1 0 0 1 " + (RIGHT - 52) + " 34 Tm (Page " +
       (index + 1) + " of " + pages.length + ") Tj ET";
     var stream = pageOps.join("\n") + "\n" + footer;
@@ -7623,6 +8170,21 @@ function finishedHtml(d) {
       "% · R2 " + d.dls.r2 + "% · par " +
       (d.dls.parScore !== null ? d.dls.parScore : "—") + "</p>";
   }
+  if (d.timing && d.timing.playingSec > 0) {
+    h += '<p class="small dim tnum" style="margin:8px 0 0">\u23f1 Playing time ' +
+      fmtDuration(d.timing.playingSec) + " (innings break excluded)" +
+      (d.timing.avgOverSec != null
+        ? " \u00b7 avg over " + fmtDuration(d.timing.avgOverSec) : "") +
+      (d.timing.fastest && d.timing.slowest &&
+        d.timing.completedOvers > 1
+        ? " \u00b7 fastest Over " + d.timing.fastest.over + " inn " +
+          d.timing.fastest.innings + " (" +
+          fmtDuration(d.timing.fastest.durationSec) + ")" +
+          " \u00b7 slowest Over " + d.timing.slowest.over + " inn " +
+          d.timing.slowest.innings + " (" +
+          fmtDuration(d.timing.slowest.durationSec) + ")"
+        : "") + "</p>";
+  }
   var lastInn = d.innings[d.innings.length - 1];
   if (!ended && lastInn && lastInn.declared) {
     h += '<p class="small dim" style="margin:8px 0 0">📣 ' +
@@ -7667,6 +8229,46 @@ function finishedHtml(d) {
   return h;
 }
 
+/* Every over with its duration, fastest / slowest highlighted.
+   The over in progress ticks live. */
+function overTimesListHtml(inn, showSummary) {
+  if (!inn.overTimes || !inn.overTimes.length) return "";
+  var t = inn.timing || {};
+  var h = "";
+  if (showSummary && t.avgOverSec != null) {
+    h += '<p class="tnum small dim" style="margin:4px 0 0">Avg over ' +
+      fmtDuration(t.avgOverSec) +
+      (t.fastest && t.slowest && t.completedOvers > 1
+        ? " \u00b7 fastest Over " + t.fastest.over + " (" +
+          fmtDuration(t.fastest.durationSec) + ")" +
+          " \u00b7 slowest Over " + t.slowest.over + " (" +
+          fmtDuration(t.slowest.durationSec) + ")"
+        : "") +
+      (t.durationSec != null
+        ? " \u00b7 innings " + fmtDuration(t.durationSec) : "") +
+      "</p>";
+  }
+  h += '<ul class="time-list tnum">' + inn.overTimes.map(function (o) {
+    var cls = t.completedOvers > 1 && o.complete &&
+      t.fastest && o.over === t.fastest.over &&
+      o.durationSec === t.fastest.durationSec ? " fastest"
+      : t.completedOvers > 1 && o.complete && t.slowest &&
+        o.over === t.slowest.over &&
+        o.durationSec === t.slowest.durationSec ? " slowest" : "";
+    var dur = o.inProgress
+      ? "\u23f1 " + liveTimerSpan(o.startedAtMs, o.durationSec)
+      : fmtDuration(o.durationSec);
+    return '<li class="' + cls.trim() + '"><span class="who">Over ' +
+      o.over + " \u00b7 " + esc((o.bowlers || [o.bowler]).join(" + ")) +
+      ' <span class="dim">' + o.runs + " run" + (o.runs === 1 ? "" : "s") +
+      (o.wickets ? ", " + o.wickets + " wkt" + (o.wickets === 1 ? "" : "s") : "") +
+      (o.inProgress ? ", in progress"
+        : !o.complete ? ", innings ended" : "") +
+      '</span></span><span class="dur">' + dur + "</span></li>";
+  }).join("") + "</ul>";
+  return h;
+}
+
 function scorecardHtml(d) {
   var state = match;
   var h = '<div class="card-stack">';
@@ -7678,6 +8280,7 @@ function scorecardHtml(d) {
       fmtAllocOvers(inn.allocOvers) + " ov)</span></h2>" +
       '<div class="table-scroll tnum"><table><thead><tr><th>Batter</th>' +
       '<th class="r">R</th><th class="r">B</th><th class="r">4s</th><th class="r">6s</th><th class="r">SR</th>' +
+      '<th class="r" title="Time at the crease">\u23f1 Time</th>' +
       "</tr></thead><tbody>" +
       inn.batsmen.map(function (b) {
         return "<tr><td><strong>" + esc(b.name) + (b.onStrike ? "*" : "") + "</strong>" +
@@ -7685,6 +8288,9 @@ function scorecardHtml(d) {
           '<td class="r"><strong>' + b.runs + "</strong></td>" +
           '<td class="r">' + b.balls + '</td><td class="r">' + b.fours + "</td>" +
           '<td class="r">' + b.sixes + '</td><td class="r">' + strikeRate(b.runs, b.balls) +
+          '</td><td class="r">' +
+          (b.creaseSeconds != null
+            ? liveTimerSpan(b.creaseSinceMs, b.creaseSeconds) : "\u2014") +
           "</td></tr>";
       }).join("") + "</tbody></table></div>" +
       '<p class="tnum small dim">Extras ' + inn.extras.total + " (wd " + inn.extras.wides +
@@ -7694,6 +8300,10 @@ function scorecardHtml(d) {
         inn.fallOfWickets.map(function (f) {
           return f.wicket + "-" + f.score + " (" + esc(f.name) + ", " + f.over + " ov)";
         }).join(", ") + "</p>";
+    }
+    if (inn.overTimes && inn.overTimes.length) {
+      h += '<h3 class="fd" style="margin:12px 0 0;font-size:16px">' +
+        "\u23f1 Over times</h3>" + overTimesListHtml(inn, true);
     }
     h += '<h3 class="fd" style="margin:12px 0 0;font-size:16px">Bowling</h3>' +
       '<div class="table-scroll tnum"><table><thead><tr><th>Bowler</th>' +
@@ -7736,6 +8346,7 @@ function playerStatsHtml(d) {
         name: name, team: team, batRuns: 0, batBalls: 0, fours: 0, sixes: 0,
         out: false, batted: false, bowlBalls: 0, maidens: 0, bowlRuns: 0,
         wickets: 0, catches: 0, runOuts: 0, stumpings: 0,
+        creaseSeconds: 0, creaseSinceMs: null,
       };
       rows.push(byKey[key]);
     }
@@ -7749,6 +8360,8 @@ function playerStatsHtml(d) {
       var r = ensure(b.name, inn.battingTeam);
       r.batted = true; r.batRuns += b.runs; r.batBalls += b.balls;
       r.fours += b.fours; r.sixes += b.sixes; r.out = r.out || b.out;
+      if (b.creaseSeconds != null) r.creaseSeconds += b.creaseSeconds;
+      if (b.creaseSinceMs != null) r.creaseSinceMs = b.creaseSinceMs;
     });
     inn.bowlers.forEach(function (b) {
       var r = ensure(b.name, inn.bowlingTeam);
@@ -7771,7 +8384,8 @@ function playerStatsHtml(d) {
       var parts = [];
       parts.push(r.batted
         ? "Bat " + r.batRuns + (r.out ? "" : "*") + " (" + r.batBalls + "b, " +
-          r.fours + "×4, " + r.sixes + "×6, SR " + strikeRate(r.batRuns, r.batBalls) + ")"
+          r.fours + "×4, " + r.sixes + "×6, SR " + strikeRate(r.batRuns, r.batBalls) +
+          ", \u23f1 " + fmtClock(r.creaseSeconds) + " at crease)"
         : "Did not bat");
       if (r.bowlBalls > 0) {
         parts.push("Bowl " + oversText(r.bowlBalls) + "-" + r.maidens + "-" +
@@ -8323,6 +8937,64 @@ function analysisHtml(d) {
           "and batsman.</span>"
         : "") + "</p></section>";
 
+  /* Over times & pace */
+  var mt = d.timing || {};
+  h += '<section class="card analysis-card"><h2>\u23f1 Over times &amp; pace</h2>';
+  if (!mt.completedOvers && !(mt.playingSec > 0)) {
+    h += '<p class="small dim">Over timing starts on the first ball. ' +
+      "Each over is timed from its first ball to its last, and every " +
+      "batsman's time at the crease is tracked live on the score.</p>";
+  } else {
+    h += '<div class="timing-summary tnum">' +
+      '<div class="stat"><span class="cap">AVG OVER</span>' +
+      '<span class="val">' + fmtClock(mt.avgOverSec) + "</span>" +
+      '<span class="sub">' + mt.completedOvers + " completed over" +
+      (mt.completedOvers === 1 ? "" : "s") + "</span></div>" +
+      '<div class="stat"><span class="cap">FASTEST OVER</span>' +
+      '<span class="val">' +
+      (mt.fastest ? fmtClock(mt.fastest.durationSec) : "\u2014") + "</span>" +
+      '<span class="sub">' +
+      (mt.fastest ? "Over " + mt.fastest.over + ", innings " +
+        mt.fastest.innings + " \u00b7 " + esc(mt.fastest.bowler || "") : "") +
+      "</span></div>" +
+      '<div class="stat"><span class="cap">SLOWEST OVER</span>' +
+      '<span class="val">' +
+      (mt.slowest ? fmtClock(mt.slowest.durationSec) : "\u2014") + "</span>" +
+      '<span class="sub">' +
+      (mt.slowest ? "Over " + mt.slowest.over + ", innings " +
+        mt.slowest.innings + " \u00b7 " + esc(mt.slowest.bowler || "") : "") +
+      "</span></div>" +
+      '<div class="stat"><span class="cap">PLAYING TIME</span>' +
+      '<span class="val">' + fmtClock(mt.playingSec) + "</span>" +
+      '<span class="sub">innings break excluded</span></div></div>';
+    d.innings.forEach(function (inn) {
+      if (f.inn !== "all" && f.inn !== inn.number) return;
+      if (!inn.overTimes || !inn.overTimes.length) return;
+      h += '<p class="filter-cap">' +
+        esc(teamName(state, inn.battingTeam)) + " INNINGS" +
+        (inn.timing && inn.timing.durationSec != null
+          ? " \u00b7 " + fmtDuration(inn.timing.durationSec) : "") +
+        "</p>" + overTimesListHtml(inn, true);
+      var longest = inn.batsmen.filter(function (b) {
+        return b.creaseSeconds != null && b.creaseSeconds > 0;
+      }).sort(function (a, b) {
+        return b.creaseSeconds - a.creaseSeconds;
+      })[0];
+      if (longest) {
+        h += '<p class="small dim tnum" style="margin:8px 0 0">' +
+          "Longest at the crease: <strong>" + esc(longest.name) +
+          "</strong> \u23f1 " +
+          liveTimerSpan(longest.creaseSinceMs, longest.creaseSeconds) +
+          " (" + longest.runs + " off " + longest.balls + "b)</p>";
+      }
+    });
+    h += '<p class="small dim">Times come from when the scorer tapped ' +
+      "each ball, so they are approximate. An over runs from its first " +
+      "ball to its last; the innings break is excluded, breaks inside " +
+      "an innings are included.</p>";
+  }
+  h += "</section>";
+
   /* DLS / overs settings */
   h += '<section class="card analysis-card"><h2>🌧️ Overs &amp; DLS</h2>' +
     '<p class="small dim tnum">' +
@@ -8566,7 +9238,8 @@ function matchHtml() {
       '<p class="small dim" style="text-align:center;margin:6px 0 0">Bad weather, bad light, ' +
       "time up — finish now with a result. You can resume if it's a mistake.</p>";
   }
-  h += '</div><aside class="pane pane-side" aria-label="Scorecard and player stats">' +
+  h += appVersionFooterHtml() + '</div>' +
+    '<aside class="pane pane-side" aria-label="Scorecard and player stats">' +
     scorecardHtml(d) + playerStatsHtml(d) + analysisHtml(d) +
     "</aside></main>";
   return h;
@@ -8704,7 +9377,7 @@ function wicketSheetHtml() {
     body += '<p class="out-line">Out: <strong>' + esc(current.striker) +
       ' *</strong>' + (outFig
         ? ' <span class="dim tnum">' + outFig.runs + " (" + outFig.balls +
-          "b)</span>"
+          "b)" + creaseTimeHtml(outFig) + " at crease</span>"
         : "") + "</p>";
   }
   body += '<p class="pick-label">How out?</p>' +
@@ -8727,7 +9400,7 @@ function wicketSheetHtml() {
           (wk.outName === name) + '">' + esc(name) +
           (name === current.striker ? " *" : "") +
           (fig ? '<span class="sub tnum">' + fig.runs + " (" + fig.balls +
-            "b)</span>" : "") + "</button>";
+            "b)" + creaseTimeHtml(fig) + "</span>" : "") + "</button>";
       }).join("") + "</div>";
     if (wk.extraType === null) {
       body += stepper("Runs completed", "", wk.completedRuns, 0, 6, "wk-runs");
@@ -8846,11 +9519,18 @@ function retireSheetHtml() {
   })[0] || null;
 
   var body = '<div class="stack">' +
-    [["striker", "Retire striker — " + current.striker],
-     ["nonStriker", "Retire non-striker — " + current.nonStriker]].map(function (o) {
+    [["striker", "Retire striker — " + current.striker, current.striker],
+     ["nonStriker", "Retire non-striker — " + current.nonStriker,
+      current.nonStriker]].map(function (o) {
+      var fig = current.batsmen.filter(function (b) {
+        return b.name === o[2];
+      })[0];
       return '<button type="button" class="opt-wide' + (ret.who === o[0] ? " on" : "") +
         '" data-act="ret-who" data-who="' + o[0] + '" aria-pressed="' + (ret.who === o[0]) +
-        '">' + esc(o[1]) + "</button>";
+        '">' + esc(o[1]) +
+        (fig ? '<span class="sub tnum" style="display:block;font-size:12px;font-weight:600;opacity:.8">' +
+          fig.runs + " (" + fig.balls + "b)" + creaseTimeHtml(fig) +
+          " at crease</span>" : "") + "</button>";
     }).join("");
   if (state.currentBowler) {
     body += '<button type="button" class="opt-wide' + (ret.who === "bowler" ? " on" : "") +
@@ -10391,6 +11071,8 @@ function init() {
           : "✓ Saved matches restored.");
   }
 }
+
+setInterval(tickLiveTimers, 1000);
 
 window.addEventListener("hashchange", function () {
   var m = location.hash.match(/^#s=([A-Za-z0-9._-]+)$/);
