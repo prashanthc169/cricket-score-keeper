@@ -1227,7 +1227,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.14";
+var APP_VERSION = "v2.15";
 var APP_VERSION_DATE = "Dec 13, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -9414,31 +9414,63 @@ function nameField(opts) {
   var slug = opts.field.replace(/[^a-z0-9]+/gi, "-").toLowerCase()
     .replace(/name/g, "x");
   var id = "px-" + slug;
+  /* Player-name boxes hint at the three-letter rule (see
+     chipsHtml): no suggestion list until three letters are
+     typed, then only the matching names appear. */
+  var placeholder = opts.placeholder === "Registered player or new name"
+    ? "Type 3+ letters, or a new name"
+    : (opts.placeholder || "Player");
   return '<form class="name-field" autocomplete="off" data-lpignore="true">' +
     '<label for="' + id + '">' + esc(opts.label) + "</label>" +
     '<input type="text" class="text-input" id="' + id + '" name="player-x-' +
     slug + '" data-field="' + esc(opts.field) + '"' +
-    ' value="' + esc(opts.value) + '" placeholder="' + esc(opts.placeholder || "Player") + '"' +
+    ' value="' + esc(opts.value) + '" placeholder="' + esc(placeholder) + '"' +
     ' autocomplete="off" autocorrect="off" autocapitalize="words"' +
     ' spellcheck="false" enterkeyhint="next"' +
     ' data-lpignore="true" data-1p-ignore="true" data-form-type="other">' +
     '<div class="chips" data-chips-for="' + esc(opts.field) + '">' +
     chipsHtml(opts) + "</div></form>";
 }
+/** True when the typed text starts the full name or any word in
+    it (case-insensitive) — "pra" and "cha" both find
+    "Prashanth Chandra", but a mid-word fragment finds nothing. */
+function suggestionMatchesQuery(name, query) {
+  var clean = (name || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (clean.indexOf(query) === 0) return true;
+  return clean.split(" ").some(function (word) {
+    return word.indexOf(query) === 0;
+  });
+}
 function chipsHtml(opts) {
+  var value = (opts.value || "").trim().toLowerCase()
+    .replace(/\s+/g, " ");
+  /* No options below the text box at all until the first three
+     letters are typed — on focus and with 0–2 letters the field
+     stands alone, and deleting back below three hides the list
+     again. From three letters, only matching names show (the
+     caller's team-correct pool and exclusions still apply),
+     capped to a short list. A typed new name still confirms
+     and auto-registers exactly as before. */
+  if (value.replace(/\s/g, "").length < 3) return "";
   var excluded = {};
   (opts.exclude || []).forEach(function (s) {
     if (s) excluded[s.trim().toLowerCase()] = true;
   });
-  var value = (opts.value || "").trim().toLowerCase();
-  return (opts.suggestions || []).filter(function (name) {
+  var matches = (opts.suggestions || []).filter(function (name) {
     if (excluded[name.toLowerCase()]) return false;
-    if (value === "") return true;
-    if (name.toLowerCase().indexOf(value) !== -1) return true;
+    if (suggestionMatchesQuery(name, value)) return true;
     var reg = findRegistered(name);
     return !!(reg && reg.nickname &&
-      reg.nickname.toLowerCase().indexOf(value) !== -1);
-  }).map(function (name) {
+      suggestionMatchesQuery(reg.nickname, value));
+  });
+  /* A fully typed/picked name needs no alternatives: keep just
+     its own highlighted chip (removing it on tap would let the
+     click land on whatever control sits underneath). */
+  var exact = matches.filter(function (name) {
+    return name.trim().toLowerCase().replace(/\s+/g, " ") === value;
+  });
+  if (exact.length) matches = exact;
+  return matches.slice(0, 8).map(function (name) {
     /* The selected name stays visible as a highlighted chip:
        removing it on tap would let the click land on whatever
        control sits underneath (Bowl / Cancel / Record). */
@@ -10267,8 +10299,8 @@ function wizardHtml() {
     h += '<section class="card" style="margin-top:16px;padding-top:8px;padding-bottom:8px">' +
       '<p class="small dim">' + esc(batName) +
       " bat first. Name the opening pair and the bowler who takes the new ball. " +
-      "Outlined names are registered Fun Cricket players — tap one, or type a " +
-      "new name and it joins the pool when the match starts.</p>" +
+      "Type the first three letters of a name to see matching registered " +
+      "players, or type a new name and it joins the pool when the match starts.</p>" +
       regNameField({ label: "Striker (" + batName + ")", field: "wiz.striker", value: w.striker, suggestions: registeredNames(), exclude: [w.nonStriker, w.bowler], placeholder: "Registered player or new name" }) +
       regNameField({ label: "Non-striker / runner (" + batName + ")", field: "wiz.nonStriker", value: w.nonStriker, suggestions: registeredNames(), exclude: [w.striker, w.bowler], placeholder: "Registered player or new name" }) +
       regNameField({ label: "Opening bowler (" + bowlName + ")", field: "wiz.bowler", value: w.bowler, suggestions: registeredNames(), exclude: [w.striker, w.nonStriker], placeholder: "Registered player or new name" }) +
@@ -10831,7 +10863,7 @@ function bowlerSheetHtml() {
   }
   h += '<p class="small dim nb-hint">🏥 beside a name = retired / unavailable this innings.</p>' +
     regNameField({
-      label: "Or pick another registered player / type a new name",
+      label: "Or type another registered player / a new name",
       field: "nb.name", value: nb.name,
       suggestions: playerSuggestions(state, current.bowlingTeam,
         (current.lastOverBowler ? [current.lastOverBowler] : [])
@@ -12825,8 +12857,8 @@ function wicketSheetHtml() {
         "</button>";
     }
     body += '<p class="pick-label">New batsman' +
-      ' <span class="dim">— tap a registered player, or type a ' +
-      "new name to add them</span></p>";
+      ' <span class="dim">— type 3+ letters for matching ' +
+      "registered players, or type a new name to add them</span></p>";
     if (hurt.length) {
       body += '<div class="pick-chips">' +
         hurt.map(function (b) {
