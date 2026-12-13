@@ -425,12 +425,65 @@
   }
   .domain-links a:hover{background:rgba(242,193,78,.16)}
   .domain-links a:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
-  .site-footer .privacy{
-    max-width:680px;margin:13px auto 0;text-align:left;
-    font-size:12.5px;line-height:1.55;
+  .site-footer .privacy-row{margin:6px 0 0}
+  .privacy-link{
+    display:inline-flex;align-items:center;min-height:44px;padding:10px 12px;
+    color:var(--gold);font-size:13.5px;font-weight:750;
+    text-decoration:underline;text-underline-offset:3px;
+    text-decoration-thickness:1px;
   }
-  .site-footer .privacy strong{color:var(--ink)}
-  .site-footer .app-version{margin:12px 0 0;font-size:12.5px}
+  .privacy-link:hover{color:#ffd970}
+  .privacy-link:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:8px}
+  .site-footer .app-version{margin:2px 0 0;font-size:12.5px}
+  /* Privacy notice popup: opened from the footer hyperlink. */
+  .privacy-backdrop{
+    position:fixed;inset:0;z-index:80;
+    display:flex;align-items:center;justify-content:center;
+    padding-top:max(16px,env(safe-area-inset-top,0px));
+    padding-bottom:max(16px,env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+    padding-left:max(16px,env(safe-area-inset-left,0px));
+    padding-right:max(16px,env(safe-area-inset-right,0px));
+    background:rgba(2,18,11,.74);
+    backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  }
+  .privacy-backdrop[hidden]{display:none}
+  .privacy-dialog{
+    width:min(640px,100%);max-height:100%;overflow-y:auto;
+    overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+    background:linear-gradient(160deg,#10513a,#0a3526);
+    border:1px solid rgba(242,193,78,.5);border-radius:20px;
+    padding:clamp(18px,4vw,26px);
+    box-shadow:0 24px 70px rgba(0,0,0,.55);
+    text-align:left;animation:privacy-in .22s ease both;
+  }
+  @keyframes privacy-in{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){.privacy-dialog{animation:none}}
+  .privacy-dialog-head{
+    display:flex;align-items:flex-start;justify-content:space-between;gap:14px;
+  }
+  .privacy-dialog h2{margin:2px 0 0;font-size:clamp(21px,5vw,26px);line-height:1.2}
+  .privacy-close{
+    flex:none;appearance:none;cursor:pointer;font:inherit;
+    width:44px;height:44px;border-radius:50%;
+    display:inline-flex;align-items:center;justify-content:center;
+    background:rgba(255,255,255,.08);border:1px solid var(--line);
+    color:var(--ink);font-size:24px;line-height:1;
+  }
+  .privacy-close:hover{background:rgba(255,255,255,.15)}
+  .privacy-close:focus-visible,.privacy-done:focus-visible{
+    outline:3px solid #fff;outline-offset:2px;
+  }
+  .privacy-body{margin-top:12px;color:#d9eee1;font-size:14.5px;line-height:1.65}
+  .privacy-body p{margin:0 0 12px}
+  .privacy-body p:last-child{margin-bottom:0}
+  .privacy-done{
+    appearance:none;cursor:pointer;font:inherit;font-weight:800;font-size:15px;
+    display:block;width:100%;min-height:48px;margin-top:20px;
+    padding:12px 18px;border-radius:999px;border:1px solid var(--gold);
+    background:var(--gold);color:#231a02;
+  }
+  .privacy-done:hover{background:#ffd970}
+  body.privacy-open{overflow:hidden}
   /* Sound toggle — a compact pill in the top bar, in normal flow so it
      never floats over the score or commentary at any width.
      Sound stays off until tapped (browser autoplay rules). */
@@ -679,6 +732,8 @@
     .site-footer{padding-left:16px;padding-right:16px}
     .env-banner{width:calc(env(viewport-segment-width 0 0) - 32px);margin-left:16px}
     .fx-splash{left:calc(env(viewport-segment-width 0 0) / 2)}
+    .privacy-backdrop{justify-content:flex-start}
+    .privacy-dialog{width:min(640px,calc(env(viewport-segment-width 0 0) - 32px))}
   }
   /* Tabletop / half-open fold: keep the celebration in the top segment. */
   @media (vertical-viewport-segments:2){
@@ -707,6 +762,18 @@
   <footer id="siteFooter" class="site-footer"></footer>
 </div>
 <div id="fx" aria-live="assertive" aria-atomic="true"></div>
+<div id="privacyBackdrop" class="privacy-backdrop" hidden>
+  <div class="privacy-dialog" role="dialog" aria-modal="true"
+    aria-labelledby="privacyTitle" aria-describedby="privacyBody">
+    <div class="privacy-dialog-head">
+      <h2 id="privacyTitle">Privacy notice</h2>
+      <button type="button" id="privacyClose" class="privacy-close"
+        aria-label="Close privacy notice">&times;</button>
+    </div>
+    <div id="privacyBody" class="privacy-body"></div>
+    <button type="button" id="privacyDone" class="privacy-done">Close</button>
+  </div>
+</div>
 
 <script>
 (function () {
@@ -740,7 +807,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.8";
+  var APP_VERSION = "v1.9";
   var APP_VERSION_DATE = "Dec 13, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -794,28 +861,86 @@
         '">🏏 All matches &amp; stats · redmondfuncricket.com</a>' +
         '<a href="https://redmondfuncricket.com/?register=1' +
         envQuerySuffix("&") + '">Register to play</a></nav>' +
-        '<p class="privacy"><strong>Privacy notice.</strong> Fun ' +
-        "Cricket at redmondfuncricket.com is a community scoreboard " +
-        "with no accounts or passwords: anyone who can open this link " +
-        "can see the player names, matches and stats shown here, so " +
-        "only names and scores the group is happy to share belong on " +
-        "it — never contact details, passwords or other sensitive " +
-        "information. Scores are read from a shared Google Sheet so " +
-        "every phone sees the same match." +
-        (IS_PPE
-          ? " You are viewing the TEST/PPE sheet; test names and " +
-            "scores are kept separate from live data."
-          : "") +
-        " This page sets no advertising or analytics cookies. " +
-        "Hosting and Google Sheets may process standard technical " +
-        "data such as IP address and browser type under their own " +
-        "privacy policies. To correct or remove a player or match, " +
-        "ask the group organiser.</p>" +
+        '<p class="privacy-row"><a class="privacy-link" ' +
+        'id="privacyLink" href="#privacy-notice" ' +
+        'aria-haspopup="dialog" aria-controls="privacyBackdrop">' +
+        "Privacy notice</a></p>" +
         '<p class="app-version">Cricket Live Scoreboard ' +
         APP_VERSION + " · " + APP_VERSION_DATE +
         " · redmondfuncricket.com" + (IS_PPE ? " · TEST/PPE" : "") +
         "</p>";
     }
+    /* The full notice lives in the popup; the footer only carries
+       the "Privacy notice" hyperlink that opens it. */
+    var privacyBody = document.getElementById("privacyBody");
+    if (privacyBody) {
+      privacyBody.innerHTML =
+        "<p>Fun Cricket at redmondfuncricket.com is a community " +
+        "scoreboard with no accounts or passwords: anyone who can " +
+        "open this link can see the player names, matches and stats " +
+        "shown here, so only names and scores the group is happy to " +
+        "share belong on it — never contact details, passwords or " +
+        "other sensitive information.</p>" +
+        "<p>Scores are read from a shared Google Sheet so every " +
+        "phone sees the same match." +
+        (IS_PPE
+          ? " You are viewing the TEST/PPE sheet; test names and " +
+            "scores are kept separate from live data."
+          : "") +
+        "</p>" +
+        "<p>This page sets no advertising or analytics cookies. " +
+        "Hosting and Google Sheets may process standard technical " +
+        "data such as IP address and browser type under their own " +
+        "privacy policies.</p>" +
+        "<p>To correct or remove a player or match, ask the group " +
+        "organiser.</p>";
+    }
+    wirePrivacyPopup();
+  }
+
+  /* Privacy popup: footer hyperlink opens it; the ×, the Close
+     button, a tap on the backdrop, or Escape closes it and returns
+     focus to the link. Tab stays inside the popup while it is open. */
+  function wirePrivacyPopup() {
+    var backdrop = document.getElementById("privacyBackdrop");
+    var link = document.getElementById("privacyLink");
+    var closeBtn = document.getElementById("privacyClose");
+    var doneBtn = document.getElementById("privacyDone");
+    if (!backdrop || !link || !closeBtn || !doneBtn) return;
+
+    function openPrivacy(event) {
+      if (event) event.preventDefault();
+      backdrop.hidden = false;
+      document.body.classList.add("privacy-open");
+      closeBtn.focus();
+    }
+    function closePrivacy() {
+      backdrop.hidden = true;
+      document.body.classList.remove("privacy-open");
+      link.focus();
+    }
+
+    link.addEventListener("click", openPrivacy);
+    closeBtn.addEventListener("click", closePrivacy);
+    doneBtn.addEventListener("click", closePrivacy);
+    backdrop.addEventListener("click", function (event) {
+      if (event.target === backdrop) closePrivacy();
+    });
+    backdrop.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closePrivacy();
+      } else if (event.key === "Tab") {
+        var first = closeBtn, last = doneBtn;
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    });
   }
   paintEnvChrome();
   var POLL_MS = 10000;
