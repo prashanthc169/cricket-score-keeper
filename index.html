@@ -184,6 +184,7 @@
   --pitch:#0b3d2a; --pitch-2:#0f4a33; --chalk:#f4f7f2; --gold:#e8b33d;
   --wicket:#d64545; --radius:14px;
   --retire-bg:#fdecec; --retire-text:#8f1d1d; --retire-border:#c93a3a;
+  --penalty-bg:#fff3d6; --penalty-text:#6b4a00; --penalty-border:#b8860b;
   /* Visible area above the on-screen keyboard, kept in sync from
      JS via visualViewport (height + offsetTop). iOS Safari does
      not shrink dvh / the layout viewport for the keyboard, so
@@ -197,6 +198,7 @@
     --dim:#9db8a8; --border:#1e4a36; --accent:#2fae66; --on-accent:#04150c;
     --pitch:#0a3524; --pitch-2:#0f4a33;
     --retire-bg:#4a1717; --retire-text:#ffd9d9; --retire-border:#ff8a80;
+    --penalty-bg:#4a3808; --penalty-text:#ffe1a1; --penalty-border:#e8b33d;
   }
 }
 *{box-sizing:border-box}
@@ -340,13 +342,21 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
    so the single-glance portrait height is unchanged. Solid
    tint + strong border + bold label: visible at a glance and
    unmistakable next to the run/extras buttons. */
-.retire-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.retire-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px}
 .retire-btn{display:flex;align-items:center;justify-content:center;gap:6px;
   border:2px solid var(--retire-border);border-radius:var(--radius);
   background:var(--retire-bg);color:var(--retire-text);
   padding:10px 6px;min-height:52px;text-align:center;line-height:1.15;
   font-family:var(--font-display);font-weight:800;font-size:16px}
 .retire-btn:active{filter:brightness(.94)}
+/* Penalty runs shares the retire row (same height, so the portrait
+   one-screen keypad is unchanged) in gold, distinct from retire red. */
+.penalty-btn{display:flex;align-items:center;justify-content:center;gap:6px;
+  border:2px solid var(--penalty-border);border-radius:var(--radius);
+  background:var(--penalty-bg);color:var(--penalty-text);
+  padding:10px 6px;min-height:52px;text-align:center;line-height:1.15;
+  font-family:var(--font-display);font-weight:800;font-size:16px}
+.penalty-btn:active{filter:brightness(.94)}
 .end-match-btn{width:100%;margin-top:16px;border:1px solid var(--wicket);border-radius:var(--radius);
   padding:14px;font-family:var(--font-display);font-weight:800;color:var(--wicket);
   background:var(--surface);min-height:52px}
@@ -580,7 +590,7 @@ td,th{overflow-wrap:anywhere}
   .run-btn{min-height:58px;padding:14px 0;font-size:22px}
   .pad .extras button{min-height:48px;font-size:13px;padding:10px 0}
   .pad .row3 button{min-height:52px;font-size:14px;padding:12px 2px}
-  .retire-btn{font-size:14px;gap:4px}
+  .retire-btn,.penalty-btn{font-size:13px;gap:3px;padding:8px 2px}
 }
 @container (min-width:500px){
   .pad .runs{grid-template-columns:repeat(6,1fr)}
@@ -692,7 +702,7 @@ td,th{overflow-wrap:anywhere}
   .run-btn{min-height:52px;padding:10px 0}
   .pad .extras button{min-height:44px;padding:9px 2px}
   .pad .row3 button{min-height:48px;padding:10px 4px}
-  .retire-btn{min-height:48px;padding:8px 6px}
+  .retire-btn,.penalty-btn{min-height:48px;padding:8px 4px;font-size:14px}
   .local-note{font-size:12px;margin-top:6px}
   .coin-scene{width:96px;height:96px;margin:12px auto}
   .sheet{max-height:min(94dvh,var(--vv-height,100dvh))}
@@ -971,7 +981,7 @@ td,th{overflow-wrap:anywhere}
   .pad .extras button{height:clamp(48px,7svh,60px);min-height:48px;padding:0 2px;font-size:15px}
   .pad .row3{gap:8px;margin-top:8px}
   .pad .row3 button{height:clamp(50px,7.5svh,64px);min-height:50px;padding:0 4px}
-  .retire-btn{height:50px;min-height:48px;padding:6px 4px;font-size:15px}
+  .retire-btn,.penalty-btn{height:50px;min-height:48px;padding:6px 3px;font-size:14px}
   /* Over done: the picker is a popup; behind it a compact card
      takes the keypad's place so it can be reopened anytime. */
   .nb-placeholder{margin-top:auto;padding:14px}
@@ -994,7 +1004,7 @@ td,th{overflow-wrap:anywhere}
   .run-btn{height:clamp(52px,10svh,76px);min-height:52px;font-size:24px}
   .pad .extras button{height:clamp(46px,6.5svh,54px);min-height:46px}
   .pad .row3 button{height:clamp(50px,7svh,58px);min-height:50px}
-  .retire-btn{height:48px;min-height:48px}
+  .retire-btn,.penalty-btn{height:48px;min-height:48px}
 }
 
 /* ---- Wagon wheel, pitch map, win probability, analysis ---- */
@@ -1128,7 +1138,7 @@ td,th{overflow-wrap:anywhere}
   .pad .extras button{height:clamp(44px,6.1svh,58px);min-height:44px}
   .pad .row3 button{height:clamp(48px,6.6svh,62px);min-height:48px}
   .scorebug .time-line{margin-top:4px;font-size:12px}
-  .retire-btn{height:52px}
+  .retire-btn,.penalty-btn{height:52px}
 }
 @media (max-width:699px) and (orientation:portrait) and (max-height:740px){
   .winbar-track{height:20px}
@@ -1295,7 +1305,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.20";
+var APP_VERSION = "v2.21";
 var APP_VERSION_DATE = "Dec 13, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -1728,6 +1738,55 @@ function ballLabel(e) {
       return String(e.batRuns);
   }
 }
+/* ------------------------------------------------------ penalty runs
+   A penalty award is an event in the innings log:
+     { type:"penaltyRuns", team:"A"|"B", runs:5, reason:"…", ts }
+   It is not a ball: no legal delivery, no strike change, and the
+   runs are never credited to a batsman or charged to a bowler —
+   they land in the receiving team's extras as "Penalty".
+   - Awarded to the batting side: added to its total straight away.
+   - Awarded to the fielding side in innings 1: held as pending and
+     added to that side's total when it bats (it starts innings 2
+     on those runs, shown in its extras as Penalty).
+   - Awarded to the fielding side in innings 2: added to that
+     side's first-innings total, so the target (and DLS par/target)
+     rises by the award. Undo pops the event like any other. */
+function penaltyRunsOf(ev) {
+  if (!ev || ev.type !== "penaltyRuns") return 0;
+  var n = Math.round(Number(ev.runs));
+  return isFinite(n) && n > 0 ? Math.min(100, n) : 0;
+}
+function penaltyTeamOf(ev, inn) {
+  return ev && (ev.team === "A" || ev.team === "B")
+    ? ev.team : (inn ? inn.battingTeam : "A");
+}
+/** Penalty runs in one innings' log awarded to `team`. */
+function penaltyAwardedTo(inn, team) {
+  var total = 0;
+  ((inn && inn.events) || []).forEach(function (ev) {
+    if (penaltyRunsOf(ev) && penaltyTeamOf(ev, inn) === team)
+      total += penaltyRunsOf(ev);
+  });
+  return total;
+}
+/** Every penalty award in the match, for the live payload. */
+function penaltyAwards(state) {
+  var out = [];
+  (state.innings || []).forEach(function (inn, idx) {
+    (inn.events || []).forEach(function (ev) {
+      var n = penaltyRunsOf(ev);
+      if (!n) return;
+      var team = penaltyTeamOf(ev, inn);
+      out.push({
+        innings: idx + 1, team: team,
+        teamName: teamName(state, team), runs: n,
+        reason: typeof ev.reason === "string" ? ev.reason : "",
+        ts: ev.ts || null,
+      });
+    });
+  });
+  return out;
+}
 var BOWLER_WICKETS = new Set([
   "bowled",
   "caught",
@@ -1788,12 +1847,18 @@ function deriveInnings(state, inn, target) {
   ensureBat(striker);
   ensureBat(nonStriker);
   ensureBowl(inn.openingBowler);
-  let runs = 0;
+  /* Penalty runs awarded to this side while it fielded in
+     innings 1 are already on the board when it bats. */
+  const penaltyCarried = inn.number === 2 && state.innings[0]
+    ? penaltyAwardedTo(state.innings[0], inn.battingTeam) : 0;
+  let runs = penaltyCarried;
   let wickets = 0;
   let legalBalls = 0;
   let declared = false;
   let declarationCommentary = null;
-  const extras = { wides: 0, noBalls: 0, byes: 0, legByes: 0, total: 0 };
+  const extras = { wides: 0, noBalls: 0, byes: 0, legByes: 0,
+    penalty: penaltyCarried, total: 0 };
+  let pendingOverPenalty = penaltyCarried;
   const fallOfWickets = [];
   let thisOver = [];
   let freeHit = false;
@@ -1840,7 +1905,7 @@ function deriveInnings(state, inn, target) {
     startCrease(newName, ms);
   };
   const partnerships = [
-    { players: [striker, nonStriker], runs: 0, balls: 0, out: false,
+    { players: [striker, nonStriker], runs: penaltyCarried, balls: 0, out: false,
       _startMs: null, _pending: true, durationSec: null, sinceMs: null }
   ];
   const currentPartnership = () => partnerships[partnerships.length - 1];
@@ -1908,6 +1973,21 @@ function deriveInnings(state, inn, target) {
     if (ev.type === "configChange") {
       return; // overs/DLS settings change: not a ball
     }
+    if (ev.type === "penaltyRuns") {
+      /* Team total only — no ball, no strike change, nothing for
+         batsman or bowler. A fielding-side award is settled by
+         deriveMatch (pending into innings 2, or onto the
+         first-innings total / target), not here. */
+      if (penaltyTeamOf(ev, inn) === inn.battingTeam) {
+        var penRuns = penaltyRunsOf(ev);
+        runs += penRuns;
+        extras.penalty += penRuns;
+        currentPartnership().runs += penRuns;
+        if (currentOverTime) currentOverTime.runs += penRuns;
+        else pendingOverPenalty += penRuns;
+      }
+      return;
+    }
     if (ev.type === "retireBowler") {
       retiredBowlers.add(ev.name);
       if (ev.replacement) {
@@ -1935,7 +2015,7 @@ function deriveInnings(state, inn, target) {
         over: Math.floor(legalBalls / 6) + 1,
         bowler: e.bowler,
         bowlers: [e.bowler],
-        runs: 0,
+        runs: pendingOverPenalty,
         wickets: 0,
         balls: 0,
         deliveries: 0,
@@ -1946,6 +2026,7 @@ function deriveInnings(state, inn, target) {
         durationSec: null
       };
       overTimes.push(currentOverTime);
+      pendingOverPenalty = 0;
     }
     if (currentOverTime.bowlers.indexOf(e.bowler) === -1) {
       currentOverTime.bowlers.push(e.bowler);
@@ -2074,7 +2155,8 @@ function deriveInnings(state, inn, target) {
       [striker, nonStriker] = [nonStriker, striker];
     }
   });
-  extras.total = extras.wides + extras.noBalls + extras.byes + extras.legByes;
+  extras.total = extras.wides + extras.noBalls + extras.byes +
+    extras.legByes + extras.penalty;
   for (const b of bowlers)
     b.oversText = oversText(b.balls);
   const allOut = wickets >= state.playersPerTeam - 1;
@@ -2181,6 +2263,11 @@ function deriveInnings(state, inn, target) {
     balls: legalBalls,
     oversText: oversText(legalBalls),
     extras,
+    penaltyRuns: extras.penalty,
+    penaltyCarried: penaltyCarried,
+    pendingPenaltyRuns: inn.number === 1
+      ? penaltyAwardedTo(inn, inn.bowlingTeam) : 0,
+    pendingPenaltyTeam: inn.number === 1 ? inn.bowlingTeam : null,
     batsmen,
     bowlers,
     fallOfWickets,
@@ -2212,6 +2299,18 @@ function deriveMatch(state) {
   let target = null;
   if (first) {
     const d1 = deriveInnings(state, first, null);
+    /* Penalty runs awarded to the fielding side during innings 2
+       belong to that side's first-innings total: the score, the
+       target and the DLS par all rise by the award. */
+    if (second) {
+      const penAdj = penaltyAwardedTo(second, d1.battingTeam);
+      if (penAdj > 0) {
+        d1.runs += penAdj;
+        d1.extras.penalty += penAdj;
+        d1.extras.total += penAdj;
+        d1.penaltyRuns = d1.extras.penalty;
+      }
+    }
     derived.push(d1);
     if (d1.complete)
       target = dlsInfo(state, d1, null).target;
@@ -2705,6 +2804,11 @@ function inningsTotals(inn) {
       if (ev.mode === "out") wickets += 1;
       return;
     }
+    if (ev.type === "penaltyRuns") {
+      if (inn && penaltyTeamOf(ev, inn) === inn.battingTeam)
+        runs += penaltyRunsOf(ev);
+      return;
+    }
     if (ev.type) return;
     runs += ballTeamRuns(ev);
     if (ev.wicket) wickets += 1;
@@ -2738,24 +2842,55 @@ function currentWinProb(state) {
       final: true };
   }
   if (state.phase === "inningsBreak" && d.innings.length === 1) {
-    return winProbModel(state, 2, otherTeam(cur.battingTeam), 0, 0, 0,
-      firstRuns);
+    /* The chasing side may already have penalty runs on the board. */
+    return winProbModel(state, 2, otherTeam(cur.battingTeam),
+      cur.pendingPenaltyRuns || 0, 0, 0, firstRuns);
   }
-  return winProbModel(state, cur.number, cur.battingTeam, cur.runs,
-    cur.wickets, cur.balls, cur.number === 2 ? firstRuns : null);
+  /* A fielding-side award in innings 1 is already on the other
+     side's board, so the batting side's effective score is its
+     total minus the pending penalty. The projected score shown
+     stays the batting side's real projected total. */
+  var pending = cur.number === 1 ? (cur.pendingPenaltyRuns || 0) : 0;
+  var wp = winProbModel(state, cur.number, cur.battingTeam,
+    cur.runs - pending, cur.wickets, cur.balls,
+    cur.number === 2 ? firstRuns : null);
+  if (pending && wp.projectedScore != null)
+    wp.projectedScore += pending;
+  return wp;
 }
-/** Win % after every ball, replayed from the event log. */
+/** Win % after every ball (and penalty award), replayed from the
+    event log. Penalty runs move the model exactly as they move
+    the score: batting-side awards add to the total, a fielding
+    award in innings 1 counts against the batting side's effective
+    score (it is already on the other side's board), and one in
+    innings 2 raises the first-innings total / target from that
+    moment on. */
 function winProbHistory(state) {
-  var firstRuns = state.innings[0]
-    ? inningsTotals(state.innings[0]).runs : null;
+  var d = deriveMatch(state);
+  var firstRunsFinal = d.innings[0] ? d.innings[0].runs : null;
   var out = [];
   state.innings.forEach(function (inn, innIdx) {
-    var runs = 0, wickets = 0, balls = 0;
+    var carry = innIdx === 1 && state.innings[0]
+      ? penaltyAwardedTo(state.innings[0], inn.battingTeam) : 0;
+    var runs = carry, wickets = 0, balls = 0;
+    var pendingAgainst = 0; // fielding awards, innings 1
+    var firstRuns = firstRunsFinal;
+    if (innIdx === 1 && firstRunsFinal !== null) {
+      /* Start from the target as it stood before any innings-2
+         fielding award; each award raises it as it happens. */
+      firstRuns = firstRunsFinal -
+        penaltyAwardedTo(inn, state.innings[0].battingTeam);
+    }
     inn.events.forEach(function (ev) {
       if (!ev || ev.type === "swapStrike" || ev.type === "retireBowler" ||
           ev.type === "configChange")
         return;
-      if (ev.type === "retireBatsman") {
+      if (ev.type === "penaltyRuns") {
+        var pen = penaltyRunsOf(ev);
+        if (penaltyTeamOf(ev, inn) === inn.battingTeam) runs += pen;
+        else if (innIdx === 0) pendingAgainst += pen;
+        else if (firstRuns !== null) firstRuns += pen;
+      } else if (ev.type === "retireBatsman") {
         if (ev.mode !== "out") return;
         wickets += 1;
       } else if (ev.type !== "declareInnings") {
@@ -2763,14 +2898,16 @@ function winProbHistory(state) {
         if (ev.wicket) wickets += 1;
         if (isLegalBall(ev)) balls += 1;
       }
-      var wp = winProbModel(state, innIdx + 1, inn.battingTeam, runs,
-        wickets, balls, innIdx === 1 ? firstRuns : null);
+      var wp = winProbModel(state, innIdx + 1, inn.battingTeam,
+        runs - pendingAgainst, wickets, balls,
+        innIdx === 1 ? firstRuns : null);
       out.push({
         innings: innIdx + 1,
         over: oversText(balls),
         runs: runs, wickets: wickets,
         teamA: wp.teamA, teamB: wp.teamB,
-        projectedScore: wp.projectedScore,
+        projectedScore: wp.projectedScore != null
+          ? wp.projectedScore + pendingAgainst : null,
       });
     });
   });
@@ -2798,7 +2935,10 @@ function teamColor(team) {
 function overByOver(state) {
   var out = [];
   (state.innings || []).forEach(function (inn, innIdx) {
-    var runs = 0, wickets = 0, legal = 0, cur = null;
+    var carry = innIdx === 1 && state.innings[0]
+      ? penaltyAwardedTo(state.innings[0], inn.battingTeam) : 0;
+    var runs = carry, wickets = 0, legal = 0, cur = null;
+    var pendingOverRuns = carry;
     function ensureOver() {
       var overNo = Math.floor(legal / 6) + 1;
       if (!cur || cur.over !== overNo) {
@@ -2808,7 +2948,7 @@ function overByOver(state) {
           team: teamName(state, inn.battingTeam),
           color: teamColor(inn.battingTeam),
           over: overNo,
-          runs: 0, wickets: 0, balls: 0,
+          runs: pendingOverRuns, wickets: 0, balls: 0,
           legalBalls: legal, oversText: oversText(legal),
           cumulativeRuns: runs, cumulativeWickets: wickets,
           complete: false, points: [], wicketFalls: [],
@@ -2816,6 +2956,7 @@ function overByOver(state) {
           startedAtMs: null, endedAtMs: null, durationSec: null,
         };
         out.push(cur);
+        pendingOverRuns = 0;
       }
       return cur;
     }
@@ -2842,6 +2983,26 @@ function overByOver(state) {
         if (ev.mode === "out")
           recordWicket(ev.name, "retired out",
             cur && !cur.complete ? cur : null);
+        return;
+      }
+      if (ev.type === "penaltyRuns") {
+        /* Batting-side award: the worm jumps now; the runs belong
+           to the over in progress, or the next over between overs.
+           A fielding award lands on the other innings' graph. */
+        if (penaltyTeamOf(ev, inn) === inn.battingTeam) {
+          var pen = penaltyRunsOf(ev);
+          runs += pen;
+          if (cur && !cur.complete) {
+            cur.runs += pen;
+            cur.cumulativeRuns = runs;
+            cur.points.push({
+              overs: Math.round(legal / 6 * 1000) / 1000,
+              over: oversText(legal), runs: runs, wickets: wickets,
+            });
+          } else {
+            pendingOverRuns += pen;
+          }
+        }
         return;
       }
       if (ev.type) return; // swap / declare / retire bowler: not a ball
@@ -2877,6 +3038,21 @@ function overByOver(state) {
         o.durationSec = Math.max(0, (Date.now() - o.startedAtMs) / 1000);
       }
     });
+    if (innIdx === 0 && state.innings[1]) {
+      /* Fielding awards in innings 2 raise this innings' total. */
+      var adj = penaltyAwardedTo(state.innings[1], inn.battingTeam);
+      if (adj > 0) {
+        runs += adj;
+        if (cur) {
+          cur.runs += adj;
+          cur.cumulativeRuns = runs;
+          cur.points.push({
+            overs: Math.round(legal / 6 * 1000) / 1000,
+            over: oversText(legal), runs: runs, wickets: wickets,
+          });
+        }
+      }
+    }
   });
   return out;
 }
@@ -2992,12 +3168,16 @@ function buildCommentary(state) {
 
   state.innings.forEach(function (inn, innIdx) {
     var batting = teamName(state, inn.battingTeam);
-    var runs = 0, wickets = 0, legal = 0;
+    /* Penalty runs carried in from fielding in innings 1. */
+    var carry = innIdx === 1 && state.innings[0]
+      ? penaltyAwardedTo(state.innings[0], inn.battingTeam) : 0;
+    var runs = carry, wickets = 0, legal = 0;
+    var pendingPenalty = 0;
     var batRuns = new Map(), batBalls = new Map();
     var bowlWickets = new Map(), bowlRuns = new Map(), bowlBalls = new Map();
     var declaredEntryPushed = false;
     /* Richer context: partnership, streaks, this over, chase maths. */
-    var partnershipRuns = 0, partnershipBalls = 0;
+    var partnershipRuns = carry, partnershipBalls = 0;
     var recentBalls = []; // {runs, boundary, dot} last 12 balls
     var dotStreak = 0, overRuns = 0, overWickets = 0;
     /* Timing for commentary: over duration + crease stints. */
@@ -3018,6 +3198,13 @@ function buildCommentary(state) {
       return sec;
     }
     var targetRuns = innIdx === 1 ? d.target : null;
+    /* Target as it stood before innings-2 fielding awards, so each
+       award's commentary can name the new target. */
+    var runningTarget = targetRuns;
+    if (innIdx === 1 && runningTarget !== null && state.innings[0]) {
+      runningTarget -= penaltyAwardedTo(inn,
+        state.innings[0].battingTeam);
+    }
 
     inn.events.forEach(function (ev) {
       globalIndex += 1;
@@ -3044,6 +3231,37 @@ function buildCommentary(state) {
             : " Innings closed.");
         entries.push({ over: ev.overs || oversText(legal), text: dText, kind: "innings", ts: ts });
         lastEvent = { kind: "ball", ts: ts, text: dText };
+        return;
+      }
+      if (ev.type === "penaltyRuns") {
+        var pen = penaltyRunsOf(ev);
+        var penTeam = penaltyTeamOf(ev, inn);
+        var penName = teamName(state, penTeam);
+        var penText = "\u2696\uFE0F " + pen + " penalty run" +
+          (pen === 1 ? "" : "s") + " awarded to " + penName +
+          (ev.reason ? " (" + ev.reason + ")" : "") + ".";
+        if (penTeam === inn.battingTeam) {
+          runs += pen;
+          partnershipRuns += pen;
+          overRuns += pen;
+          penText += " " + batting + " " + runs + "/" + wickets + ".";
+          if (targetRuns !== null && runs >= targetRuns) {
+            penText += " That takes " + batting + " to the target!";
+          }
+        } else if (innIdx === 0) {
+          pendingPenalty += pen;
+          penText += " Added to " + penName + "'s total when they " +
+            "bat \u2014 they will start their innings on " +
+            pendingPenalty + "/0.";
+        } else {
+          if (runningTarget !== null) runningTarget += pen;
+          penText += " Added to " + penName + "'s first-innings " +
+            "total" + (runningTarget !== null
+              ? " \u2014 the target is now " + runningTarget : "") + ".";
+        }
+        entries.push({ over: oversText(legal), text: penText,
+          kind: "ball", ts: ts });
+        lastEvent = { kind: "ball", ts: ts, text: penText };
         return;
       }
       if (ev.type === "retireBatsman" || ev.type === "retireBowler" ||
@@ -3308,8 +3526,10 @@ function buildCommentary(state) {
 
       if (isLegal && legal % 6 === 0) {
         var wpNow = winProbModel(state, innIdx + 1, inn.battingTeam,
-          runs, wickets, legal,
+          runs - pendingPenalty, wickets, legal,
           innIdx === 1 && d.innings[0] ? d.innings[0].runs : null);
+        if (wpNow.projectedScore != null)
+          wpNow.projectedScore += pendingPenalty;
         var batWinPct = inn.battingTeam === "A" ? wpNow.teamA : wpNow.teamB;
         var overText = "End of over " + (legal / 6) + ": " + batting +
           " " + runs + "/" + wickets + " (" + overRuns + " run" +
@@ -3380,6 +3600,10 @@ function buildCommentary(state) {
             " to win" + (d.dls && d.dls.active
               ? " (DLS revised target, " +
                 fmtAllocOvers(inningsAllocOvers(state, 2)) + " overs)" : "") + "." +
+            (derivedInn.pendingPenaltyRuns
+              ? " " + teamName(state, inn.bowlingTeam) + " start on " +
+                derivedInn.pendingPenaltyRuns + "/0 with penalty runs."
+              : "") +
             (derivedInn.timing && derivedInn.timing.durationSec != null
               ? " \u23f1 Innings took " +
                 fmtDuration(derivedInn.timing.durationSec) +
@@ -3801,6 +4025,9 @@ function liveStateJson(state) {
         balls: inn.balls,
         oversText: inn.oversText,
         extras: inn.extras,
+        penaltyRuns: inn.penaltyRuns || 0,
+        pendingPenaltyRuns: inn.pendingPenaltyRuns || 0,
+        pendingPenaltyTeam: inn.pendingPenaltyTeam || null,
         batsmen: inn.batsmen.map(function (b) {
           return {
             name: b.name, runs: b.runs, balls: b.balls, fours: b.fours,
@@ -3857,6 +4084,7 @@ function liveStateJson(state) {
         };
       }),
     },
+    penaltyAwards: penaltyAwards(state),
     result: d.result,
     endedEarly: state.ended ? {
       reason: state.ended.reason,
@@ -3926,10 +4154,21 @@ function normalizeMatchState(value) {
     ];
     inn.openingBowler = typeof inn.openingBowler === "string"
       ? inn.openingBowler : "";
-    inn.events = inn.events.filter(isPlainObject);
+    inn.events = inn.events.filter(isPlainObject).filter(function (ev) {
+      /* A penalty award with no usable runs is dropped, never
+         guessed; valid ones are clamped to a sane award. */
+      return ev.type !== "penaltyRuns" || penaltyRunsOf(ev) > 0;
+    });
     inn.events.forEach(function (ev) {
       sanitizeBallShot(ev);
       sanitizeOverthrow(ev);
+      if (ev.type === "penaltyRuns") {
+        ev.team = penaltyTeamOf(ev, inn);
+        ev.runs = penaltyRunsOf(ev);
+        ev.reason = typeof ev.reason === "string"
+          ? ev.reason.trim().slice(0, 120) : "";
+        if (!ev.reason) delete ev.reason;
+      }
     });
     innings.push(inn);
   }
@@ -4228,6 +4467,7 @@ var ui = {
   customRuns: "5",
   overthrowSel: 1,        // runs completed before an overthrow +4
   ret: null,              // retire sheet fields
+  pen: null,              // penalty-runs sheet {team,runs,reason,error}
   nb: null,               // next-bowler fields {forBalls,name,error,bringBack}
   si: null,               // second-innings fields
   end: null,              // end-match sheet {reason,note,outcome,error}
@@ -4398,6 +4638,7 @@ function snapshotUi() {
     customRuns: ui.customRuns,
     overthrowSel: ui.overthrowSel,
     ret: sheetFieldsOrNull(ui.ret),
+    pen: sheetFieldsOrNull(ui.pen),
     nb: sheetFieldsOrNull(ui.nb),
     si: sheetFieldsOrNull(ui.si),
     end: sheetFieldsOrNull(ui.end),
@@ -4428,8 +4669,8 @@ function restoreUiSnapshot(snap) {
     ? snap.tab : "score";
   var kind = isPlainObject(snap.sheet) ? snap.sheet.kind : "none";
   var kinds = ["none", "wide", "noball", "bye", "legbye", "custom",
-    "wicket", "bowler", "retire", "declare", "end", "transfer", "share", "shot",
-    "settings"];
+    "wicket", "bowler", "retire", "penalty", "declare", "end", "transfer",
+    "share", "shot", "settings"];
   ui.sheet = { kind: kinds.indexOf(kind) !== -1 ? kind : "none" };
   restoreTransferSheet = ui.sheet.kind === "transfer";
   ui.confirmNew = !!snap.confirmNew;
@@ -4444,6 +4685,7 @@ function restoreUiSnapshot(snap) {
   ui.overthrowSel = [0, 1, 2, 3, 4].indexOf(Number(snap.overthrowSel)) !== -1
     ? Number(snap.overthrowSel) : 1;
   ui.ret = sheetFieldsOrNull(snap.ret);
+  ui.pen = sheetFieldsOrNull(snap.pen);
   ui.nb = sheetFieldsOrNull(snap.nb);
   ui.si = sheetFieldsOrNull(snap.si);
   ui.end = sheetFieldsOrNull(snap.end);
@@ -4477,6 +4719,7 @@ function restoreUiSnapshot(snap) {
   }
   if (ui.sheet.kind === "shot" && !ui.shot) ui.sheet = { kind: "none" };
   if (ui.sheet.kind === "wicket" && !ui.wk) ui.sheet = { kind: "none" };
+  if (ui.sheet.kind === "penalty" && !ui.pen) ui.sheet = { kind: "none" };
   if (ui.sheet.kind === "settings" && !ui.cfg) ui.sheet = { kind: "none" };
   if (ui.view === "wizard" && !ui.wiz) ui.view = "home";
   if (ui.view === "match" && !match) ui.view = "home";
@@ -6238,6 +6481,9 @@ function playerSuggestions(state, relevantTeam, excludeNames) {
         add(inn.bowlingTeam, ev.replacement);
       } else if (ev.type === "swapStrike") {
         add(inn.battingTeam, ev.striker);
+      } else if (ev.type === "penaltyRuns" ||
+          ev.type === "configChange" || ev.type === "declareInnings") {
+        /* no players named */
       } else {
         add(inn.battingTeam, ev.striker);
         add(inn.bowlingTeam, ev.bowler);
@@ -8795,7 +9041,7 @@ function applyBall(partial) {
   if (!match || match.phase !== "live") return;
   var d0 = derivedNow();
   var current = currentInn(d0);
-  if (!current || !match.currentBowler) return;
+  if (!current || current.complete || !match.currentBowler) return;
   var next = cloneState(match);
   var inn = next.innings[next.innings.length - 1];
   if (!inn) return;
@@ -8943,6 +9189,47 @@ function applyRetireBowler(name, replacement) {
   update(next);
 }
 
+/** Award penalty runs to either side. The event is the whole
+    record — deriveMatch settles where the runs land (batting
+    total now, pending into innings 2, or onto the first-innings
+    total / target) — so undo, transfer, live publish and the PDF
+    all follow from popping / replaying this one event. If the
+    award takes the chasing side to the target, the match ends. */
+function applyPenaltyRuns() {
+  if (!match || match.phase !== "live" || !ui.pen) return;
+  var current = currentInn(derivedNow());
+  if (!current || current.complete) return;
+  var team = ui.pen.team === "B" ? "B" : "A";
+  var runs = parseInt(ui.pen.runs, 10);
+  if (!isFinite(runs) || runs < 1 || runs > 100) {
+    ui.pen.error = "Penalty runs must be between 1 and 100.";
+    render(); return;
+  }
+  var reason = (ui.pen.reason || "").trim().slice(0, 120);
+  var next = cloneState(match);
+  var inn = next.innings[next.innings.length - 1];
+  if (!inn) return;
+  var ev = { type: "penaltyRuns", team: team, runs: runs,
+    ts: new Date().toISOString() };
+  if (reason) ev.reason = reason;
+  inn.events.push(ev);
+  var d = deriveMatch(next);
+  if (d.matchComplete) {
+    next.phase = "finished";
+    next.result = d.result;
+    next.ended = null;
+  } else if (currentInn(d) && currentInn(d).complete) {
+    next.phase = "inningsBreak";
+  }
+  ui.pen = null;
+  ui.sheet = { kind: "none" };
+  haptic(HAPTIC.popup);
+  showToast("\u2696\uFE0F " + runs + " penalty run" +
+    (runs === 1 ? "" : "s") + " awarded to " +
+    teamName(next, team) + ".");
+  update(next); // autosaves + republishes live JSON
+}
+
 function applySwapStrike() {
   var current = currentInn(derivedNow());
   if (!current || match.phase !== "live" || current.complete ||
@@ -9035,7 +9322,7 @@ function undo() {
   } else if (popped.type === "retireBowler") {
     if (popped.replacement) next.currentBowler = popped.name;
   } else if (popped.type === "retireBatsman" || popped.type === "swapStrike" ||
-      popped.type === "declareInnings") {
+      popped.type === "declareInnings" || popped.type === "penaltyRuns") {
     // Bowler unchanged.
   } else {
     var d = deriveMatch(next);
@@ -9069,6 +9356,14 @@ function startSecondInnings(s, ns, bw) {
   });
   next.currentBowler = bw;
   next.phase = "live";
+  /* Penalty runs carried in can already reach the target: the
+     chase is won before a ball is bowled. */
+  var dStart = deriveMatch(next);
+  if (dStart.matchComplete) {
+    next.phase = "finished";
+    next.result = dStart.result;
+    next.ended = null;
+  }
   ensureRegisteredPlayers([s, ns, bw]);
   registerPlayer(next, battingTeam, s);
   registerPlayer(next, battingTeam, ns);
@@ -10687,7 +10982,13 @@ function scorebugHtml(d, current) {
   var sub;
   if (current.number === 1) {
     sub = "Innings 1 · CRR " + d.runRate.toFixed(2) +
-      " · extras " + current.extras.total;
+      " · extras " + current.extras.total +
+      (current.extras.penalty
+        ? " (penalty " + current.extras.penalty + ")" : "") +
+      (current.pendingPenaltyRuns
+        ? " · " + current.pendingPenaltyRuns + " penalty to " +
+          teamName(state, current.pendingPenaltyTeam) + " when they bat"
+        : "");
   } else if (d.matchComplete) {
     sub = d.result || "";
   } else {
@@ -10695,7 +10996,9 @@ function scorebugHtml(d, current) {
       " · need " + Math.max(0, (d.target || 0) - current.runs) +
       " off " + (d.ballsRemaining || 0) + " balls · RRR " +
       (d.requiredRunRate != null ? d.requiredRunRate.toFixed(2) : "—") +
-      " · CRR " + d.runRate.toFixed(2);
+      " · CRR " + d.runRate.toFixed(2) +
+      (current.extras.penalty
+        ? " · penalty " + current.extras.penalty : "");
   }
   h += '<p class="sub tnum">' + esc(sub) + "</p>";
   var dlsLine = dlsLineText(state, d, current);
@@ -10706,7 +11009,13 @@ function scorebugHtml(d, current) {
       (current.declared ? " — " + esc(teamName(state, current.battingTeam)) + " declared" : "") +
       " — " + esc(teamName(state, otherTeam(current.battingTeam))) + " need " +
       (d.target !== null ? d.target : current.runs + 1) + " to win" +
-      (d.dls && d.dls.active ? " (DLS revised target)" : "") + ".</p>";
+      (d.dls && d.dls.active ? " (DLS revised target)" : "") + "." +
+      (current.pendingPenaltyRuns
+        ? " They start on " + current.pendingPenaltyRuns +
+          "/0 with penalty runs, so " +
+          Math.max(0, (d.target !== null ? d.target : current.runs + 1) -
+            current.pendingPenaltyRuns) + " more to win."
+        : "") + "</p>";
   }
   if (state.phase === "finished" && d.result) {
     h += '<p class="result">' + esc(d.result) + "</p>";
@@ -10771,7 +11080,7 @@ function scoringPadHtml(current, totalEvents) {
   if (current.freeHit) {
     h += '<p class="freehit-note">Free hit — the batsman can only be run out on this ball.</p>';
   }
-  /* Retire actions up front, directly above the keypad and
+  /* Retire + penalty actions up front, directly above the keypad and
      under the batsmen/bowler line — not buried below the pad.
      Same fixed-height row on every ball, so nothing jumps. */
   h += '<div class="retire-row">' +
@@ -10780,7 +11089,10 @@ function scoringPadHtml(current, totalEvents) {
     '"><span aria-hidden="true">🏥</span> Retire batsman</button>' +
     '<button type="button" class="retire-btn" data-act="sheet" data-sheet="retire" data-retire="bowler" ' +
     'aria-label="Retire bowler — ' + esc(match.currentBowler || "") +
-    '"><span aria-hidden="true">🏥</span> Retire bowler</button></div>';
+    '"><span aria-hidden="true">🏥</span> Retire bowler</button>' +
+    '<button type="button" class="penalty-btn" data-act="sheet" data-sheet="penalty" ' +
+    'aria-label="Penalty runs — award penalty runs to either team" ' +
+    'aria-haspopup="dialog"><span aria-hidden="true">\u2696\uFE0F</span> Penalty runs</button></div>';
   h += '<div class="runs">' +
     [0, 1, 2, 3].map(function (r) {
       return '<button type="button" class="run-btn tnum" data-act="ball" data-runs="' + r +
@@ -10797,7 +11109,8 @@ function scoringPadHtml(current, totalEvents) {
   h += '<div class="row3">' +
     '<button type="button" class="wicket-btn" data-act="sheet" data-sheet="wicket">WICKET</button>' +
     '<button type="button" class="plain-btn" data-act="sheet" data-sheet="custom">Overthrow / 7+…</button>' +
-    '<button type="button" class="plain-btn" data-act="undo"' +
+    '<button type="button" class="plain-btn" data-act="undo" ' +
+    'aria-label="Undo last ball or penalty award"' +
     (totalEvents > 0 ? "" : " disabled") + ">↩ Undo ball</button></div>";
   h += "</section>";
   return h;
@@ -11078,6 +11391,13 @@ function secondInningsHtml(current) {
   var h = '<section class="card" style="margin-top:16px;padding-top:14px;padding-bottom:16px">' +
     '<h2 style="font-size:18px">' + esc(teamName(state, battingTeam)) + " need " + target +
     " off " + Math.round(alloc2 * 6) + " balls</h2>" +
+    (current.pendingPenaltyRuns
+      ? '<p class="small tnum" style="margin:4px 0 0;font-weight:700">\u2696\uFE0F ' +
+        esc(teamName(state, battingTeam)) + " start on " +
+        current.pendingPenaltyRuns + "/0 with penalty runs \u2014 " +
+        Math.max(0, target - current.pendingPenaltyRuns) +
+        " more needed.</p>"
+      : "") +
     (d.dls && d.dls.active
       ? '<p class="small tnum" style="margin:4px 0 0;font-weight:700">🌧️ DLS revised target' +
         " (originally " + d.dls.originalTarget + ") · " +
@@ -11334,7 +11654,7 @@ function buildMatchPdfBlob() {
   }
 
   // Scorecards
-  d.innings.forEach(function (inn) {
+  d.innings.forEach(function (inn, innIdx) {
     heading(teamName(state, inn.battingTeam) + " innings  " + inn.runs +
       "/" + inn.wickets + (inn.declared ? " dec" : "") +
       " (" + inn.oversText + " ov)");
@@ -11362,7 +11682,12 @@ function buildMatchPdfBlob() {
     y -= 2;
     wrapped("Extras " + inn.extras.total + " (wd " + inn.extras.wides +
       ", nb " + inn.extras.noBalls + ", b " + inn.extras.byes +
-      ", lb " + inn.extras.legByes + ")", 9.5, false, 0.35, 100, 13);
+      ", lb " + inn.extras.legByes +
+      (inn.extras.penalty ? ", penalty " + inn.extras.penalty : "") +
+      ")", 9.5, false, 0.35, 100, 13);
+    penaltyNoteLines(state, innIdx).forEach(function (line) {
+      wrapped("Penalty: " + line, 9.5, false, 0.35, 100, 13);
+    });
     if (inn.fallOfWickets.length) {
       wrapped("Fall of wickets: " + inn.fallOfWickets.map(function (f) {
         return f.wicket + "-" + f.score + " (" + f.name + ", " + f.over + " ov)";
@@ -11786,10 +12111,32 @@ function overTimesListHtml(inn, showSummary) {
   return h;
 }
 
+/** Plain-text penalty award lines for one innings' log, with where
+    the runs land — shared by the scorecard and the PDF. */
+function penaltyNoteLines(state, innIdx) {
+  var inn = state.innings[innIdx];
+  if (!inn) return [];
+  var lines = [];
+  (inn.events || []).forEach(function (ev) {
+    var n = penaltyRunsOf(ev);
+    if (!n) return;
+    var team = penaltyTeamOf(ev, inn);
+    var line = n + " penalty run" + (n === 1 ? "" : "s") +
+      " awarded to " + teamName(state, team) +
+      (ev.reason ? " (" + ev.reason + ")" : "");
+    if (team === inn.battingTeam) line += " \u2014 in the total above.";
+    else if (innIdx === 0)
+      line += " \u2014 added to their total when they bat.";
+    else line += " \u2014 added to their first-innings total (target).";
+    lines.push(line);
+  });
+  return lines;
+}
+
 function scorecardHtml(d) {
   var state = match;
   var h = '<div class="card-stack">';
-  d.innings.forEach(function (inn) {
+  d.innings.forEach(function (inn, innIdx) {
     h += '<section class="card" style="padding-top:12px;padding-bottom:12px">' +
       '<h2 style="font-size:18px">' + esc(teamName(state, inn.battingTeam)) + " innings " +
       '<span class="tnum">' + inn.runs + "/" + inn.wickets + (inn.declared ? " dec" : "") + "</span> " +
@@ -11811,7 +12158,11 @@ function scorecardHtml(d) {
           "</td></tr>";
       }).join("") + "</tbody></table></div>" +
       '<p class="tnum small dim">Extras ' + inn.extras.total + " (wd " + inn.extras.wides +
-      ", nb " + inn.extras.noBalls + ", b " + inn.extras.byes + ", lb " + inn.extras.legByes + ")</p>";
+      ", nb " + inn.extras.noBalls + ", b " + inn.extras.byes + ", lb " + inn.extras.legByes +
+      (inn.extras.penalty ? ", penalty " + inn.extras.penalty : "") + ")</p>" +
+      penaltyNoteLines(state, innIdx).map(function (line) {
+        return '<p class="tnum small dim">\u2696\uFE0F ' + esc(line) + "</p>";
+      }).join("");
     if (inn.fallOfWickets.length > 0) {
       h += '<p class="tnum small dim">Fall of wickets: ' +
         inn.fallOfWickets.map(function (f) {
@@ -12819,6 +13170,110 @@ function extrasSheetHtml(kind) {
   return sheetShell(cfg.title, body);
 }
 
+/** Penalty runs sheet: which team, how many (default 5, chips
+    1-10 or a custom number), optional reason. The explanation
+    follows the selected team so the scorer sees exactly where
+    the runs land before recording. */
+function penaltySheetHtml() {
+  var state = match;
+  if (!state) return "";
+  var current = currentInn(derivedNow());
+  if (!current) return "";
+  if (!ui.pen) {
+    ui.pen = { team: current.battingTeam, runs: "5", reason: "",
+      error: "" };
+  }
+  var pen = ui.pen;
+  if (pen.team !== "A" && pen.team !== "B")
+    pen.team = current.battingTeam;
+  var n = parseInt(pen.runs, 10);
+  var valid = isFinite(n) && n >= 1 && n <= 100;
+  var runsLabel = valid ? n : "\u2014";
+  var battingName = teamName(state, current.battingTeam);
+  var fieldingName = teamName(state, current.bowlingTeam);
+  var chosenName = teamName(state, pen.team);
+  var explain;
+  if (pen.team === current.battingTeam) {
+    explain = "Added straight to " + chosenName + "'s total now " +
+      "(" + current.runs + " \u2192 " +
+      (current.runs + (valid ? n : 0)) + "/" + current.wickets +
+      "). Shown as Penalty in extras \u2014 not credited to the " +
+      "batsman, not charged to the bowler, not a legal ball, " +
+      "and strike does not change.";
+    if (current.number === 2) {
+      var d = derivedNow();
+      if (d.target !== null && valid && current.runs + n >= d.target)
+        explain += " That reaches the target \u2014 " + chosenName +
+          " win the match.";
+    }
+  } else if (current.number === 1) {
+    explain = chosenName + " are fielding, so the runs are added " +
+      "to their total when they bat \u2014 they start innings 2 " +
+      "on " + ((current.pendingPenaltyRuns || 0) + (valid ? n : 0)) +
+      "/0, shown as Penalty in their extras. " + battingName +
+      "'s score does not change.";
+  } else {
+    var d2 = derivedNow();
+    explain = chosenName + " batted first, so the runs are added " +
+      "to their first-innings total and the target rises" +
+      (d2.target !== null && valid
+        ? " from " + d2.target + " to " + (d2.target + n) : "") +
+      (d2.dls && d2.dls.active
+        ? " (DLS par/target recalculated)" : "") +
+      ". " + battingName + "'s score does not change.";
+  }
+  function teamBtn(team, role) {
+    var on = pen.team === team;
+    return '<button type="button" class="opt-btn' + (on ? " on" : "") +
+      '" data-act="pen-team" data-team="' + team +
+      '" aria-pressed="' + on + '">' +
+      esc(teamName(state, team)) +
+      '<span class="sub">' + role + "</span></button>";
+  }
+  var body = '<p class="small dim">Penalty runs (usually 5) go to ' +
+    "the team total only \u2014 never to a batsman or bowler.</p>" +
+    '<p class="pick-label">Award to</p><div class="opt-grid">' +
+    teamBtn(current.battingTeam, "Batting") +
+    teamBtn(current.bowlingTeam, "Fielding") + "</div>" +
+    '<p class="pick-label">Runs <span class="dim">\u2014 tap or ' +
+    "type a custom number</span></p>" +
+    '<div class="chips">' +
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (q) {
+      return '<button type="button" class="chip tnum' +
+        (pen.runs === String(q) ? " on" : "") +
+        '" data-act="pen-runs" data-n="' + q +
+        '" aria-pressed="' + (pen.runs === String(q)) +
+        '" aria-label="' + q + " penalty run" + (q === 1 ? "" : "s") +
+        '">' + q + "</button>";
+    }).join("") + "</div>" +
+    '<div class="name-field"><label for="pen-runs-input">Custom ' +
+    'runs</label><input type="text" class="text-input tnum" ' +
+    'id="pen-runs-input" name="csk-penalty-x" data-field="pen.runs" ' +
+    'inputmode="numeric" value="' + esc(pen.runs) +
+    '" autocomplete="off" autocorrect="off" autocapitalize="none" ' +
+    'spellcheck="false" enterkeyhint="next" data-lpignore="true" ' +
+    'data-1p-ignore="true" data-form-type="other"></div>' +
+    '<div class="name-field"><label for="pen-reason">Reason ' +
+    '(optional)</label><input type="text" class="text-input" ' +
+    'id="pen-reason" name="csk-penalty-reason-x" ' +
+    'data-field="pen.reason" value="' + esc(pen.reason || "") +
+    '" placeholder="e.g. slow over rate, ball tampering" ' +
+    'autocomplete="off" enterkeyhint="done" data-lpignore="true" ' +
+    'data-1p-ignore="true"></div>' +
+    '<p class="small" data-pen-preview style="margin:12px 0 0">' +
+    esc(explain) + "</p>" +
+    (pen.error ? '<p class="err" role="alert">' + esc(pen.error) +
+      "</p>" : "") +
+    '<button type="button" class="btn btn-gold btn-block" ' +
+    'data-act="pen-confirm" style="margin-top:16px;padding:14px;' +
+    'font-size:17px"' + (valid ? "" : " disabled") +
+    ">Award " + runsLabel + " penalty run" +
+    (n === 1 ? "" : "s") + " to " + esc(chosenName) + "</button>" +
+    '<button type="button" class="btn btn-ghost btn-block" ' +
+    'data-act="sheet-close" style="margin-top:8px">Cancel</button>';
+  return sheetShell("Penalty runs", body);
+}
+
 function customSheetHtml() {
   var n = parseInt(ui.customRuns, 10);
   var valid = isFinite(n) && n >= 0 && n <= 20;
@@ -13403,13 +13858,25 @@ function declareSheetHtml() {
     " (" + cur.oversText + "/" + fmtAllocOvers(cur.allocOvers) + " ov) · innings " +
     cur.number + "</p>";
   if (cur.number === 1) {
+    var declareTarget = d.target !== null ? d.target : cur.runs + 1;
+    var stillNeeded = Math.max(0,
+      declareTarget - (cur.pendingPenaltyRuns || 0));
     body += '<p class="small dim">Declaring closes this innings right now at ' +
       cur.runs + "/" + cur.wickets + ". " +
-      esc(teamName(state, cur.bowlingTeam)) + " will need " +
-      (d.target !== null ? d.target : cur.runs + 1) +
-      " to win, with " + fmtAllocOvers(inningsAllocOvers(state, 2)) +
+      esc(teamName(state, cur.bowlingTeam)) + "'s target will be " +
+      declareTarget + ", with " +
+      fmtAllocOvers(inningsAllocOvers(state, 2)) +
       " overs to chase" +
       (d.dls && d.dls.active ? " (DLS revised target)" : "") + ". " +
+      (cur.pendingPenaltyRuns
+        ? "They start on " + cur.pendingPenaltyRuns +
+          "/0 with penalty runs, so " +
+          (stillNeeded > 0
+            ? stillNeeded + " more run" + (stillNeeded === 1 ? "" : "s") +
+              " needed. "
+            : "no further runs are required \u2014 they win as soon " +
+              "as innings 2 starts. ")
+        : "") +
       "The not-out batsmen stay not out.</p>";
   } else {
     var first = d.innings[0];
@@ -13752,6 +14219,7 @@ function sheetHtml() {
     case "wide": case "noball": case "bye": case "legbye":
       return extrasSheetHtml(ui.sheet.kind);
     case "custom": return customSheetHtml();
+    case "penalty": return penaltySheetHtml();
     case "wicket": return wicketSheetHtml();
     case "bowler": return bowlerSheetHtml();
     case "retire": return retireSheetHtml();
@@ -13958,6 +14426,21 @@ document.addEventListener("input", function (e) {
     if (btn) {
       btn.disabled = !valid;
       btn.textContent = "Record " + (valid ? n : "—") + " runs";
+    }
+    return;
+  }
+  if (field === "pen.runs") {
+    /* Keep focus in the field: refresh only the record button.
+       The explanation/preview refreshes on the next render
+       (team tap, chip tap, or recording). */
+    var penBtn = $('[data-act="pen-confirm"]');
+    var pn = parseInt(e.target.value, 10);
+    var penValid = isFinite(pn) && pn >= 1 && pn <= 100;
+    if (penBtn && ui.pen && match) {
+      penBtn.disabled = !penValid;
+      penBtn.textContent = "Award " + (penValid ? pn : "\u2014") +
+        " penalty run" + (pn === 1 ? "" : "s") + " to " +
+        teamName(match, ui.pen.team);
     }
     return;
   }
@@ -14480,6 +14963,7 @@ document.addEventListener("click", function (e) {
      checking), every scoring action is refused on this phone. */
   var scoringActs = ["ball", "swap-strike", "undo", "sheet",
     "extras-record", "extras-wicket", "custom-record", "wk-confirm",
+    "pen-team", "pen-runs", "pen-confirm",
     "ret-confirm-batsman", "ret-confirm-bowler", "retire-bowler-mark",
     "nb-pick", "nb-confirm", "open-bowler", "si-start", "open-declare",
     "declare-confirm", "open-end", "end-confirm", "resume-match",
@@ -15037,6 +15521,12 @@ document.addEventListener("click", function (e) {
         ui.sheet = { kind: "retire" }; render();
       }
       else if (kind === "custom") { ui.customRuns = "5"; ui.sheet = { kind: "custom" }; render(); }
+      else if (kind === "penalty") {
+        var curPen = currentInn(derivedNow());
+        ui.pen = { team: curPen ? curPen.battingTeam : "A",
+          runs: "5", reason: "", error: "" };
+        ui.sheet = { kind: "penalty" }; render();
+      }
       else {
         ui.extrasSel = kind === "wide" || kind === "noball" ? 0 : 1;
         ui.sheet = { kind: kind }; render();
@@ -15105,6 +15595,15 @@ document.addEventListener("click", function (e) {
         overthrow: oc });
       break;
     }
+    case "pen-team":
+      if (ui.pen) { ui.pen.team = el.getAttribute("data-team");
+        ui.pen.error = ""; render(); }
+      break;
+    case "pen-runs":
+      if (ui.pen) { ui.pen.runs = el.getAttribute("data-n");
+        ui.pen.error = ""; render(); }
+      break;
+    case "pen-confirm": applyPenaltyRuns(); break;
     case "wk-type": ui.wk.type = el.getAttribute("data-type"); ui.wk.error = ""; render(); break;
     case "wk-out": ui.wk.outName = el.getAttribute("data-name"); render(); break;
     case "wk-runs":
