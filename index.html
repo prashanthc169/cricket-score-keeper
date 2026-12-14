@@ -317,9 +317,10 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
   padding:4px 6px;font-size:14px;font-weight:800;background:var(--pitch-2)}
 .ball-pill.w{background:var(--wicket);color:#fff}
 .ball-pill.b{background:var(--gold);color:#231a04}
-.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;border-radius:999px;background:var(--surface-2);
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;border-radius:999px;background:var(--surface-2);
   padding:4px;margin-top:16px}
-.tabs button{border-radius:999px;padding:10px 2px;font-size:14px;font-family:var(--font-display);font-weight:800;color:var(--dim);min-height:44px}
+.tabs button{border-radius:999px;padding:10px 2px;font-size:clamp(12.5px,3.6vw,14px);font-family:var(--font-display);font-weight:800;color:var(--dim);min-height:44px;
+  min-width:0;white-space:nowrap}
 .tabs button.on{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .pad{margin-top:16px}
 .pad .freehit-note{background:var(--gold);color:#231a04;border-radius:var(--radius);padding:8px 12px;
@@ -662,7 +663,7 @@ td,th{overflow-wrap:anywhere}
   .pitch{padding:14px 12px}
   .hero{padding:18px 14px}
   .topbar h1{font-size:17px}
-  .tabs button{font-size:14px;padding-left:2px;padding-right:2px}
+  .tabs button{font-size:12.5px;padding-left:1px;padding-right:1px}
   .btn{padding-left:14px;padding-right:14px}
   .stepper{gap:8px}
   .stepper .lbl{min-width:0}
@@ -1379,7 +1380,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.28";
+var APP_VERSION = "v2.29";
 var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -3474,11 +3475,60 @@ function eventTs(e, index) {
   return e.ts || new Date(index * 1000).toISOString();
 }
 
+/* First-innings score/wickets at the end of each completed over,
+   replayed from the event log (batting-side penalty runs and
+   retired-out wickets included), plus the final total for a
+   first innings that ended mid-over (all out / declared). The
+   second-innings end-of-over commentary compares the chase
+   against this same-stage snapshot. Penalty runs awarded to the
+   chasing side while it fielded are NOT in here — they were
+   never part of the first innings score; they sit in the chase
+   total the comparison is measured from. */
+function firstInningsStageSnapshots(state) {
+  var inn = state && state.innings ? state.innings[0] : null;
+  var byOver = {};
+  var runs = 0, wickets = 0, legal = 0;
+  if (inn) {
+    (inn.events || []).forEach(function (ev) {
+      if (!ev) return;
+      if (ev.type === "penaltyRuns") {
+        if (penaltyTeamOf(ev, inn) === inn.battingTeam)
+          runs += penaltyRunsOf(ev);
+        return;
+      }
+      if (ev.type === "retireBatsman") {
+        if (ev.mode === "out") wickets += 1;
+        return;
+      }
+      if (ev.type === "declareInnings") {
+        if (ev.runs != null) runs = ev.runs;
+        if (ev.wickets != null) wickets = ev.wickets;
+        return;
+      }
+      if (ev.type) return; // swap / retire bowler / config: not a ball
+      runs += ballTeamRuns(ev);
+      if (ev.wicket) wickets += 1;
+      if (isLegalBall(ev)) {
+        legal += 1;
+        if (legal % 6 === 0)
+          byOver[legal / 6] = { runs: runs, wickets: wickets, legal: legal };
+      }
+    });
+  }
+  return {
+    byOver: byOver,
+    final: { runs: runs, wickets: wickets, legal: legal },
+  };
+}
+
 function buildCommentary(state) {
   var entries = [];
   var lastEvent = null;
   var d = deriveMatch(state);
   var globalIndex = 0;
+  /* Same-stage first-innings snapshots for the chase comparison
+     at the end of each second-innings over. */
+  var firstStage = firstInningsStageSnapshots(state);
 
   /* The toss is the match's first event: until a ball is bowled it is
      the lastEvent, so the live page can announce it (coin sound +
@@ -3874,8 +3924,59 @@ function buildCommentary(state) {
         if (targetRuns !== null) {
           var needEnd = targetRuns - runs;
           var leftEnd = Math.round(inningsAllocOvers(state, 2) * 6) - legal;
+          /* Second innings: compare with the first innings at the
+             same stage — their score/wickets after this many
+             overs, whether the chase is ahead or behind on runs,
+             and the wickets-in-hand difference — then the need
+             and required rate. If the first innings ended before
+             this over (all out / declared mid-over), compare
+             against the total they finished on instead. */
+          if (innIdx === 1 && state.innings[0]) {
+            var overNo = legal / 6;
+            var snap = firstStage.byOver[overNo] || null;
+            var snapFinished = false;
+            if (!snap && d.innings[0] && d.innings[0].complete &&
+                legal > firstStage.final.legal) {
+              snap = firstStage.final;
+              snapFinished = true;
+            }
+            if (snap) {
+              var firstTeam = teamName(state, state.innings[0].battingTeam);
+              var runDiff = runs - snap.runs;
+              var maxWkts = Math.max(1,
+                (Number(state.playersPerTeam) || 11) - 1);
+              var handDiff = (maxWkts - wickets) -
+                (maxWkts - snap.wickets);
+              var handNow = maxWkts - wickets;
+              overText += " \uD83D\uDCCA Comparison: " +
+                (snapFinished
+                  ? firstTeam + " had finished on " + snap.runs + "/" +
+                    snap.wickets + " in " + oversText(snap.legal) +
+                    " overs"
+                  : "after " + overNo + " over" +
+                    (overNo === 1 ? "" : "s") + " " + firstTeam +
+                    " were " + snap.runs + "/" + snap.wickets) +
+                " \u2014 " + batting + " are " +
+                (runDiff > 0
+                  ? runDiff + " run" + (runDiff === 1 ? "" : "s") + " ahead"
+                  : runDiff < 0
+                    ? (-runDiff) + " run" + (runDiff === -1 ? "" : "s") +
+                      " behind"
+                    : "level on runs") +
+                ", with " +
+                (handDiff > 0
+                  ? handDiff + " more wicket" +
+                    (handDiff === 1 ? "" : "s") + " in hand"
+                  : handDiff < 0
+                    ? (-handDiff) + " fewer wicket" +
+                      (handDiff === -1 ? "" : "s") + " in hand"
+                    : "the same wickets in hand (" + handNow + ")") +
+                ".";
+            }
+          }
           if (needEnd > 0 && leftEnd > 0) {
             overText += " Need " + needEnd + " off " + leftEnd +
+              " ball" + (leftEnd === 1 ? "" : "s") +
               " (RRR " + (needEnd / leftEnd * 6).toFixed(2) + ").";
           }
         } else if (wpNow.projectedScore != null) {
