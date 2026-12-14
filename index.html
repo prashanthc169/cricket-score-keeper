@@ -363,6 +363,25 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
 .declare-btn{width:100%;margin-top:16px;border:1px solid var(--accent);border-radius:var(--radius);
   padding:14px;font-family:var(--font-display);font-weight:800;color:var(--accent);
   background:var(--surface);min-height:52px}
+.finish-match-btn{width:100%;margin-top:16px;padding:16px;font-size:18px}
+.finish-bar{display:flex;align-items:center;gap:12px;margin-top:12px;
+  border:2px solid var(--accent);border-radius:var(--radius);
+  background:var(--surface);padding:10px 12px}
+.finish-bar span{flex:1;min-width:0;font-family:var(--font-display);
+  font-weight:800}
+.finish-bar .btn{flex-shrink:0;min-height:48px;padding:10px 18px;
+  font-size:16px}
+/* Score tab already has the big End match button in the result
+   card; wide screens always show that card. The bar is for the
+   Scorecard / Stats / Analysis tabs on narrow screens, where the
+   result card (pane-controls) is hidden. Tabletop foldables
+   re-enable it below (their tabs hide pane-controls too). */
+@media (max-width:699px){
+  .match-wrap[data-tab="score"] .finish-bar{display:none}
+}
+@media (min-width:700px){
+  .finish-bar{display:none}
+}
 .settings-btn{width:100%;margin-top:16px;border:2px solid var(--gold);border-radius:var(--radius);
   padding:14px;font-family:var(--font-display);font-weight:800;color:var(--text);
   background:var(--surface);min-height:52px}
@@ -781,6 +800,8 @@ td,th{overflow-wrap:anywhere}
   .match-wrap[data-tab="analysis"] .stats-stack{display:none}
   .sheet{max-height:min(60dvh,var(--vv-height,100dvh));
     max-height:min(env(viewport-segment-height 0 1),var(--vv-height,100dvh))}
+  .match-wrap .finish-bar{display:flex}
+  .match-wrap[data-tab="score"] .finish-bar{display:none}
 }
 
 /* ================================================================
@@ -1256,6 +1277,13 @@ html.kb-open .sheet-wicket.wk-roomy .pick-chips{
 .menu-btn:active{filter:brightness(.94)}
 .match-tiles{list-style:none;margin:12px 0 0;padding:0;
   display:flex;flex-direction:column;gap:10px}
+.match-tile-row{display:flex;gap:8px;align-items:stretch}
+.match-tile-row .match-tile{flex:1;min-width:0}
+.tile-menu-btn{flex-shrink:0;width:48px;min-height:48px;
+  border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--surface);color:var(--dim);
+  font-size:22px;font-weight:900;line-height:1}
+.tile-menu-btn:active{filter:brightness(.94)}
 .match-tile{display:block;width:100%;text-align:left;
   border:1px solid var(--border);border-radius:var(--radius);
   background:var(--surface-2);padding:14px 16px;min-height:44px}
@@ -1305,7 +1333,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.21";
+var APP_VERSION = "v2.22";
 var APP_VERSION_DATE = "Dec 13, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -4086,6 +4114,7 @@ function liveStateJson(state) {
     },
     penaltyAwards: penaltyAwards(state),
     result: d.result,
+    finalizedAt: state.finalizedAt || null,
     endedEarly: state.ended ? {
       reason: state.ended.reason,
       note: state.ended.note || "",
@@ -4245,6 +4274,10 @@ function normalizeMatchState(value) {
     value.result = null;
   if (!isPlainObject(value.ended))
     value.ended = null;
+  /* Set only when the scorer taps End match on the completed
+     match (finalize + release + home); cleared on any reopen. */
+  if (typeof value.finalizedAt !== "string" || !value.finalizedAt)
+    value.finalizedAt = null;
   // Per-match live ID: keep only the canonical 6-char form; anything
   // else is dropped and a fresh ID is minted when the match loads.
   if (!/^[a-z0-9]{6}$/.test(value.matchId || ""))
@@ -4670,7 +4703,7 @@ function restoreUiSnapshot(snap) {
   var kind = isPlainObject(snap.sheet) ? snap.sheet.kind : "none";
   var kinds = ["none", "wide", "noball", "bye", "legbye", "custom",
     "wicket", "bowler", "retire", "penalty", "declare", "end", "transfer",
-    "share", "shot", "settings"];
+    "share", "shot", "settings", "deleteMatch"];
   ui.sheet = { kind: kinds.indexOf(kind) !== -1 ? kind : "none" };
   restoreTransferSheet = ui.sheet.kind === "transfer";
   ui.confirmNew = !!snap.confirmNew;
@@ -4723,7 +4756,8 @@ function restoreUiSnapshot(snap) {
   if (ui.sheet.kind === "settings" && !ui.cfg) ui.sheet = { kind: "none" };
   if (ui.view === "wizard" && !ui.wiz) ui.view = "home";
   if (ui.view === "match" && !match) ui.view = "home";
-  if (ui.view !== "match") ui.sheet = { kind: "none" };
+  if (ui.view !== "match" && ui.sheet.kind !== "deleteMatch")
+    ui.sheet = { kind: "none" };
 }
 
 function stateEnvelope() {
@@ -5835,6 +5869,18 @@ function pollScorerLock() {
       }
       return;
     }
+    if (payload && payload.deleted) {
+      /* Admin deleted this match and cleared its live tab. */
+      markDirectoryDeleted(matchId);
+      markArchiveStatus(matchId, "deleted", {
+        teamA: (payload.match || {}).teamA || "",
+        teamB: (payload.match || {}).teamB || "",
+      });
+      applyMatchTombstones();
+      saveLocal();
+      render();
+      return;
+    }
     var lock = payload && isPlainObject(payload.scorerLock)
       ? payload.scorerLock : null;
     if (!lock || !lock.id) {
@@ -5857,7 +5903,9 @@ function pollScorerLock() {
         if (prevMode !== "released") {
           setLockMode(matchId, "released", lock.id, heartbeat, mine);
           if (!mine) {
-            showToast("✋ Scoring handed back — tap Resume scoring.");
+            showToast(match && match.phase === "finished"
+              ? "🏁 Match ended — final result above."
+              : "✋ Scoring handed back — tap Resume scoring.");
           }
         } else {
           scorerLock.heartbeat = heartbeat;
@@ -5947,14 +5995,20 @@ function lockBannerHtml() {
       "match before the keypad unlocks.</p></section>";
   }
   if (scorerLock.mode === "released") {
+    var finishedMatch = match && match.phase === "finished";
     return '<section class="lock-banner" role="status">' +
-      "<h2>✋ Scoring handed back</h2>" +
-      "<p>" + (scorerLock.handedBack
-        ? "You ended scoring on this phone. The score above is the " +
-          "latest — resume anytime to take the scorebook back."
-        : "The other scorer has ended scoring. The score above is " +
-          "up to date — resume to continue from exactly here.") +
-      "</p>" +
+      (finishedMatch
+        ? "<h2>🏁 Match ended — scoring released</h2>" +
+          "<p>The final result above stands. Ended by mistake? " +
+          "Resume scoring, then undo the last ball or resume the " +
+          "match below to reopen it.</p>"
+        : "<h2>✋ Scoring handed back</h2>" +
+          "<p>" + (scorerLock.handedBack
+            ? "You ended scoring on this phone. The score above is the " +
+              "latest — resume anytime to take the scorebook back."
+            : "The other scorer has ended scoring. The score above is " +
+              "up to date — resume to continue from exactly here.") +
+          "</p>") +
       (scorerLock.remoteSummary
         ? '<p class="lock-meta tnum">' + esc(scorerLock.remoteSummary) +
           (lockAgoText() ? " · " + lockAgoText() : "") + "</p>" : "") +
@@ -7120,7 +7174,8 @@ function loadAdmins() {
     var active = document.activeElement;
     var typing = active && active.getAttribute &&
       active.getAttribute("data-field");
-    if (!typing && ui.view === "players") render();
+    if (!typing && (ui.view === "players" ||
+        ui.sheet.kind === "deleteMatch")) render();
     flushSyncQueue();
     return true;
   });
@@ -7429,10 +7484,11 @@ function flushSyncQueue() {
         })
         .catch(function () { failSyncEntry(entry); });
     });
-  } else { /* archive: immutable snapshot for one match */
+  } else { /* archive snapshot, or live-tab clear on delete */
     bridgePost(entry.key, entry.state || "{}")
       .then(function () {
-        var archive = archiveCache[entry.key.replace(/^arc-/, "")];
+        var archive = entry.kind === "archive"
+          ? archiveCache[entry.key.replace(/^arc-/, "")] : null;
         var sentAt = "";
         try {
           sentAt = JSON.parse(entry.state || "{}").updatedAt || "";
@@ -7737,6 +7793,11 @@ function upsertDirectoryEntry(entry, force) {
  *  every scoring change; the sheet write itself is throttled. */
 function noteDirectoryMatch(state, force) {
   if (!state || !state.matchId) return;
+  var existingEntry = null;
+  matchDirectory.forEach(function (e) {
+    if (e.matchId === state.matchId) existingEntry = e;
+  });
+  if (existingEntry && existingEntry.deleted) return; // tombstone wins
   var meta = matchMeta[state.matchId] || {};
   var summary = "";
   try { summary = matchSummaryLine(state); } catch (e) { summary = ""; }
@@ -7810,6 +7871,9 @@ function maybeArchiveMatch(state, opts) {
   ensureRegisteredPlayers(collectMatchNames(state), { silent: true });
   var archive = buildMatchArchive(state);
   var existing = archiveCache[state.matchId];
+  /* An admin-deleted match stays deleted: a stale copy on this
+     or another phone must never re-archive it into stats. */
+  if (existing && existing.status === "deleted") return;
   /* A newer reopened/deleted tombstone (from this or another
      phone) wins over a stale finished copy, unless this phone
      has just finished the match again. */
@@ -7846,9 +7910,32 @@ function maybeArchiveMatch(state, opts) {
 }
 /** A finished match was reopened (undo / resume) or deleted:
     its archive stops counting toward career stats everywhere. */
-function markArchiveStatus(matchId, status) {
+function markArchiveStatus(matchId, status, info) {
   var archive = archiveCache[matchId];
-  if (!archive || archive.status === status) return;
+  if (!archive) {
+    if (status !== "deleted") return;
+    /* No archive cached here (in-progress match, or finished
+       one this phone never fetched): still write a tombstone
+       archive + index entry so stats and other phones drop it. */
+    archive = {
+      matchId: matchId, status: "deleted",
+      date: (info && info.date) || "",
+      finishedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      result: (info && info.result) || "",
+      teamA: (info && info.teamA) || "",
+      teamB: (info && info.teamB) || "",
+      playerStats: [],
+    };
+    archiveCache[matchId] = archive;
+    upsertArchiveIndex(archive);
+    queueSync("archive", "arc-" + matchId,
+      JSON.stringify(archivePayload(archive)));
+    queueSync("index", "_index", null);
+    saveLocal();
+    return;
+  }
+  if (archive.status === status) return;
   archive.status = status;
   archive.updatedAt = new Date().toISOString();
   delete archive.syncedUpdatedAt;
@@ -7869,6 +7956,49 @@ function backfillArchives() {
   savedMatches.forEach(function (state) {
     if (state.phase === "finished") maybeArchiveMatch(state);
   });
+}
+
+/* Admin-deleted matches: tombstones in the directory, archive
+   index and archive cache. Other phones sync the deletion by
+   pruning their saved copy (and leaving the match screen). */
+function deletedMatchIds() {
+  var ids = {};
+  archiveIndex.forEach(function (e) {
+    if (e && e.status === "deleted") ids[e.matchId] = true;
+  });
+  Object.keys(archiveCache).forEach(function (id) {
+    if (archiveCache[id] && archiveCache[id].status === "deleted")
+      ids[id] = true;
+  });
+  matchDirectory.forEach(function (e) {
+    if (e && e.deleted) ids[e.matchId] = true;
+  });
+  return ids;
+}
+function applyMatchTombstones() {
+  var ids = deletedMatchIds();
+  var removed = 0;
+  savedMatches = savedMatches.filter(function (m) {
+    if (ids[m.matchId]) {
+      removed += 1;
+      delete matchMeta[m.matchId];
+      return false;
+    }
+    return true;
+  });
+  if (match && ids[match.matchId]) {
+    var gone = match;
+    match = sortedSavedMatches()[0] || null;
+    ui.view = "home";
+    ui.sheet = { kind: "none" };
+    ui.confirmDeleteId = "";
+    ui.notice = "\u{1F5D1} " + gone.teamA + " vs " + gone.teamB +
+      " was deleted by an admin \u2014 removed from All Fun " +
+      "Cricket matches, career stats and its live link.";
+    if (match) beginLockCheck();
+    else scorerLock.matchId = "";
+  }
+  return removed;
 }
 
 /* ------------------------------------------------- loading the backend */
@@ -7971,6 +8101,7 @@ function loadPlayerBackend() {
   }).then(function () {
     playerSync.loading = false;
     if (playerSync.status === "loading") setPlayerSync("synced");
+    applyMatchTombstones(); // admin deletions sync to this phone
     seedRegistryFromMatches();
     backfillArchives();
     seedMatchDirectory();
@@ -9073,6 +9204,7 @@ function applyBall(partial) {
     next.phase = "finished";
     next.result = d.result;
     next.ended = null;
+    next.finalizedAt = null;
   } else if (cur && cur.complete) {
     next.phase = "inningsBreak";
   } else if (
@@ -9161,6 +9293,7 @@ function applyRetireBatsman(name, mode, newBatsman) {
     next.phase = "finished";
     next.result = d.result;
     next.ended = null;
+    next.finalizedAt = null;
   } else if (currentInn(d) && currentInn(d).complete) {
     next.phase = "inningsBreak";
   }
@@ -9218,6 +9351,7 @@ function applyPenaltyRuns() {
     next.phase = "finished";
     next.result = d.result;
     next.ended = null;
+    next.finalizedAt = null;
   } else if (currentInn(d) && currentInn(d).complete) {
     next.phase = "inningsBreak";
   }
@@ -9277,6 +9411,7 @@ function applyDeclareInnings() {
     next.phase = "finished";
     next.result = d.result;
     next.ended = null;
+    next.finalizedAt = null;
   } else if (currentInn(d) && currentInn(d).complete) {
     next.phase = "inningsBreak";
   }
@@ -9297,6 +9432,7 @@ function undo() {
   next.phase = "live";
   next.result = null;
   next.ended = null;
+  next.finalizedAt = null;
   if (popped.type === "configChange" && popped.prev) {
     /* Undoing a settings change restores the exact prior config
        (allocations, DLS interruptions, bowler max, …). */
@@ -9363,6 +9499,7 @@ function startSecondInnings(s, ns, bw) {
     next.phase = "finished";
     next.result = dStart.result;
     next.ended = null;
+    next.finalizedAt = null;
   }
   ensureRegisteredPlayers([s, ns, bw]);
   registerPlayer(next, battingTeam, s);
@@ -9600,13 +9737,16 @@ function confirmSettings(closeNow) {
     next.phase = "finished";
     next.result = d.result;
     next.ended = null;
+    next.finalizedAt = null;
   } else if (cur && cur.complete && next.innings.length === 1) {
     next.phase = "inningsBreak";
     next.result = null;
+    next.finalizedAt = null;
   } else {
     next.phase = "live";
     next.result = null;
     next.ended = null;
+    next.finalizedAt = null;
     if (cur && !cur.complete && cur.balls > 0 && cur.balls % 6 === 0 &&
         next.currentBowler === cur.lastOverBowler) {
       next.currentBowler = null; // reopened between overs
@@ -9746,6 +9886,7 @@ function confirmEndMatch() {
     at: new Date().toISOString(),
   };
   next.result = endResultText(next, end.outcome, end.reason, note);
+  next.finalizedAt = null; // End match on the result screen closes it out
   ui.sheet = { kind: "none" };
   ui.end = null;
   ui.pdfStatus = "";
@@ -9758,6 +9899,7 @@ function resumeMatch() {
   if (!match || !match.ended) return;
   var next = cloneState(match);
   next.ended = null;
+  next.finalizedAt = null;
   next.result = null;
   var d = deriveMatch(next);
   var cur = currentInn(d);
@@ -9767,6 +9909,52 @@ function resumeMatch() {
   ui.sheet = { kind: "none" };
   ui.tab = "score";
   update(next);
+}
+
+/** The scorer can close out a completed match: it is finished
+    (result decided, or ended early) and not yet ended via the
+    End match button. Watchers can't — only the lock holder. */
+function canEndCompletedMatch() {
+  return !!match && match.phase === "finished" && !match.finalizedAt &&
+    !isLockedOut() && scorerLock.mode !== "checking";
+}
+
+/** End match after it's completed: stamp it finalized, save it
+    to All Fun Cricket matches + career stats/archive (update ->
+    afterMatchUpdate + directory), publish the final result to
+    the live link with the scorer lock released, then go home
+    with a confirmation. Reopening it from All Fun Cricket
+    matches still allows undo / resume if it ended by mistake
+    (resume scoring first, since the lock was released). */
+function finishCompletedMatch() {
+  if (!canEndCompletedMatch()) return;
+  var d = deriveMatch(match);
+  var next = cloneState(match);
+  next.phase = "finished";
+  next.result = d.result || next.result;
+  next.finalizedAt = new Date().toISOString();
+  ui.sheet = { kind: "none" };
+  ui.pdfStatus = "";
+  update(next); // autosave + archive/stats + directory + live queue
+  flushSyncQueue(); // archive / index / directory out now
+  setLockMode(match.matchId, "released", scorerId(), Date.now(), true);
+  scorerLock.releaseQueued = false;
+  if (livePub.stopped && livePub.stoppedFor === match.matchId) {
+    livePub.stopped = false;
+    livePub.stoppedFor = "";
+  }
+  schedulePublish(true); // final result, lock released
+  ui.view = "home";
+  ui.tab = "score";
+  ui.notice = "\u{1F3C1} Match ended \u2014 " +
+    (next.result || "result saved") +
+    ". Saved in All Fun Cricket matches with career stats " +
+    "updated, and the final result is on the live link. " +
+    "Reopen it there if it ended by mistake.";
+  saveLocal();
+  showToast("\u{1F3C1} Match ended \u2014 saved to All Fun Cricket matches.");
+  render();
+  try { window.scrollTo(0, 0); } catch (e) { /* home still shows */ }
 }
 
 /* --------------------------------------------------------- components */
@@ -10006,9 +10194,11 @@ function allMatchesEntries() {
       updatedAt: meta.updatedAt || "", deleted: false,
       onDevice: true }, 4);
   });
+  var tombstoned = deletedMatchIds();
   return Object.keys(byId).map(function (k) { return byId[k]; })
     .filter(function (e) {
-      return !e.deleted && (e.teamA || e.teamB);
+      return !e.deleted && !tombstoned[e.matchId] &&
+        (e.teamA || e.teamB);
     })
     .sort(function (a, b) {
       var rank = function (e) {
@@ -10066,7 +10256,7 @@ function allMatchesHtml() {
       : finished ? (result || "Finished")
       : entry.phase === "inningsBreak" ? "Innings break"
       : "In progress";
-    h += '<li><button type="button" class="match-tile" ' +
+    h += '<li class="match-tile-row"><button type="button" class="match-tile" ' +
       'data-act="open-shared" data-id="' + esc(entry.matchId) + '"' +
       (opening ? " disabled" : "") +
       ' aria-label="Open match ' +
@@ -10090,7 +10280,15 @@ function allMatchesHtml() {
       (opening || finished || !score
         ? '<span class="tile-result">' + esc(status) + "</span>"
         : "") +
-      "</button></li>";
+      "</button>" +
+      '<button type="button" class="tile-menu-btn" ' +
+      'data-act="delete-match" data-id="' + esc(entry.matchId) + '"' +
+      ' aria-label="Delete match ' +
+      esc((entry.teamA || "Team A") + " vs " +
+        (entry.teamB || "Team B")) +
+      (date ? ", " + esc(date) : "") +
+      ' \u2014 admin only" title="Delete match (admin only)">' +
+      "\u22EF</button></li>";
   });
   h += "</ul>";
   if (list.length > 2) {
@@ -10129,6 +10327,20 @@ function openSharedMatch(id) {
         render();
       }
     };
+    if (payload && payload.deleted) {
+      markDirectoryDeleted(id);
+      markArchiveStatus(id, "deleted", {
+        teamA: (payload.match || {}).teamA || "",
+        teamB: (payload.match || {}).teamB || "",
+      });
+      applyMatchTombstones();
+      ui.openingMatchId = "";
+      ui.view = "home";
+      ui.notice = "\u{1F5D1} That match was deleted by an admin.";
+      saveLocal();
+      render();
+      return;
+    }
     var encoded = payload &&
       typeof payload.scorerState === "string"
       ? payload.scorerState : "";
@@ -10158,8 +10370,9 @@ function savedMatchesHtml() {
   if (!list.length) return "";
   var h = '<section class="card saved-card" style="margin-top:16px;padding-top:14px;padding-bottom:8px">' +
     '<h2 style="font-size:18px">Saved matches on this device (' + list.length + ')</h2>' +
-    '<p class="small dim" style="margin:4px 0 0">Kept here until you delete them — ' +
-    'refresh, close the tab, or come back tomorrow and resume any match.</p>' +
+    '<p class="small dim" style="margin:4px 0 0">Kept here until an admin deletes them — ' +
+    'refresh, close the tab, or come back tomorrow and resume any match. ' +
+    'Deleting needs an admin PIN and removes the match for everyone.</p>' +
     '<ul class="saved-list">';
   list.forEach(function (state) {
     var isActive = match && state.matchId === match.matchId;
@@ -10188,20 +10401,7 @@ function savedMatchesHtml() {
       (ui.liveCopied && ui.liveCopiedId === state.matchId ? "Live link copied!" : "📡 Share live") +
       '</button>' +
       '<button type="button" class="btn btn-danger-ghost" data-act="delete-match" data-id="' +
-      esc(state.matchId) + '">Delete</button></div>';
-    if (ui.confirmDeleteId === state.matchId) {
-      h += '<div class="delete-confirm" role="alert">' +
-        '<p>Delete ' + esc(state.teamA) + ' vs ' + esc(state.teamB) +
-        ' permanently from this device?</p>' +
-        '<p class="small dim" style="margin:4px 0 0;font-weight:400">' +
-        esc(matchSummaryLine(state)) +
-        '. Export a backup first if you might want it back.</p>' +
-        '<div class="saved-actions">' +
-        '<button type="button" class="btn btn-wicket" data-act="delete-confirm" data-id="' +
-        esc(state.matchId) + '">Yes, delete this match</button>' +
-        '<button type="button" class="btn btn-ghost" data-act="delete-cancel">' +
-        'Keep match</button></div></div>';
-    }
+      esc(state.matchId) + '">Delete (admin)</button></div>';
     h += '</li>';
   });
   h += '</ul>' + liveStatusHtml() + '</section>';
@@ -10285,24 +10485,145 @@ function openSavedMatch(id) {
   maybeOpenBowlerSheet();
   render();
 }
-function deleteSavedMatch(id) {
+/* Delete match — admins only (admin PIN unlock). The \u22EF on
+   each All Fun Cricket tile, Delete in Saved matches, and the
+   match-screen button all open the same sheet: match details,
+   PIN gate when locked, then a confirm naming date + teams +
+   result. Deleting tombstones the directory + archive/index
+   (career stats drop it, other phones sync the deletion and
+   prune their copy) and clears the live tab. Same in PPE:
+   env-namespaced sheet/storage, so only PPE data is touched. */
+function deleteMatchInfo(id) {
   var state = findSavedMatch(id);
-  if (!state) return;
-  savedMatches = savedMatches.filter(function (m) { return m.matchId !== id; });
+  var entry = null;
+  allMatchesEntries().forEach(function (e) {
+    if (e.matchId === id) entry = e;
+  });
+  var archive = archiveCache[id] || null;
+  var dir = null;
+  matchDirectory.forEach(function (e) {
+    if (e.matchId === id) dir = e;
+  });
+  var teamA = (state && state.teamA) || (entry && entry.teamA) ||
+    (archive && archive.teamA) || (dir && dir.teamA) || "Team A";
+  var teamB = (state && state.teamB) || (entry && entry.teamB) ||
+    (archive && archive.teamB) || (dir && dir.teamB) || "Team B";
+  var date = (entry && fmtDirectoryDate(entry)) ||
+    (state && fmtSavedDate(state)) ||
+    (archive && fmtArchiveDate(archive)) ||
+    (dir && fmtDirectoryDate(dir)) || "";
+  var result = (entry && entry.result) ||
+    (state && state.result) || (archive && archive.result) ||
+    (dir && dir.result) || "";
+  var status = result ||
+    (entry && entry.phase === "finished" ? "Finished"
+      : entry && entry.phase === "inningsBreak" ? "Innings break"
+      : "In progress");
+  var summary = (entry && entry.summary) ||
+    (state ? matchSummaryLine(state) : "") ||
+    (dir && dir.summary) || "";
+  return { id: id, state: state, teamA: teamA, teamB: teamB,
+    date: date, result: result, status: status, summary: summary,
+    rawDate: (entry && entry.date) || (archive && archive.date) ||
+      (dir && dir.date) || "" };
+}
+function openDeleteMatch(id) {
+  if (!/^[a-z0-9]{6}$/.test(id || "")) return;
+  ui.confirmDeleteId = id;
+  ui.admin.error = "";
+  ui.sheet = { kind: "deleteMatch" };
+  loadAdmins(); // gate needs the admin list; re-renders sheet
+  render();
+}
+function deleteMatchEverywhere(id) {
+  if (!isAdminUnlocked()) {
+    ui.admin.error = "Only admins can delete matches \u2014 " +
+      "unlock with your admin PIN first.";
+    render();
+    return;
+  }
+  if (!/^[a-z0-9]{6}$/.test(id || "")) return;
+  var info = deleteMatchInfo(id);
+  var wasCurrent = !!(match && match.matchId === id);
+  savedMatches = savedMatches.filter(function (m) {
+    return m.matchId !== id;
+  });
   delete matchMeta[id];
+  delete directoryQueuedAt[id];
   ui.confirmDeleteId = "";
-  if (match && match.matchId === id) {
+  ui.sheet = { kind: "none" };
+  markArchiveStatus(id, "deleted", {
+    date: info.rawDate, result: info.result,
+    teamA: info.teamA, teamB: info.teamB,
+  });
+  markDirectoryDeleted(id);
+  /* Clear the live tab: the live link stops showing the match
+     and any phone still on it syncs the deletion via poll. */
+  queueSync("live", id, JSON.stringify({
+    matchId: id, kind: "deleted", deleted: true,
+    status: "deleted", env: APP_ENV, appVersion: APP_VERSION,
+    updatedAt: new Date().toISOString(), result: "",
+    match: { matchId: id, teamA: info.teamA, teamB: info.teamB },
+  }));
+  if (livePub.matchId === id) {
+    livePub.pending = null;
+    if (livePub.timer) { clearTimeout(livePub.timer); livePub.timer = 0; }
+  }
+  if (wasCurrent) {
     match = sortedSavedMatches()[0] || null;
     ui.view = "home";
-    ui.sheet = { kind: "none" };
+    ui.tab = "score";
+    if (match) beginLockCheck();
+    else scorerLock.matchId = "";
   }
-  ui.notice = state.teamA + " vs " + state.teamB +
-    " deleted from this device.";
-  markArchiveStatus(id, "deleted");
-  markDirectoryDeleted(id);
+  ui.notice = "\u{1F5D1} Deleted \u2014 " +
+    (info.date ? info.date + " \u00B7 " : "") +
+    info.teamA + " vs " + info.teamB + " \u00B7 " + info.status +
+    ". Removed from All Fun Cricket matches, career stats and " +
+    "its live link; other phones sync the deletion.";
   saveLocal();
-  if (match) beginLockCheck();
+  flushSyncQueue();
+  showToast("\u{1F5D1} Match deleted.");
   render();
+}
+function deleteMatchSheetHtml() {
+  var id = ui.confirmDeleteId;
+  if (!id) return "";
+  var info = deleteMatchInfo(id);
+  var body = '<p class="fd" style="font-size:19px;font-weight:900;' +
+    'margin:4px 0 0">' + esc(info.teamA) + " vs " +
+    esc(info.teamB) + "</p>" +
+    '<p class="small dim tnum" style="margin:6px 0 0">' +
+    esc([info.date, info.status].filter(Boolean).join(" \u00B7 ")) +
+    "</p>" +
+    (info.summary && info.summary !== info.status
+      ? '<p class="small tnum" style="margin:4px 0 0">' +
+        esc(info.summary) + "</p>"
+      : "");
+  if (!isAdminUnlocked()) {
+    body += '<p style="margin:14px 0 0;font-weight:700">' +
+      "\u{1F510} Only admins can delete matches.</p>" +
+      '<p class="small dim" style="margin:4px 0 0">Unlock with ' +
+      "your admin PIN to delete this match for everyone.</p>" +
+      adminGateHtml();
+  } else {
+    body += '<div class="delete-confirm" role="alert" ' +
+      'style="margin-top:14px">' +
+      "<p>Delete " + esc(info.teamA) + " vs " + esc(info.teamB) +
+      (info.date ? " (" + esc(info.date) + ")" : "") +
+      " \u2014 " + esc(info.status) + "?</p>" +
+      '<p class="small dim" style="margin:6px 0 0;font-weight:400">' +
+      "This removes it from All Fun Cricket matches, career " +
+      "stats and its live link, on every phone. It cannot be " +
+      "undone.</p>" +
+      '<div class="action-row" style="margin-top:12px">' +
+      '<button type="button" class="btn btn-wicket" ' +
+      'data-act="delete-confirm" data-id="' + esc(id) +
+      '">Yes, delete this match</button>' +
+      '<button type="button" class="btn btn-ghost" ' +
+      'data-act="delete-cancel">Keep match</button></div></div>';
+  }
+  return sheetShell("Delete match (admin only)", body);
 }
 
 function exportBackup() {
@@ -10452,6 +10773,7 @@ function importBackupText(text, sourceLabel) {
       queueSync(e.kind, e.key, e.state);
     });
   }
+  applyMatchTombstones(); // a backup never resurrects a delete
   seedRegistryFromMatches();
   backfillArchives();
   seedMatchDirectory();
@@ -10875,6 +11197,7 @@ function wizStartMatch() {
     phase: "live",
     result: null,
     ended: null,
+    finalizedAt: null,
   };
   ensureRegisteredPlayers([s, ns, bw]);
   registerPlayer(state, battingFirst, s);
@@ -12035,6 +12358,31 @@ function finishedHtml(d) {
           "/" + lastInn.wickets + " (" + lastInn.oversText + " ov)")) +
       " — that declaration ended the match. Undo below reopens the innings.</p>";
   }
+  if (canEndCompletedMatch()) {
+    h += '<button type="button" class="btn btn-accent btn-block ' +
+      'finish-match-btn" data-act="finish-match" ' +
+      'aria-label="End match \u2014 save the final result to All Fun ' +
+      'Cricket matches and career stats, publish it to the live ' +
+      'link, and release scoring">\u{1F3C1} End match</button>' +
+      '<p class="small dim" style="margin:8px 0 0">Saves the final ' +
+      "result to All Fun Cricket matches and career stats, " +
+      "publishes it to the live link, and releases scoring. " +
+      "Ended by mistake? Reopen it from All Fun Cricket matches " +
+      "and undo / resume.</p>";
+  } else if (match.finalizedAt) {
+    h += '<p class="fd" style="font-size:17px;font-weight:800;' +
+      'margin:16px 0 0">\u2705 Match ended</p>' +
+      '<p class="small dim" style="margin:6px 0 0">Saved in All ' +
+      "Fun Cricket matches with career stats updated; the final " +
+      "result stands on the live link.</p>" +
+      '<button type="button" class="btn btn-accent btn-block" ' +
+      'data-act="go-home" style="margin-top:12px;padding:14px;' +
+      'font-size:17px">Back to home</button>';
+  } else if (isLockedOut()) {
+    h += '<p class="small dim" style="margin:12px 0 0">The scorer ' +
+      "can tap <strong>End match</strong> here to close this out " +
+      "\u2014 the final result then stands on the live link.</p>";
+  }
   if (motm) {
     h += '<div class="pitch motm"><p class="cap">🏅 MAN OF THE MATCH</p>' +
       '<p class="name">' + esc(motm.name) + "<span> · " + esc(teamName(match, motm.team)) + "</span></p>" +
@@ -13000,6 +13348,20 @@ function analysisHtml(d) {
   return h;
 }
 
+/* Completed-match bar under the tabs, so End match is reachable
+   from Scorecard / Stats / Analysis too (the result card lives
+   in pane-controls, hidden on those tabs on narrow screens).
+   CSS hides it on the Score tab and on wide screens, where the
+   result card's own End match button is already in view. */
+function finishBarHtml() {
+  if (!canEndCompletedMatch()) return "";
+  return '<div class="finish-bar" role="status">' +
+    "<span>\u{1F3C1} Match complete</span>" +
+    '<button type="button" class="btn btn-accent" ' +
+    'data-act="finish-match" aria-label="End match \u2014 save ' +
+    "the final result and release scoring\">End match \u2192</button></div>";
+}
+
 function matchHtml() {
   var state = match;
   var d = derivedNow();
@@ -13029,7 +13391,7 @@ function matchHtml() {
       return '<button type="button" role="tab" aria-selected="' + (ui.tab === t[0]) +
         '" class="' + (ui.tab === t[0] ? "on" : "") + '" data-act="tab" data-tab="' + t[0] +
         '">' + t[1] + "</button>";
-    }).join("") + "</div></div>";
+    }).join("") + "</div>" + finishBarHtml() + "</div>";
 
   h += '<div class="pane pane-controls">';
   var locked = isLockedOut() || scorerLock.mode === "checking";
@@ -13085,7 +13447,7 @@ function matchHtml() {
     "</div></div>";
 
   h += '<div class="controls-extra">';
-  if (!locked) h += handbackHtml();
+  if (!locked && state.phase !== "finished") h += handbackHtml();
   if (!locked && state.phase !== "finished") {
     h += '<button type="button" class="settings-btn" data-act="open-settings" ' +
       'aria-label="Match settings — reduce overs for rain or low light, DLS revised target and par score">' +
@@ -13107,6 +13469,11 @@ function matchHtml() {
       '<p class="small dim" style="text-align:center;margin:6px 0 0">Bad weather, bad light, ' +
       "time up — finish now with a result. You can resume if it's a mistake.</p>";
   }
+  h += '<div class="small-actions center" style="margin-top:14px">' +
+    '<button type="button" class="text-btn" data-act="delete-match" ' +
+    'data-id="' + esc(state.matchId || "") + '" ' +
+    'aria-label="Delete this match \u2014 admin only">' +
+    "\u{1F5D1} Delete match (admin only)</button></div>";
   h += appVersionFooterHtml() + '</div>' +
     '<aside class="pane pane-side" aria-label="Scorecard and player stats">' +
     scorecardHtml(d) + playerStatsHtml(d) + analysisHtml(d) +
@@ -14226,6 +14593,7 @@ function sheetHtml() {
     case "declare": return declareSheetHtml();
     case "settings": return settingsSheetHtml();
     case "end": return endSheetHtml();
+    case "deleteMatch": return deleteMatchSheetHtml();
     case "transfer": return transferSheetHtml();
     case "share": return shareSheetHtml();
     case "install": return installSheetHtml();
@@ -14811,7 +15179,8 @@ document.addEventListener("keydown", function (e) {
      install guide) — never a scoring sheet like next-bowler. */
   if (e.key === "Escape" &&
       (ui.sheet.kind === "privacy" || ui.sheet.kind === "install" ||
-       ui.sheet.kind === "menu")) {
+       ui.sheet.kind === "menu" ||
+       ui.sheet.kind === "deleteMatch")) {
     ui.sheet = { kind: "none" }; render(); return;
   }
   if (e.key !== "Enter" && e.key !== " ") return;
@@ -14967,6 +15336,7 @@ document.addEventListener("click", function (e) {
     "ret-confirm-batsman", "ret-confirm-bowler", "retire-bowler-mark",
     "nb-pick", "nb-confirm", "open-bowler", "si-start", "open-declare",
     "declare-confirm", "open-end", "end-confirm", "resume-match",
+    "finish-match",
     "open-settings", "cfg-apply", "cfg-close-innings",
     "open-transfer", "open-shot-last", "shot-save", "stop-live",
     "resume-live", "handback", "handback-confirm"];
@@ -15419,11 +15789,12 @@ document.addEventListener("click", function (e) {
     case "open-shared":
       openSharedMatch(el.getAttribute("data-id")); break;
     case "delete-match":
-      ui.confirmDeleteId = el.getAttribute("data-id"); render(); break;
+      openDeleteMatch(el.getAttribute("data-id")); break;
     case "delete-cancel":
-      ui.confirmDeleteId = ""; render(); break;
+      ui.confirmDeleteId = "";
+      ui.sheet = { kind: "none" }; render(); break;
     case "delete-confirm":
-      deleteSavedMatch(el.getAttribute("data-id")); break;
+      deleteMatchEverywhere(el.getAttribute("data-id")); break;
     case "continue-setup":
       if (!ui.wiz) ui.wiz = freshWizard();
       ui.view = "wizard"; ui.sheet = { kind: "none" };
@@ -15681,6 +16052,7 @@ document.addEventListener("click", function (e) {
       ui.end.outcome = el.getAttribute("data-outcome"); ui.end.error = ""; render(); break;
     case "end-confirm": confirmEndMatch(); break;
     case "resume-match": resumeMatch(); break;
+    case "finish-match": finishCompletedMatch(); break;
     case "share-pdf": shareMatchPdf(); break;
     case "download-pdf": downloadMatchPdf(); break;
     case "retire-bowler-mark":
