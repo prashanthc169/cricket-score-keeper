@@ -678,6 +678,68 @@
   .milestones li{padding:5px 0;font-size:15px;line-height:1.45;overflow-wrap:anywhere}
   .milestones li+li{border-top:1px solid rgba(242,193,78,.25)}
   .milestones b{color:var(--gold);font-variant-numeric:tabular-nums}
+  /* Boundary meter: match 4s/6s totals, a scrolling ticker, and a
+     flash + counter pop when a new boundary lands on a poll. */
+  .bnd{margin-top:12px;background:linear-gradient(160deg,rgba(242,193,78,.13),var(--panel2) 55%,rgba(53,199,89,.1));
+    border:1px solid rgba(242,193,78,.45);border-radius:var(--radius);padding:14px 16px;overflow:hidden}
+  .bnd.flash-four{border-color:var(--gold);box-shadow:0 0 0 2px rgba(242,193,78,.55),0 14px 34px rgba(0,0,0,.35)}
+  .bnd.flash-six,.bnd.flash-both{border-color:var(--green);box-shadow:0 0 0 2px rgba(53,199,89,.55),0 14px 34px rgba(0,0,0,.35)}
+  .bnd-ticker{margin:12px -16px 0;padding:8px 0;overflow:hidden;white-space:nowrap;
+    background:rgba(4,26,17,.55);border-top:1px solid rgba(242,193,78,.35);border-bottom:1px solid rgba(242,193,78,.35);
+    -webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);
+    mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+  .bnd.flash-four .bnd-ticker{background:rgba(242,193,78,.22)}
+  .bnd.flash-six .bnd-ticker,.bnd.flash-both .bnd-ticker{background:rgba(53,199,89,.22)}
+  .bnd-ticker-track{display:inline-flex;width:max-content;animation:bnd-scroll 26s linear infinite;will-change:transform}
+  .bnd-ticker-copy{display:inline-block;padding-right:14px;font-weight:850;font-size:14px;letter-spacing:.05em;text-transform:uppercase;color:var(--gold)}
+  .bnd-ticker-copy .bnd-six-txt{color:#5ee38a}
+  .bnd-ticker-copy .bnd-sep{color:var(--muted);margin:0 10px}
+  @keyframes bnd-scroll{to{transform:translateX(-50%)}}
+  .bnd-flash-msg{margin-top:12px;text-align:center;font-size:clamp(24px,7vw,36px);font-weight:900;
+    letter-spacing:.03em;text-transform:uppercase;color:var(--gold);animation:bnd-pop 1s cubic-bezier(.16,1.2,.3,1) both}
+  .bnd.flash-six .bnd-flash-msg,.bnd.flash-both .bnd-flash-msg{color:#5ee38a}
+  .bnd-flash-msg .bnd-flash-sub{display:block;margin-top:2px;font-size:14px;font-weight:750;
+    letter-spacing:0;text-transform:none;color:var(--ink)}
+  .bnd-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+  .bnd-tile{background:rgba(4,26,17,.45);border:1px solid var(--line);border-radius:12px;
+    padding:10px 6px;text-align:center;min-width:0}
+  .bnd-tile b{display:block;font-size:clamp(26px,7.5vw,40px);line-height:1.05;font-weight:900;font-variant-numeric:tabular-nums}
+  .bnd-tile span{display:block;margin-top:3px;font-size:10.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .bnd-tile.four b{color:var(--gold)}
+  .bnd-tile.six b{color:#5ee38a}
+  .bnd-tile.pop{animation:bnd-pop 1s cubic-bezier(.16,1.2,.3,1) both}
+  .bnd-tile.pop.four{border-color:var(--gold);background:rgba(242,193,78,.2)}
+  .bnd-tile.pop.six{border-color:var(--green);background:rgba(53,199,89,.2)}
+  .bnd-tile.pop.runs{border-color:rgba(255,255,255,.6)}
+  @keyframes bnd-pop{0%{transform:scale(1)}30%{transform:scale(1.14)}55%{transform:scale(.98)}100%{transform:scale(1)}}
+  .bnd-meter{display:flex;height:20px;border-radius:999px;overflow:hidden;margin-top:14px;
+    border:1px solid var(--line);background:rgba(255,255,255,.08)}
+  .bnd-meter i{display:block;height:100%}
+  .bnd-meter .seg-four{background:linear-gradient(90deg,#d99a16,var(--gold))}
+  .bnd-meter .seg-six{background:linear-gradient(90deg,#1f9d4d,var(--green))}
+  .bnd-meter .seg-rest{background:rgba(255,255,255,.14)}
+  .bnd-legend{display:flex;gap:6px 16px;flex-wrap:wrap;margin-top:8px;color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+  .bnd-legend .lg{display:inline-flex;align-items:center;gap:6px}
+  .bnd-legend .sw{width:11px;height:11px;border-radius:3px;flex:none}
+  .bnd-rows{margin-top:12px;display:grid;gap:8px}
+  .bnd-row{display:flex;justify-content:space-between;align-items:baseline;gap:4px 14px;flex-wrap:wrap;
+    padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+  .bnd-row .bnd-team{font-weight:750;min-width:0;overflow-wrap:anywhere}
+  .bnd-row .bnd-inn{color:var(--muted);font-weight:650;font-size:12.5px}
+  .bnd-row .bnd-fig{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .bnd-row .bnd-fig .f{color:var(--gold);font-weight:900;font-size:17px}
+  .bnd-row .bnd-fig .s{color:#5ee38a;font-weight:900;font-size:17px}
+  .bnd-row .bnd-fig .detail{color:var(--muted);font-size:12.5px}
+  .bnd-row.yet{opacity:.65}
+  @media(max-width:420px){.bnd{padding:12px 13px}.bnd-ticker{margin-left:-13px;margin-right:-13px}
+    .bnd-counts{gap:6px}.bnd-tile{padding:8px 3px}}
+  @media (prefers-reduced-motion:reduce){
+    .bnd-ticker-track{animation:none;width:auto}
+    .bnd-ticker{white-space:normal;-webkit-mask-image:none;mask-image:none}
+    .bnd-ticker-copy{white-space:normal}
+    .bnd-ticker-copy.copy2{display:none}
+    .bnd-flash-msg,.bnd-tile.pop{animation:none}
+  }
   /* Analysis: wagon wheel + pitch map */
   .analysis-card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-top:12px}
   .analysis-card h3{margin:0;font-size:17px}
@@ -891,7 +953,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.12";
+  var APP_VERSION = "v1.13";
   var APP_VERSION_DATE = "Dec 14, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -4684,6 +4746,161 @@
       "</ul></section>";
   }
 
+  /* Boundary meter: total 4s and 6s for the match, split by
+     innings/team, boundary runs as a share of all runs, and a
+     scrolling ticker. Counts come from each innings (published
+     boundaries, else the batters' 4s/6s). A count increase between
+     polls flashes FOUR!/SIX! and pops the counter; the first load
+     only primes the baseline, and a decrease (undo, new match)
+     quietly re-baselines. Re-renders happen every few seconds, so
+     the ticker and pop carry a negative animation-delay computed
+     from the clock — motion stays continuous instead of restarting
+     on every render. */
+  var bndPrev = null;   // {key, fours, sixes} at the last poll
+  var bndFlash = null;  // {df, ds, at} for the latest new boundary
+  function boundarySection(d, match, innings, finished) {
+    if (!innings.length) return "";
+    var per = innings.map(function (inn, idx) {
+      var b = inningsBoundaries(inn);
+      var runs = num(inn.runs);
+      var bRuns = b.fours * 4 + b.sixes * 6;
+      return {
+        idx: idx, team: teamName(match, inn.battingTeam),
+        fours: b.fours, sixes: b.sixes, runs: runs, bRuns: bRuns,
+        pct: runs > 0 ? Math.round(clamp(bRuns / runs * 100, 0, 100)) : 0
+      };
+    });
+    var fours = per.reduce(function (s, p) { return s + p.fours; }, 0);
+    var sixes = per.reduce(function (s, p) { return s + p.sixes; }, 0);
+    var totalRuns = per.reduce(function (s, p) { return s + p.runs; }, 0);
+    var bRuns = fours * 4 + sixes * 6;
+    var pct = totalRuns > 0 ? Math.round(clamp(bRuns / totalRuns * 100, 0, 100)) : 0;
+    var otherRuns = Math.max(0, totalRuns - bRuns);
+
+    var toss = obj(match.toss);
+    var key = [MATCH_ID || "legacy", match.teamA || "", match.teamB || "",
+      toss.at || "", d.matchId || match.matchId || ""].join("|");
+    var nowMs = Date.now();
+    if (!bndPrev || bndPrev.key !== key) {
+      bndPrev = { key: key, fours: fours, sixes: sixes };
+      bndFlash = null;
+    } else {
+      var df = fours - bndPrev.fours, ds = sixes - bndPrev.sixes;
+      if (df > 0 || ds > 0) bndFlash = { df: df, ds: ds, at: nowMs };
+      if (df !== 0 || ds !== 0) {
+        bndPrev = { key: key, fours: fours, sixes: sixes };
+      }
+    }
+    var flashing = !!(bndFlash && nowMs - bndFlash.at < 6000);
+    if (bndFlash && !flashing) bndFlash = null;
+    var flashKind = flashing
+      ? (bndFlash.ds > 0 && bndFlash.df > 0 ? "both"
+        : bndFlash.ds > 0 ? "six" : "four")
+      : "";
+    var popDelay = flashing
+      ? ' style="animation-delay:-' +
+        ((nowMs - bndFlash.at) / 1000).toFixed(2) + 's"'
+      : "";
+
+    var flashMsg = "";
+    if (flashing) {
+      var words = [];
+      if (bndFlash.df > 0) {
+        words.push((bndFlash.df > 1 ? bndFlash.df + " FOURS!" : "FOUR!"));
+      }
+      if (bndFlash.ds > 0) {
+        words.push((bndFlash.ds > 1 ? bndFlash.ds + " SIXES!" : "SIX!"));
+      }
+      flashMsg = '<div class="bnd-flash-msg" role="status"' + popDelay + ">" +
+        esc(words.join(" + ")) +
+        '<span class="bnd-flash-sub">Match boundaries now ' + fours +
+        " × 4 · " + sixes + " × 6</span></div>";
+    }
+
+    /* Scrolling ticker: the same strip twice, looped by -50%. */
+    var tickerBits = [];
+    if (flashing) {
+      tickerBits.push(bndFlash.ds > 0 && bndFlash.df === 0
+        ? "💥 SIX!" : bndFlash.df > 0 && bndFlash.ds === 0
+          ? "💥 FOUR!" : "💥 BOUNDARIES!");
+    }
+    tickerBits.push("Boundary meter");
+    tickerBits.push(fours + (fours === 1 ? " four" : " fours"));
+    tickerBits.push(sixes + (sixes === 1 ? " six" : " sixes"));
+    tickerBits.push(bRuns + " boundary runs");
+    tickerBits.push(pct + "% of match runs");
+    per.forEach(function (p) {
+      tickerBits.push(p.team + " " + p.fours + "×4 · " + p.sixes + "×6");
+    });
+    var tickerCopy = tickerBits.map(function (t, i) {
+      var cls = /six/i.test(t) && i > 0 ? ' class="bnd-six-txt"' : "";
+      return "<span" + cls + ">" + esc(t) + "</span>";
+    }).join('<span class="bnd-sep">•</span>') +
+      '<span class="bnd-sep">•</span>';
+    var tickerDelay = -((nowMs / 1000) % 26).toFixed(2);
+    var ticker = '<div class="bnd-ticker" aria-hidden="true">' +
+      '<div class="bnd-ticker-track" style="animation-delay:' +
+      tickerDelay + 's">' +
+      '<span class="bnd-ticker-copy">' + tickerCopy + "</span>" +
+      '<span class="bnd-ticker-copy copy2">' + tickerCopy + "</span>" +
+      "</div></div>";
+
+    function tile(value, label, cls, pops) {
+      return '<div class="bnd-tile ' + cls + (pops ? " pop" : "") + '"' +
+        (pops ? popDelay : "") + "><b>" + esc(value) + "</b><span>" +
+        esc(label) + "</span></div>";
+    }
+    var counts = '<div class="bnd-counts">' +
+      tile(fours, "Total 4s", "four", flashing && bndFlash.df > 0) +
+      tile(sixes, "Total 6s", "six", flashing && bndFlash.ds > 0) +
+      tile(bRuns, "Boundary runs", "runs", flashing) +
+      tile(pct + "%", "Of match runs", "", false) +
+      "</div>";
+
+    var fourW = totalRuns > 0 ? clamp(fours * 4 / totalRuns * 100, 0, 100) : 0;
+    var sixW = totalRuns > 0 ? clamp(sixes * 6 / totalRuns * 100, 0, 100) : 0;
+    var restW = Math.max(0, 100 - fourW - sixW);
+    var meter = '<div class="bnd-meter" role="img" aria-label="' +
+      bRuns + " of " + totalRuns + " match runs came in boundaries (" +
+      pct + ' percent)">' +
+      '<i class="seg-four" style="width:' + fourW.toFixed(1) + '%"></i>' +
+      '<i class="seg-six" style="width:' + sixW.toFixed(1) + '%"></i>' +
+      '<i class="seg-rest" style="width:' + restW.toFixed(1) + '%"></i></div>' +
+      '<div class="bnd-legend">' +
+      '<span class="lg"><span class="sw" style="background:var(--gold)"></span>' +
+      "4s · " + (fours * 4) + " runs</span>" +
+      '<span class="lg"><span class="sw" style="background:var(--green)"></span>' +
+      "6s · " + (sixes * 6) + " runs</span>" +
+      '<span class="lg"><span class="sw" style="background:rgba(255,255,255,.35)"></span>' +
+      "Other runs · " + otherRuns + "</span></div>";
+
+    var rows = per.map(function (p) {
+      return '<div class="bnd-row"><span class="bnd-team">' + esc(p.team) +
+        ' <span class="bnd-inn">' + ordinal(p.idx + 1) + " innings</span></span>" +
+        '<span class="bnd-fig"><span class="f">' + p.fours + "×4</span> · " +
+        '<span class="s">' + p.sixes + "×6</span> " +
+        '<span class="detail">· ' + p.bRuns + " boundary runs (" +
+        p.pct + "% of " + p.runs + ")</span></span></div>";
+    }).join("");
+    if (per.length === 1) {
+      var yetKey = innings[0].battingTeam === "B" ? "A" : "B";
+      rows += '<div class="bnd-row yet"><span class="bnd-team">' +
+        esc(teamName(match, yetKey)) +
+        ' <span class="bnd-inn">yet to bat</span></span>' +
+        '<span class="bnd-fig"><span class="f">0×4</span> · ' +
+        '<span class="s">0×6</span></span></div>';
+    }
+
+    return '<section class="bnd' + (flashKind ? " flash-" + flashKind : "") +
+      '" aria-label="Boundary meter: ' + fours + " fours and " + sixes +
+      ' sixes in this match">' +
+      '<div class="tracker-head"><h2>💥 Boundary meter</h2>' +
+      '<span class="t-note">' + (finished ? "Final match total" : "Match total so far") +
+      "</span></div>" +
+      ticker + flashMsg + counts + meter +
+      '<div class="bnd-rows">' + rows + "</div></section>";
+  }
+
   function renderMatch(d) {
     var match = obj(d.match);
     var innings = arr(d.innings).map(obj);
@@ -4864,7 +5081,8 @@
     // single-column screen the tabs show one pane at a time; unfolded
     // foldables and wide screens show both (CSS decides).
     var livePane = hero + result + motmSection(d, match) + winProbSection(d, match) +
-      now + momentumSection(d, match, cur, curIdx, finished) +
+      now + boundarySection(d, match, innings, finished) +
+      momentumSection(d, match, cur, curIdx, finished) +
       comparisonSection(d, match, innings, cur, curIdx, finished) +
       partnershipSection(d, match, innings, cur, curIdx, atCrease, finished) +
       milestoneSection(cur, atCrease, bowlers, finished) +
