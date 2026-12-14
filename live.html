@@ -744,6 +744,122 @@
     .bnd-ticker-copy.copy2{display:none}
     .bnd-flash-msg,.bnd-tile.pop{animation:none}
   }
+  /* Boundary popup: the boundary meter itself pops up for ~2s when a
+     poll brings a new 4 or 6 — FOUR!/SIX!, the counters tick up from
+     the old totals to the new ones, then it closes on its own. Only
+     the card takes taps (tap = dismiss); the rest of the screen stays
+     scrollable and readable underneath, and it never steals focus. */
+  #bndPop{position:fixed;inset:0;z-index:70;pointer-events:none;overflow:hidden}
+  #bndPop:empty{display:none}
+  .bndpop-stage{position:absolute;inset:0;pointer-events:none}
+  .bndpop-flash{position:absolute;inset:0;animation:bndpop-flash 2.05s ease-out both}
+  .bndpop-stage.four .bndpop-flash,.bndpop-stage.both .bndpop-flash{
+    background:radial-gradient(circle at 50% 42%,rgba(242,193,78,.4),transparent 62%)}
+  .bndpop-stage.six .bndpop-flash{
+    background:radial-gradient(circle at 50% 42%,rgba(53,199,89,.44),transparent 65%)}
+  @keyframes bndpop-flash{0%{opacity:0}14%{opacity:1}72%{opacity:.5}100%{opacity:0}}
+  .bndpop-card{
+    position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);
+    width:min(92vw,540px);text-align:center;pointer-events:auto;cursor:pointer;
+    padding:20px 22px 16px;border-radius:26px;color:var(--ink);
+    background:linear-gradient(160deg,#12573d,#041a11 62%);
+    border:2px solid var(--gold);
+    box-shadow:0 28px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08) inset;
+    animation:bndpop-in .48s cubic-bezier(.16,1.25,.3,1) both;
+    -webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;
+  }
+  .bndpop-stage.six .bndpop-card{border-color:var(--green);
+    box-shadow:0 28px 80px rgba(0,0,0,.6),0 0 44px rgba(53,199,89,.28)}
+  .bndpop-stage.four .bndpop-card,.bndpop-stage.both .bndpop-card{
+    box-shadow:0 28px 80px rgba(0,0,0,.6),0 0 44px rgba(242,193,78,.28)}
+  .bndpop-card.leaving{animation:bndpop-out .28s ease-in both}
+  .bndpop-card:focus-visible{outline:3px solid #fff;outline-offset:3px}
+  @keyframes bndpop-in{
+    0%{opacity:0;transform:translate(-50%,-40%) scale(.66) rotate(-2.5deg)}
+    55%{opacity:1;transform:translate(-50%,-51.5%) scale(1.045) rotate(.8deg)}
+    76%{transform:translate(-50%,-50%) scale(.99) rotate(0)}
+    100%{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(0)}
+  }
+  @keyframes bndpop-out{
+    from{opacity:1;transform:translate(-50%,-50%) scale(1)}
+    to{opacity:0;transform:translate(-50%,-58%) scale(.93)}
+  }
+  .bndpop-label{font-size:13px;font-weight:850;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--muted)}
+  .bndpop-word{margin-top:2px;font-size:clamp(54px,15vw,96px);font-weight:900;
+    line-height:1;letter-spacing:.01em;text-transform:uppercase;color:var(--gold);
+    text-shadow:0 6px 30px rgba(242,193,78,.35)}
+  .bndpop-stage.six .bndpop-word{color:#5ee38a;font-size:clamp(64px,18vw,116px);
+    text-shadow:0 6px 34px rgba(53,199,89,.4)}
+  .bndpop-word.long{font-size:clamp(38px,10.5vw,64px)}
+  .bndpop-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:9px;margin-top:16px}
+  .bndpop-tile{background:rgba(4,26,17,.55);border:1px solid var(--line);
+    border-radius:14px;padding:10px 6px 9px;min-width:0;opacity:.72;
+    transition:opacity .3s ease,border-color .3s ease,background .3s ease}
+  .bndpop-tile b{display:block;font-size:clamp(36px,10vw,54px);line-height:1.05;
+    font-weight:900;font-variant-numeric:tabular-nums}
+  .bndpop-tile span{display:block;margin-top:3px;font-size:10.5px;font-weight:800;
+    letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .bndpop-tile.four b{color:var(--gold)}
+  .bndpop-tile.six b{color:#5ee38a}
+  .bndpop-tile.hit{opacity:1}
+  .bndpop-tile.hit.four{border-color:var(--gold);background:rgba(242,193,78,.18)}
+  .bndpop-tile.hit.six{border-color:var(--green);background:rgba(53,199,89,.18)}
+  .bndpop-tile.hit.runs{border-color:rgba(255,255,255,.65);background:rgba(255,255,255,.1)}
+  .bndpop-num{display:inline-block}
+  .bndpop-num.tick{animation:bndpop-tick .38s cubic-bezier(.16,1.4,.3,1) both}
+  @keyframes bndpop-tick{
+    0%{transform:translateY(45%) scale(.8);opacity:0}
+    55%{transform:translateY(-6%) scale(1.22);opacity:1}
+    100%{transform:none;opacity:1}
+  }
+  .bndpop-meter{display:flex;height:14px;border-radius:999px;overflow:hidden;
+    margin-top:14px;border:1px solid var(--line);background:rgba(255,255,255,.08)}
+  .bndpop-meter i{display:block;height:100%;width:0;
+    transition:width .75s cubic-bezier(.22,.9,.3,1)}
+  .bndpop-meter .seg-four{background:linear-gradient(90deg,#d99a16,var(--gold))}
+  .bndpop-meter .seg-six{background:linear-gradient(90deg,#1f9d4d,var(--green))}
+  .bndpop-legend{display:flex;justify-content:center;gap:6px 16px;flex-wrap:wrap;
+    margin-top:7px;color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+  .bndpop-legend .f{color:var(--gold);font-weight:850}
+  .bndpop-legend .s{color:#5ee38a;font-weight:850}
+  .bndpop-timer{height:4px;border-radius:999px;overflow:hidden;margin-top:14px;
+    background:rgba(255,255,255,.14)}
+  .bndpop-timer i{display:block;height:100%;width:100%;border-radius:999px;
+    background:var(--gold);transform-origin:0 50%;
+    animation:bndpop-drain 2.05s linear both}
+  .bndpop-stage.six .bndpop-timer i{background:var(--green)}
+  @keyframes bndpop-drain{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+  .bndpop-hint{margin-top:8px;font-size:11.5px;font-weight:700;
+    letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .bndpop-confetti{position:absolute;left:50%;top:42%;width:9px;height:14px;
+    border-radius:2px;opacity:0;pointer-events:none;
+    animation:bndpop-confetti 1.85s cubic-bezier(.15,.8,.4,1) both}
+  .bndpop-confetti.round{border-radius:50%;width:9px;height:9px}
+  @keyframes bndpop-confetti{
+    0%{opacity:1;transform:translate(-50%,-50%) rotate(0)}
+    70%{opacity:1}
+    100%{opacity:0;transform:translate(calc(-50% + var(--bp-x)),calc(-50% + var(--bp-y))) rotate(var(--bp-r))}
+  }
+  /* Reduced motion: a calm, static card pinned to the top instead of
+     the centered splash — counters already show the new totals. */
+  .bndpop-card.reduced{top:max(14px,env(safe-area-inset-top,0px));
+    transform:translateX(-50%);animation:none}
+  .bndpop-card.reduced.leaving{animation:none;opacity:0;transition:opacity .2s ease}
+  .bndpop-card.reduced .bndpop-word{font-size:clamp(34px,9vw,48px)}
+  .bndpop-card.reduced .bndpop-timer{display:none}
+  @media (prefers-reduced-motion:reduce){
+    .bndpop-flash{display:none}
+    .bndpop-card,.bndpop-num.tick,.bndpop-confetti,
+    .bndpop-timer i{animation:none}
+    .bndpop-meter i{transition:none}
+  }
+  @media(max-width:420px){
+    .bndpop-card{padding:16px 14px 13px;border-radius:22px}
+    .bndpop-counts{gap:7px}
+    .bndpop-tile{padding:8px 3px 7px}
+  }
   /* Analysis: wagon wheel + pitch map */
   .analysis-card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-top:12px}
   .analysis-card h3{margin:0;font-size:17px}
@@ -905,6 +1021,8 @@
     .site-footer{padding-left:16px;padding-right:16px}
     .env-banner{width:calc(env(viewport-segment-width 0 0) - 32px);margin-left:16px}
     .fx-splash{left:calc(env(viewport-segment-width 0 0) / 2)}
+    .bndpop-card{left:calc(env(viewport-segment-width 0 0) / 2)}
+    .bndpop-confetti{left:calc(env(viewport-segment-width 0 0) / 2)}
     .privacy-backdrop{justify-content:flex-start}
     .privacy-dialog{width:min(640px,calc(env(viewport-segment-width 0 0) - 32px))}
   }
@@ -912,6 +1030,8 @@
   @media (vertical-viewport-segments:2){
     .fx-splash{top:calc(env(viewport-segment-height 0 0) / 2)}
     .fx-rope,.fx-confetti{top:calc(env(viewport-segment-height 0 0) / 2)}
+    .bndpop-card{top:calc(env(viewport-segment-height 0 0) / 2)}
+    .bndpop-confetti{top:calc(env(viewport-segment-height 0 0) / 2)}
   }
   /* Short landscape screens (folded phone rotated, small windows). */
   @media (max-height:500px) and (orientation:landscape){
@@ -921,6 +1041,13 @@
     .fx-word{font-size:clamp(38px,14vh,72px)}
     .fx-six .fx-word{font-size:clamp(44px,16vh,84px)}
     .fx-stumps{display:none}
+    .bndpop-card{top:50%;padding:12px 18px 11px}
+    .bndpop-word,.bndpop-stage.six .bndpop-word{font-size:clamp(36px,13vh,64px)}
+    .bndpop-counts{margin-top:10px}
+    .bndpop-tile b{font-size:clamp(24px,8vh,36px)}
+    .bndpop-meter{margin-top:9px}
+    .bndpop-timer{margin-top:9px}
+    .bndpop-hint{display:none}
   }
 </style>
 </head>
@@ -935,6 +1062,7 @@
   <footer id="siteFooter" class="site-footer"></footer>
 </div>
 <div id="fx" aria-live="assertive" aria-atomic="true"></div>
+<div id="bndPop"></div>
 <div id="privacyBackdrop" class="privacy-backdrop" hidden>
   <div class="privacy-dialog" role="dialog" aria-modal="true"
     aria-labelledby="privacyTitle" aria-describedby="privacyBody">
@@ -980,7 +1108,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.14";
+  var APP_VERSION = "v1.15";
   var APP_VERSION_DATE = "Dec 14, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -3359,7 +3487,14 @@
       if (ev && (FX[kind] || EVENT_SOUND[kind]) && isFinite(ts) &&
           (lastEventTs == null || ts > lastEventTs)) {
         lastEventTs = ts;
-        if (FX[kind]) showFx(kind, ev.text || "");
+        /* A new 4/6 already popped the boundary meter up (render()
+           runs before this on a poll) — that card is the FOUR!/SIX!
+           celebration, so skip the duplicate splash; the crowd
+           sound and commentary shout still play. If the boundary
+           counts didn't move (data lag), the splash shows as before. */
+        var bndCovered = (kind === "four" || kind === "six") &&
+          Date.now() < bndPopCover[kind];
+        if (FX[kind] && !bndCovered) showFx(kind, ev.text || "");
         playEventSound(kind, ev.text || "");
         if (kind === "toss") handledToss = true;
         if (kind === "result") handledResult = true;
@@ -4960,14 +5095,252 @@
      innings/team, boundary runs as a share of all runs, and a
      scrolling ticker. Counts come from each innings (published
      boundaries, else the batters' 4s/6s). A count increase between
-     polls flashes FOUR!/SIX! and pops the counter; the first load
-     only primes the baseline, and a decrease (undo, new match)
-     quietly re-baselines. Re-renders happen every few seconds, so
-     the ticker and pop carry a negative animation-delay computed
-     from the clock — motion stays continuous instead of restarting
-     on every render. */
+     polls flashes FOUR!/SIX! and pops the counter in the card, and
+     the meter itself pops up as an overlay for ~2 seconds: it opens
+     on the old totals, the counter ticks up to the new total, then
+     it closes by itself (tap dismisses it sooner; several new
+     boundaries queue one after another). The first load only primes
+     the baseline, and a decrease (undo, new match) quietly
+     re-baselines. Re-renders happen every few seconds, so the
+     ticker and pop carry a negative animation-delay computed from
+     the clock — motion stays continuous instead of restarting on
+     every render. */
   var bndPrev = null;   // {key, fours, sixes} at the last poll
   var bndFlash = null;  // {df, ds, at} for the latest new boundary
+
+  /* ---------- boundary popup queue ----------
+     One popup per new boundary (a big jump between polls — a data
+     correction, say — folds into a single count-up so the queue can
+     never hold the screen hostage). Each popup lives outside #app,
+     so the 5s re-render and the next poll never wipe it mid-flight,
+     and it replaces the plain FOUR!/SIX! splash for that ball: the
+     sound still plays, the visual is this card (see bndPopCover). */
+  var bndPopQueue = [];
+  var bndPopShowing = false;
+  var bndPopTimers = [];
+  var bndPopCover = { four: 0, six: 0 }; // fx splash suppressed until…
+  var BND_POP_MS = 2050;                 // open → count up → close
+
+  function bndPopLater(fn, ms) {
+    bndPopTimers.push(setTimeout(fn, ms));
+  }
+  function bndPopClearTimers() {
+    bndPopTimers.forEach(clearTimeout);
+    bndPopTimers = [];
+  }
+  function clearBoundaryPopups() {
+    bndPopQueue = [];
+    bndPopClearTimers();
+    bndPopShowing = false;
+    bndPopCover = { four: 0, six: 0 };
+    var host = document.getElementById("bndPop");
+    if (host) host.innerHTML = "";
+  }
+  function queueBoundaryPopups(fromF, fromS, df, ds, lastKind) {
+    var total = df + ds;
+    var items = [];
+    if (total <= 3) {
+      /* One popup per boundary, counters stepping old → new. The
+         latest ball (from lastEvent) goes last when we know it. */
+      var order = [];
+      var i;
+      if (lastKind === "four") {
+        for (i = 0; i < ds; i++) order.push("six");
+        for (i = 0; i < df; i++) order.push("four");
+      } else {
+        for (i = 0; i < df; i++) order.push("four");
+        for (i = 0; i < ds; i++) order.push("six");
+      }
+      var f = fromF, s = fromS;
+      order.forEach(function (kind) {
+        var item = { kind: kind, df: kind === "four" ? 1 : 0,
+          ds: kind === "six" ? 1 : 0, fromF: f, fromS: s };
+        if (kind === "four") f++; else s++;
+        item.toF = f; item.toS = s;
+        items.push(item);
+      });
+    } else {
+      items.push({
+        kind: df > 0 && ds > 0 ? "both" : ds > 0 ? "six" : "four",
+        df: df, ds: ds, fromF: fromF, fromS: fromS,
+        toF: fromF + df, toS: fromS + ds
+      });
+    }
+    items.forEach(function (item) { bndPopQueue.push(item); });
+    /* The FOUR!/SIX! splash would duplicate this card, so cover the
+       kinds on show/queued until the queue has drained. */
+    var coverUntil = Date.now() +
+      (bndPopQueue.length + (bndPopShowing ? 1 : 0)) * (BND_POP_MS + 250);
+    if (df > 0) bndPopCover.four = Math.max(bndPopCover.four, coverUntil);
+    if (ds > 0) bndPopCover.six = Math.max(bndPopCover.six, coverUntil);
+    pumpBoundaryPopups();
+  }
+  function pumpBoundaryPopups() {
+    if (bndPopShowing || !bndPopQueue.length) return;
+    var host = document.getElementById("bndPop");
+    if (!host) { bndPopQueue = []; return; }
+    bndPopShowing = true;
+    showBoundaryPopup(host, bndPopQueue.shift());
+  }
+  function finishBoundaryPopup(host, stage, quick) {
+    if (!bndPopShowing) return;
+    bndPopClearTimers();
+    var card = stage.querySelector(".bndpop-card");
+    if (card) card.classList.add("leaving");
+    bndPopLater(function () {
+      if (stage.parentNode === host) host.removeChild(stage);
+      bndPopShowing = false;
+      /* A breath between queued popups so each opening reads. */
+      bndPopLater(pumpBoundaryPopups, quick ? 60 : 110);
+    }, reducedMotion() ? 210 : quick ? 190 : 285);
+  }
+  function showBoundaryPopup(host, item) {
+    var reduced = reducedMotion();
+    var fromRuns = item.fromF * 4 + item.fromS * 6;
+    var toRuns = item.toF * 4 + item.toS * 6;
+    var word = item.kind === "both" ? "Boundaries!"
+      : item.df > 1 ? item.df + " Fours!"
+      : item.ds > 1 ? item.ds + " Sixes!"
+      : item.kind === "six" ? "Six!" : "Four!";
+    var label = word + " Boundary meter: total fours now " + item.toF +
+      ", total sixes now " + item.toS + ", " + toRuns +
+      " boundary runs. Tap to dismiss.";
+
+    function tile(cls, value, name, hit) {
+      return '<div class="bndpop-tile ' + cls + (hit ? " hit" : "") + '">' +
+        '<b><span class="bndpop-num" data-bnd-count="' + cls + '">' +
+        (reduced ? (cls === "four" ? item.toF : cls === "six" ? item.toS : toRuns)
+          : value) +
+        "</span></b><span>" + name + "</span></div>";
+    }
+    function segW(fours, sixes) {
+      var runs = fours * 4 + sixes * 6;
+      return runs > 0
+        ? [fours * 4 / runs * 100, sixes * 6 / runs * 100] : [0, 0];
+    }
+    var w0 = reduced ? segW(item.toF, item.toS) : segW(item.fromF, item.fromS);
+    var w1 = segW(item.toF, item.toS);
+
+    var stage = document.createElement("div");
+    stage.className = "bndpop-stage " + item.kind;
+    stage.innerHTML =
+      '<div class="bndpop-flash" aria-hidden="true"></div>' +
+      '<div class="bndpop-card' + (reduced ? " reduced" : "") +
+        '" role="button" tabindex="0" aria-label="' + esc(label) + '">' +
+        '<div aria-hidden="true">' +
+          '<div class="bndpop-label">💥 Boundary meter</div>' +
+          '<div class="bndpop-word' + (word.length > 6 ? " long" : "") + '">' +
+            esc(word) + "</div>" +
+          '<div class="bndpop-counts">' +
+            tile("four", item.fromF, "Total 4s", item.df > 0) +
+            tile("six", item.fromS, "Total 6s", item.ds > 0) +
+            tile("runs", fromRuns, "Boundary runs", true) +
+          "</div>" +
+          '<div class="bndpop-meter"><i class="seg-four" data-bnd-seg="four" ' +
+            'style="width:' + w0[0].toFixed(1) + '%"></i>' +
+            '<i class="seg-six" data-bnd-seg="six" style="width:' +
+            w0[1].toFixed(1) + '%"></i></div>' +
+          '<div class="bndpop-legend"><span data-bnd-legend="four">' +
+            '<span class="f">' + (reduced ? item.toF : item.fromF) +
+            "×4</span> · " + ((reduced ? item.toF : item.fromF) * 4) +
+            ' runs</span><span data-bnd-legend="six"><span class="s">' +
+            (reduced ? item.toS : item.fromS) + "×6</span> · " +
+            ((reduced ? item.toS : item.fromS) * 6) + " runs</span></div>" +
+          '<div class="bndpop-timer"><i></i></div>' +
+          '<div class="bndpop-hint">Tap to dismiss</div>' +
+        "</div></div>";
+    host.appendChild(stage);
+    var card = stage.querySelector(".bndpop-card");
+
+    /* Tap / Enter / Space / Esc closes it early; taps elsewhere pass
+       straight through to the commentary underneath. */
+    card.addEventListener("click", function () {
+      finishBoundaryPopup(host, stage, true);
+    });
+    card.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " " || e.key === "Escape") {
+        e.preventDefault();
+        finishBoundaryPopup(host, stage, true);
+      }
+    });
+
+    if (!reduced) {
+      /* Confetti burst, gold for a four, green-gold for a six. */
+      var colors = item.kind === "six"
+        ? ["#35c759", "#7ee2a0", "#f2c14e", "#ffffff"]
+        : ["#f2c14e", "#ffd970", "#35c759", "#ffffff"];
+      var frag = document.createDocumentFragment();
+      for (var i = 0; i < 34; i++) {
+        var p = document.createElement("span");
+        p.className = "bndpop-confetti" + (Math.random() < 0.35 ? " round" : "");
+        var angle = Math.random() * Math.PI * 2;
+        var dist = 130 + Math.random() * 330;
+        p.style.background = colors[i % colors.length];
+        p.style.setProperty("--bp-x",
+          Math.round(Math.cos(angle) * dist) + "px");
+        p.style.setProperty("--bp-y",
+          Math.round(Math.sin(angle) * dist * 0.72 + 120) + "px");
+        p.style.setProperty("--bp-r",
+          Math.round(Math.random() * 720 - 360) + "deg");
+        p.style.animationDelay = Math.round(Math.random() * 160) + "ms";
+        p.setAttribute("aria-hidden", "true");
+        frag.appendChild(p);
+      }
+      stage.appendChild(frag);
+
+      /* The counter increase: hold the old totals while the card
+         opens, then step up to the new ones — one tick per boundary,
+         each with a little pop — while the meter bar slides across. */
+      var nums = {
+        four: stage.querySelector('[data-bnd-count="four"]'),
+        six: stage.querySelector('[data-bnd-count="six"]'),
+        runs: stage.querySelector('[data-bnd-count="runs"]')
+      };
+      var segs = {
+        four: stage.querySelector('[data-bnd-seg="four"]'),
+        six: stage.querySelector('[data-bnd-seg="six"]')
+      };
+      var legends = {
+        four: stage.querySelector('[data-bnd-legend="four"]'),
+        six: stage.querySelector('[data-bnd-legend="six"]')
+      };
+      var steps = Math.max(1, Math.min(item.df + item.ds, 8));
+      var stepAt = function (i) {
+        return steps === 1 ? 640 : 460 + (680 * i) / (steps - 1 || 1);
+      };
+      for (var step = 1; step <= steps; step++) {
+        (function (i) {
+          bndPopLater(function () {
+            var f = Math.round(item.fromF + item.df * i / steps);
+            var s = Math.round(item.fromS + item.ds * i / steps);
+            [["four", f], ["six", s], ["runs", f * 4 + s * 6]]
+              .forEach(function (pair) {
+                var el = nums[pair[0]];
+                if (!el || el.textContent === String(pair[1])) return;
+                el.textContent = pair[1];
+                el.classList.remove("tick");
+                void el.offsetWidth; // restart the pop
+                el.classList.add("tick");
+              });
+            if (legends.four) legends.four.innerHTML =
+              '<span class="f">' + f + "×4</span> · " + (f * 4) + " runs";
+            if (legends.six) legends.six.innerHTML =
+              '<span class="s">' + s + "×6</span> · " + (s * 6) + " runs";
+            if (i === 1) {
+              /* Meter glides to the new split as the count moves. */
+              if (segs.four) segs.four.style.width = w1[0].toFixed(1) + "%";
+              if (segs.six) segs.six.style.width = w1[1].toFixed(1) + "%";
+            }
+          }, stepAt(i - 1));
+        })(step);
+      }
+    }
+
+    /* Close on its own at ~2s, then the next queued popup (if any). */
+    bndPopLater(function () {
+      finishBoundaryPopup(host, stage, false);
+    }, reduced ? 2000 : BND_POP_MS - 285);
+  }
   function boundarySection(d, match, innings, finished) {
     if (!innings.length) return "";
     var per = innings.map(function (inn, idx) {
@@ -4994,9 +5367,22 @@
     if (!bndPrev || bndPrev.key !== key) {
       bndPrev = { key: key, fours: fours, sixes: sixes };
       bndFlash = null;
+      clearBoundaryPopups(); // a new match never inherits popups
     } else {
       var df = fours - bndPrev.fours, ds = sixes - bndPrev.sixes;
-      if (df > 0 || ds > 0) bndFlash = { df: df, ds: ds, at: nowMs };
+      if (df > 0 || ds > 0) {
+        bndFlash = { df: df, ds: ds, at: nowMs };
+        /* Pop the meter up: old totals in, count up, auto-close.
+           A mixed change with one side corrected down still pops for
+           the side that rose, from its own old total. */
+        queueBoundaryPopups(
+          df > 0 ? bndPrev.fours : fours,
+          ds > 0 ? bndPrev.sixes : sixes,
+          Math.max(df, 0), Math.max(ds, 0),
+          String(obj(d.lastEvent).kind || "").toLowerCase());
+      } else if (df < 0 || ds < 0) {
+        clearBoundaryPopups(); // undo / correction: no stale popup
+      }
       if (df !== 0 || ds !== 0) {
         bndPrev = { key: key, fours: fours, sixes: sixes };
       }
