@@ -204,8 +204,9 @@
   tr.current td{background:rgba(242,193,78,.07)}
   .extras-line,.fow-line{padding:10px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:13.5px;line-height:1.55}
   .extras-line b,.fow-line b{color:var(--ink)}
-  /* Live commentary */
-  .commentary{margin-top:22px}
+  /* Live commentary — sits at the top of the Live tab, directly
+     below the score card, so the latest ball is seen first. */
+  .commentary{margin-top:12px}
   .commentary-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 2px 10px}
   .commentary-head h2{margin:0;font-size:19px}
   .commentary-head .live-tag{color:var(--green);font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
@@ -523,17 +524,20 @@
     background:rgba(7,39,26,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
     border:1px solid var(--line);
   }
-  .tabs-inner{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+  /* Portrait phones: columns sized to each label ("Scorecard" gets the
+     widest share) and labels never wrap, so all five tabs stay on one
+     line and fully visible at cover-screen widths. */
+  .tabs-inner{display:grid;grid-template-columns:.78fr 1.28fr .86fr 1.04fr 1.08fr;gap:4px}
   .tab-btn{
     appearance:none;border:1px solid transparent;background:transparent;
-    color:var(--muted);font:inherit;font-weight:750;font-size:clamp(11.5px,2.8vw,14px);line-height:1.15;
-    padding:9px 3px;border-radius:999px;cursor:pointer;min-height:44px;min-width:0;
-    overflow-wrap:anywhere;
+    color:var(--muted);font:inherit;font-weight:750;font-size:clamp(11px,3.3vw,14px);line-height:1.15;
+    letter-spacing:-.01em;white-space:nowrap;
+    padding:9px 2px;border-radius:999px;cursor:pointer;min-height:44px;min-width:0;
   }
   .tab-btn:hover{color:var(--ink)}
   .tab-btn:focus-visible,.sort-btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
   .tab-btn[aria-selected="true"]{background:var(--gold);border-color:var(--gold);color:#231a02}
-  @media(max-width:420px){.tab-btn{padding:8px 2px}}
+  @media(max-width:420px){.tabs{padding:5px}.tabs-inner{gap:3px}.tab-btn{padding:8px 1px}}
   .tab-panel{animation:tab-in .25s ease both}
   @keyframes tab-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
   @media (prefers-reduced-motion:reduce){.tab-panel{animation:none}}
@@ -791,6 +795,29 @@
   .comm-item.ai-featured .comm-text{font-size:17.5px}
   .comm-kind.k-ai{background:var(--gold);color:#231a02;display:inline-block}
   .comm-orig{display:block;color:var(--muted);font-size:13px;font-weight:400;margin-top:3px}
+  /* Latest ball: the first row, bigger and unmistakable. Kind colours
+     (four/six/wicket/AI) still show through underneath. */
+  .commentary-list .comm-item.comm-latest{
+    padding:15px 16px;box-shadow:inset 0 -2px 0 rgba(242,193,78,.45);
+  }
+  .comm-item.comm-latest .comm-text{font-size:17.5px;font-weight:750;line-height:1.5}
+  .comm-item.comm-latest .comm-over{font-size:14.5px;padding:6px 10px}
+  .comm-kind.k-latest{background:var(--green);color:#04150a;display:inline-block}
+  @media (max-width:480px){
+    .commentary-list .comm-item.comm-latest{padding:13px 12px}
+    .comm-item.comm-latest .comm-text{font-size:16.5px}
+    .comm-item.comm-latest .comm-kind.k-latest{display:inline-block}
+  }
+  /* Earlier commentary stays one tap away without burying the cards
+     below the top-of-tab feed. */
+  .comm-more{
+    appearance:none;cursor:pointer;font:inherit;font-weight:800;font-size:14px;
+    display:block;width:100%;min-height:46px;padding:12px 16px;
+    background:rgba(255,255,255,.04);border:none;border-top:1px solid var(--line);
+    color:var(--gold);text-align:center;
+  }
+  .comm-more:hover{background:rgba(242,193,78,.1)}
+  .comm-more:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
 
   /* ---------- responsive: cover screens → desktop, foldables ---------- */
   /* Compact single column: folded / cover screens (~320–390px). */
@@ -953,7 +980,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.13";
+  var APP_VERSION = "v1.14";
   var APP_VERSION_DATE = "Dec 14, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -1107,6 +1134,7 @@
   // Commentary / effects bookkeeping (in memory only, per page load).
   var seenCommentary = {};       // keys already shown -> don't re-animate
   var commentaryPrimed = false;  // first feed shown shouldn't all animate in
+  var commentaryExpanded = false; // top feed: recent lines, or the full list
   var fxPrimed = false;          // first load records lastEvent, never replays it
   var lastEventTs = null;        // newest lastEvent.ts we've acted on (ms)
   var motmCelebratedKey = null;  // Man of the Match already celebrated
@@ -3017,7 +3045,155 @@
     return !!(c.ai === true || c.isAI === true || c.kind === "ai" ||
       String(c.source || "").toLowerCase() === "ai" || c.aiText);
   }
-  function commentarySection(d) {
+  /* Balls bowled at a commentary line, from its over label ("2.6" =
+     18 balls; over labels are 0-based, end-of-over lines read "3.0").
+     AI and end-of-over lines return null — they are not deliveries. */
+  function commDeliveryBalls(c) {
+    if (isAiLine(c) || c.kind === "over" || c.kind === "innings" ||
+        c.kind === "result") return null;
+    var m = String(c.over != null ? c.over : "").match(/^(\d+)\.(\d+)$/);
+    if (!m) {
+      m = String(c.text || "").match(/^(\d+)\.(\d+)\s+.+?\s+to\s+/);
+    }
+    return m ? Number(m[1]) * 6 + Number(m[2]) : null;
+  }
+  /* Score ("32/1") parsed from a scorer end-of-over line for over n,
+     searching items[from..to). Fallback when no per-over points are
+     published for that stage. */
+  function scoreFromOverLine(items, from, to, n) {
+    for (var i = from; i < to && i < items.length; i++) {
+      var c = items[i];
+      if (c.kind !== "over" || String(c.over || "") !== n + ".0") continue;
+      var text = String(c.text || "");
+      var re = /(\d+)\s*\/\s*(\d+)/g, m;
+      while ((m = re.exec(text)) !== null) {
+        if (Number(m[2]) <= 10) {
+          return { cum: Number(m[1]), cumWk: Number(m[2]) };
+        }
+      }
+    }
+    return null;
+  }
+  function overComparisonText(n, chaseName, chasePt, firstName, firstPt,
+      firstEnded) {
+    var runDiff = chasePt.cum - firstPt.cum;
+    var wkDiff = firstPt.cumWk - chasePt.cumWk; // + = chase fewer down
+    var chaseScore = chasePt.cum + "/" + chasePt.cumWk;
+    var firstScore = firstPt.cum + "/" + firstPt.cumWk;
+    var diff = runDiff > 0
+      ? "ahead by " + runDiff + (runDiff === 1 ? " run" : " runs")
+      : runDiff < 0
+        ? "behind by " + (-runDiff) + (runDiff === -1 ? " run" : " runs")
+        : "level on runs";
+    var wk = wkDiff > 0
+      ? "with " + wkDiff + (wkDiff === 1 ? " fewer wicket" : " fewer wickets") + " down"
+      : wkDiff < 0
+        ? "with " + (-wkDiff) + (wkDiff === -1 ? " more wicket" : " more wickets") + " down"
+        : "with the same wickets down";
+    var stage = firstEnded ? "their innings already over" : "at this stage";
+    var variant = n % 3;
+    if (variant === 1) {
+      return "Over " + n + " done in the chase: " + chaseName + " " +
+        chaseScore + " against " + firstName + " " + firstScore + " " +
+        (firstEnded ? "(" + stage + ")" : "at the same stage") +
+        " — " + diff + ", " + wk + ".";
+    }
+    if (variant === 2) {
+      var lead = runDiff > 0
+        ? "the comparison favours " + chaseName
+        : runDiff < 0
+          ? "the comparison favours " + firstName
+          : "nothing in it on runs";
+      return "After " + n + (n === 1 ? " over" : " overs") + ", " + lead +
+        ": " + chaseName + " " + chaseScore + " chasing, versus " +
+        firstName + " " + firstScore + " " + stage + " — " + chaseName +
+        " " + diff + ", " + wk + ".";
+    }
+    return "End of over " + n + " — chase check: " + chaseName + " " +
+      chaseScore + ". " + firstName +
+      (firstEnded ? " finished on " : " were ") + firstScore + " " + stage +
+      ", so " + chaseName + " " + diff + ", " + wk + ".";
+  }
+  /* Second innings, end of every completed over: an AI commentary
+     line comparing the chase with where the first-innings team were
+     at the same stage. Derived here from the published per-over /
+     per-ball points (the same sources as the same-stage card), and
+     skipped for any over where the scorer already published such a
+     comparison, so the feed never carries it twice. Lines are
+     spliced into the newest-first feed at their chronological spot:
+     just above that over's end-of-over / last-ball line. */
+  function addOverComparisonLines(d, match, innings, curIdx, items) {
+    if (curIdx !== 1 || innings.length < 2) return items;
+    var first = innings[0], cur = innings[1];
+    var completed = Math.floor(num(cur.balls) / 6);
+    if (completed < 1 || num(first.balls) < 1) return items;
+    var chaseName = teamName(match, cur.battingTeam);
+    var firstName = teamName(match, first.battingTeam);
+    if (!chaseName || !firstName) return items;
+
+    /* The second-innings segment is the newest-first prefix of the
+       feed: it ends at the innings-break line, or where delivery
+       labels jump back up into the first innings. */
+    var segEnd = items.length, prevBalls = null, i, b;
+    for (i = 0; i < items.length; i++) {
+      if (items[i].kind === "innings") { segEnd = i; break; }
+      b = commDeliveryBalls(items[i]);
+      if (b != null) {
+        if (prevBalls != null && b > prevBalls) { segEnd = i; break; }
+        prevBalls = b;
+      }
+    }
+
+    var firstSrc = inningsStagePoints(d, first, 0);
+    var chaseSrc = inningsStagePoints(d, cur, curIdx);
+    var original = items.slice();
+
+    for (var n = completed; n >= 1; n--) {
+      var chasePt = n * 6 === num(cur.balls)
+        ? { cum: num(cur.runs), cumWk: num(cur.wickets) }
+        : pointAtStage(chaseSrc.hist, n) ||
+          pointAtStage(chaseSrc.overs, n) ||
+          scoreFromOverLine(original, 0, segEnd, n);
+      var firstEnded = n * 6 >= num(first.balls);
+      var firstPt = firstEnded
+        ? { cum: num(first.runs), cumWk: num(first.wickets) }
+        : pointAtStage(firstSrc.hist, n) ||
+          pointAtStage(firstSrc.overs, n) ||
+          scoreFromOverLine(original, segEnd, original.length, n);
+      if (!chasePt || !firstPt) continue;
+
+      /* Scorer already said it for this over? Don't repeat it. */
+      var chaseScore = chasePt.cum + "/" + chasePt.cumWk;
+      var firstScore = firstPt.cum + "/" + firstPt.cumWk;
+      var overRe = new RegExp("\\bover\\s+" + n + "\\b", "i");
+      var already = original.some(function (c) {
+        if (!isAiLine(c)) return false;
+        var text = String(c.aiText || c.text || "");
+        var sameOver = String(c.over || "") === n + ".0" ||
+          String(c.over || "") === String(n) || overRe.test(text);
+        if (!sameOver) return false;
+        return /ahead|behind|level|at this stage|same stage|comparison/i.test(text) ||
+          (text.indexOf(chaseScore) >= 0 && text.indexOf(firstScore) >= 0);
+      });
+      if (already) continue;
+
+      var insertAt = segEnd;
+      for (i = 0; i < segEnd; i++) {
+        if (items[i].kind === "over" &&
+            String(items[i].over || "") === n + ".0") { insertAt = i; break; }
+        b = commDeliveryBalls(items[i]);
+        if (b != null && b <= n * 6) { insertAt = i; break; }
+      }
+      items.splice(insertAt, 0, {
+        text: overComparisonText(n, chaseName, chasePt, firstName,
+          firstPt, firstEnded && n * 6 > num(first.balls)),
+        ai: true, kind: "ai", over: n + ".0"
+      });
+      segEnd++;
+    }
+    return items;
+  }
+  function commentarySection(d, match, innings, curIdx) {
     var items = arr(d.commentary).map(obj).filter(function (c) {
       return (c.text != null && String(c.text).trim() !== "") ||
         (c.aiText != null && String(c.aiText).trim() !== "");
@@ -3048,35 +3224,69 @@
       var allTs = items.every(function (c) { return c.ts && isFinite(Date.parse(c.ts)); });
       if (allTs) items.sort(function (a, b) { return Date.parse(b.ts) - Date.parse(a.ts); });
     }
+    /* End-of-over AI chase comparisons (innings 2), derived
+       viewer-side when the scorer hasn't published them. */
+    items = addOverComparisonLines(d, match || obj(d.match),
+      innings || arr(d.innings).map(obj),
+      curIdx != null ? curIdx
+        : Math.min(Math.max(num(d.currentInnings, 1) - 1, 0), 1),
+      items);
     items = items.slice(0, 40);
     if (!items.length) return ""; // older scorer state: hide gracefully
 
+    /* Top of the Live tab: the latest ball prominent, then recent
+       lines; earlier commentary expands in place. */
+    var RECENT = 10;
+    var visible = commentaryExpanded ? items : items.slice(0, RECENT);
+    function commKey(c) {
+      var main = isAiLine(c) && c.aiText ? c.aiText : c.text;
+      return String(c.ts || "") + "|" + String(c.over || "") + "|" +
+        String(main || "");
+    }
+    // Lines hidden behind "Show earlier" count as seen, so expanding
+    // later doesn't replay their entrance animation.
+    items.slice(visible.length).forEach(function (c) {
+      seenCommentary[commKey(c)] = true;
+    });
+
     var aiSeen = 0;
-    var rows = items.map(function (c) {
+    var rows = visible.map(function (c, idx) {
       var ai = isAiLine(c);
       var kind = ai ? "ai"
         : (["ball", "four", "six", "wicket", "milestone", "over", "innings", "result", "dls"]
           .indexOf(c.kind) >= 0 ? c.kind : "ball");
       var mainText = ai && c.aiText ? c.aiText : c.text;
-      var key = String(c.ts || "") + "|" + String(c.over || "") + "|" + String(mainText || "");
+      var key = commKey(c);
       var isNew = commentaryPrimed && !seenCommentary[key];
       seenCommentary[key] = true;
       var featured = ai && aiSeen++ === 0; // newest AI line, biggest
+      var latest = idx === 0;
       var label = COMM_KIND_LABEL[kind]
-        ? '<span class="comm-kind k-' + kind + '">' + COMM_KIND_LABEL[kind] + "</span>" : "";
+        ? '<span class="comm-kind k-' + kind + '">' + COMM_KIND_LABEL[kind] + "</span>"
+        : latest
+          ? '<span class="comm-kind k-latest">Latest</span>' : "";
       var orig = ai && c.aiText && c.text && String(c.text) !== String(c.aiText)
         ? '<span class="comm-orig">' + esc(c.text) + "</span>" : "";
       return '<div class="comm-item k-' + kind + (featured ? " ai-featured" : "") +
+        (latest ? " comm-latest" : "") +
         (isNew ? " comm-new" : "") + '">' +
         '<span class="comm-over">' + esc(c.over != null && c.over !== "" ? c.over : (ai ? "✨" : "•")) + "</span>" +
         '<span class="comm-text">' + esc(mainText) + orig + "</span>" + label + "</div>";
     }).join("");
     commentaryPrimed = true;
 
+    var moreBtn = items.length > RECENT
+      ? '<button type="button" class="comm-more" data-comm-toggle="1" ' +
+        'aria-expanded="' + commentaryExpanded + '">' +
+        (commentaryExpanded
+          ? "Show recent commentary only"
+          : "Show earlier commentary (" + (items.length - RECENT) + " more)") +
+        "</button>"
+      : "";
     return '<section class="commentary" aria-label="Live commentary">' +
       '<div class="commentary-head"><h2>Live Commentary</h2>' +
       (d.status === "finished" ? "" : '<span class="live-tag">Ball by ball</span>') +
-      '</div><div class="commentary-list">' + rows + "</div></section>";
+      '</div><div class="commentary-list">' + rows + moreBtn + "</div></section>";
   }
 
   /* ---------- special effects ---------- */
@@ -5065,7 +5275,7 @@
     var players = playerList(d, innings);
     // Always build commentary so its seen-tracking stays current even
     // while another tab is open; effects/polling are unaffected by tabs.
-    var commentary = commentarySection(d);
+    var commentary = commentarySection(d, match, innings, curIdx);
 
     var tabs = [
       ["live", "Live"], ["scorecard", "Scorecard"], ["teams", "Teams"],
@@ -5080,14 +5290,22 @@
     // Two panes: live score + commentary, and scorecard / stats. On a
     // single-column screen the tabs show one pane at a time; unfolded
     // foldables and wide screens show both (CSS decides).
-    var livePane = hero + result + motmSection(d, match) + winProbSection(d, match) +
+    /* Live commentary right below the score card — the latest ball
+       first, above win probability and every tracker card. Once the
+       match is finished the result / Man of the Match banner keeps
+       that spot and commentary follows it. */
+    var livePane = hero +
+      (finished ? result + motmSection(d, match) : "") +
+      commentary +
+      (finished ? "" : result + motmSection(d, match)) +
+      winProbSection(d, match) +
       now + boundarySection(d, match, innings, finished) +
       momentumSection(d, match, cur, curIdx, finished) +
       comparisonSection(d, match, innings, cur, curIdx, finished) +
       partnershipSection(d, match, innings, cur, curIdx, atCrease, finished) +
       milestoneSection(cur, atCrease, bowlers, finished) +
       matchTimingCard(d, match, innings, timing) +
-      overTimesCard(d, match, innings, timing) + commentary;
+      overTimesCard(d, match, innings, timing);
     var sidePane;
     if (activeTab === "teams") {
       sidePane = teamStatsView(d, match, innings, players);
@@ -5213,10 +5431,16 @@
   app.addEventListener("click", function (e) {
     var t = e.target;
     while (t && t !== app && !(t.getAttribute && (t.getAttribute("data-tab") || t.getAttribute("data-sort") ||
-        t.getAttribute("data-wagon") || t.getAttribute("data-pitch") || t.getAttribute("data-graph")))) {
+        t.getAttribute("data-wagon") || t.getAttribute("data-pitch") || t.getAttribute("data-graph") ||
+        t.getAttribute("data-comm-toggle")))) {
       t = t.parentNode;
     }
     if (!t || t === app || !t.getAttribute) return;
+    if (t.getAttribute("data-comm-toggle")) {
+      var cy = window.scrollY;
+      commentaryExpanded = !commentaryExpanded;
+      render(); window.scrollTo(0, cy); return;
+    }
     var tab = t.getAttribute("data-tab");
     var sort = t.getAttribute("data-sort");
     var wagon = t.getAttribute("data-wagon");
