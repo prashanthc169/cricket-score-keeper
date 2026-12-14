@@ -522,6 +522,33 @@ textarea.text-input{font-family:inherit;resize:vertical;min-height:76px}
 .install-card ol{margin:8px 0 0;padding-left:20px;font-size:14px}
 .install-card ol li{margin:3px 0}
 .install-card .btn{margin-top:12px}
+/* Compact install details on the home page itself (below the
+   matches), so the Safari / Android steps are visible without
+   opening the menu; the button opens the full step-by-step sheet. */
+.install-home{margin-top:16px;padding-top:14px;padding-bottom:16px}
+.install-home-head{display:flex;gap:12px;align-items:flex-start}
+.install-home-head img{width:52px;height:52px;border-radius:12px;flex-shrink:0}
+.install-home h2{font-size:17px}
+.install-home-head p{margin:4px 0 0;font-size:14px;color:var(--dim)}
+.install-home-grid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:12px}
+.install-home-platform{min-width:0}
+.install-home-platform + .install-home-platform{
+  border-top:1px solid var(--border);padding-top:12px}
+.install-home-platform h3{font-family:var(--font-display);font-size:15px;
+  font-weight:800;margin:0}
+.install-home-platform ol{margin:6px 0 0;padding-left:20px;font-size:14px}
+.install-home-platform ol li{margin:3px 0}
+.install-home .btn{margin-top:14px}
+@media (min-width:560px){
+  .install-home-grid{grid-template-columns:1fr 1fr;gap:16px}
+  .install-home-platform + .install-home-platform{
+    border-top:none;border-left:1px solid var(--border);
+    padding-top:0;padding-left:16px}
+}
+@media (max-width:380px){
+  .install-home-head{gap:10px}
+  .install-home-head img{width:44px;height:44px}
+}
 .install-dismiss{flex-shrink:0;width:44px;height:44px;min-height:44px;border-radius:999px;
   border:1px solid var(--border);background:var(--surface);color:var(--dim);
   font-family:var(--font-display);font-weight:800}
@@ -685,7 +712,7 @@ td,th{overflow-wrap:anywhere}
   .home-wrap{max-width:1120px;display:grid;grid-template-columns:1fr 1fr;
     gap:16px;padding-top:16px;align-items:start}
   .home-wrap>*{margin-top:0 !important}
-  .home-wrap .hero,.home-wrap .new-match-card,.home-wrap .install-card,.home-wrap .saved-card,.home-wrap .all-matches-card,
+  .home-wrap .hero,.home-wrap .new-match-card,.home-wrap .install-card,.home-wrap .install-home,.home-wrap .saved-card,.home-wrap .all-matches-card,
   .home-wrap .backup-card,
   .home-wrap .notice,.home-wrap>p:last-child,.home-wrap .site-footer{grid-column:1/-1}
   .wiz-wrap{max-width:840px}
@@ -760,6 +787,7 @@ td,th{overflow-wrap:anywhere}
     grid-template-columns:calc(var(--seg0w) - var(--gutter)) 1fr;
     column-gap:calc(max(var(--hinge),0px) + var(--gutter))}
   .home-wrap .hero,.home-wrap .new-match-card,.home-wrap .install-card,
+  .home-wrap .install-home,
   .home-wrap .notice,.home-wrap>p:last-child{grid-column:auto}
   .wiz-wrap{max-width:var(--seg0w);margin-left:0;margin-right:auto}
   .sheet-back{right:auto;width:50vw;width:var(--seg0w)}
@@ -1351,7 +1379,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.27";
+var APP_VERSION = "v2.28";
 var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -6609,6 +6637,46 @@ var SHARE_GLYPH =
   '<path d="M12 15V4"/><path d="M8.5 7.5 12 4l3.5 3.5"/>' +
   '<path d="M5 12H4a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1h-1"/>' +
   "</svg></span>";
+
+/* Compact install details for the home page, below the matches:
+   both phones' steps inline so they are visible without opening
+   the hamburger menu (which keeps its own install entry). Always
+   shown — even once installed or after the menu banner was
+   dismissed — so the steps stay findable and shareable with
+   teammates; the button opens the full step-by-step sheet. */
+function homeInstallHtml() {
+  return '<section class="card install-home" aria-label="Install Fun Cricket">' +
+    '<div class="install-home-head">' +
+    '<img src="' + assetUrl("icon-192.png") + '" alt="" width="52" height="52">' +
+    '<div><h2>Install Fun Cricket on your home screen</h2>' +
+    "<p>" + (isStandaloneApp()
+      ? "Already installed on this device — here are the steps to " +
+        "share with teammates. "
+      : "") +
+    "Install it like an app — one tap to score, full-screen, works " +
+    "offline after the first load.</p></div></div>" +
+    '<div class="install-home-grid">' +
+    '<div class="install-home-platform">' +
+    "<h3>iPhone &amp; iPad — Safari</h3><ol>" +
+    "<li>Open <strong>redmondfuncricket.com</strong> in " +
+    "<strong>Safari</strong>, tap the " + SHARE_GLYPH +
+    " <strong>Share</strong> button.</li>" +
+    "<li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>" +
+    "<li>Tap <strong>Add</strong> — the name should read " +
+    "<strong>Fun Cricket</strong>.</li></ol></div>" +
+    '<div class="install-home-platform">' +
+    "<h3>Android — Chrome</h3><ol>" +
+    "<li>Open <strong>redmondfuncricket.com</strong> in " +
+    "<strong>Chrome</strong>, tap the <strong>⋮</strong> menu " +
+    "in the top-right corner.</li>" +
+    "<li>Tap <strong>Install app</strong> — or " +
+    "<strong>Add to Home screen</strong> if that's what's shown.</li>" +
+    "<li>Confirm with <strong>Install</strong> / " +
+    "<strong>Add</strong>.</li></ol></div></div>" +
+    '<button type="button" class="btn btn-gold" data-act="install-app" ' +
+    'aria-haspopup="dialog">📲 Install app — full instructions</button>' +
+    "</section>";
+}
 
 function installStep(num, body) {
   return '<li><span class="step-num" aria-hidden="true">' + num + "</span>" +
@@ -11962,12 +12030,13 @@ function importBackupText(text, sourceLabel) {
 }
 
 function homeHtml() {
-  /* Home is only: header (Fun Cricket + one-line subtitle +
-     hamburger), Start a new match, and All Fun Cricket matches.
-     Everything else that used to sit here — install, players &
-     career stats, registration link, saved-on-device matches,
-     transfer-link paste, backup, refresh/sync, sharing — lives
-     in the hamburger menu (menuDrawerHtml), still one tap away. */
+  /* Home is: header (Fun Cricket + one-line subtitle +
+     hamburger), Start a new match, All Fun Cricket matches, and
+     the compact install details below the matches. Everything
+     else — players & career stats, registration link,
+     saved-on-device matches, transfer-link paste, backup,
+     refresh/sync, sharing — lives in the hamburger menu
+     (menuDrawerHtml), which keeps its own install entry too. */
   var h = '<main class="wrap home-wrap">';
   h += '<section class="pitch hero"><div class="hero-head">' +
     '<div class="hero-text"><h1>' + brandHomeHtml() + "</h1>" +
@@ -11994,6 +12063,10 @@ function homeHtml() {
   if (ui.notice) h += '<p class="notice" role="status">' + esc(ui.notice) + "</p>";
 
   h += allMatchesHtml();
+  /* Install details back on the main page, below Start a new
+     match and the matches — compact Safari + Android steps,
+     with the full instructions one tap away. */
+  h += homeInstallHtml();
   h += appVersionFooterHtml();
   h += "</main>";
   return h;
