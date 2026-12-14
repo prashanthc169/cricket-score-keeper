@@ -1333,7 +1333,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.24";
+var APP_VERSION = "v2.25";
 var APP_VERSION_DATE = "Dec 13, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -3782,8 +3782,13 @@ function buildPlayerStats(state) {
 }
 
 /* ------------------------------------------------ compact live JSON
-   The published snapshot lives in ONE Google Sheets cell, and a cell
-   holds at most 50,000 characters. The old payload duplicated
+   The bridge writes the published snapshot in 40,000-character
+   chunks down column A of its sheet tab (A1, A2, A3, ...), and
+   every read joins A1:A200 back into one string before parsing
+   (fetchLivePayload), so Google Sheets' 50,000-character
+   single-cell limit can never cap or silently kill a snapshot
+   again. That limit is exactly what bit before: the old payload,
+   stored in one cell, duplicated
    overByOver (top level AND per innings, ball-by-ball points and
    all), carried a win-probability record for every ball, 40
    commentary lines and full playerStats — match rhwhxd reached
@@ -3792,7 +3797,8 @@ function buildPlayerStats(state) {
    by construction (the scorer's own Analysis/PDF still use the full
    in-memory data), and trimLivePayload() below is a hard size guard:
    anything over budget sheds history/commentary/shots in stages
-   until it fits, so a write can never die on the cell limit again.
+   until it fits the generous budget below, so a write stays
+   bounded even though chunking removed the hard cell ceiling.
    Every compact shape below is one the public viewer already reads:
    - overByOver: top level ONLY, one small record per over, no
      ball-by-ball points / wicketFalls (graph markers come from
@@ -3813,7 +3819,8 @@ function buildPlayerStats(state) {
      orientation boilerplate repeated on every shot. Pitch keeps
      `line` — the viewer uses it to recognise centred x coords when
      every ball so far landed on one side. */
-var LIVE_PAYLOAD_BUDGET = 34000; // hard cap, well under the 50k cell
+var LIVE_PAYLOAD_BUDGET = 180000; // hard cap; bridge chunks at
+// 40,000 chars/cell down column A, reads join A1:A200 (fetchLivePayload)
 function compactOverByOver(obo) {
   return (obo || []).map(function (o) {
     var out = {
@@ -5407,9 +5414,11 @@ function flushPublish() {
     if (!isRelease) { livePub.pending = null; return; }
   }
   /* Belt-and-braces size guard: liveStateJson already caps the
-     snapshot, but never send a write the 50,000-char sheet cell
-     would reject — trim it here rather than fail silently. */
-  if (payload.state.length > 44000) {
+     snapshot at LIVE_PAYLOAD_BUDGET, and the bridge chunks it
+     across column-A cells so no 50,000-char cell can reject it.
+     Trim anything somehow over budget here rather than send an
+     unbounded write. */
+  if (payload.state.length > LIVE_PAYLOAD_BUDGET) {
     try {
       payload = {
         matchId: payload.matchId,
@@ -5642,7 +5651,7 @@ function setLockMode(matchId, mode, holderId, heartbeat, handedBack) {
 }
 
 /* Full-state snapshot for sync, compressed like a transfer payload
-   so the live JSON stays small enough for one sheet cell. */
+   so the live JSON stays small. */
 function matchStateJsonForSync(state) {
   var clean = cloneState(state);
   delete clean.scorerHandoff;
@@ -5752,7 +5761,7 @@ function resumeScoring(takeover) {
  *  every non-alphanumeric character: "_players" lands in the
  *  "players" tab, "_index" in "index", "_matches" in "matches"
  *  and "arc-<matchId>" in "arc<matchId>". The JSON inside the
- *  cell keeps the original matchId. Reads must ask gviz for the
+ *  cells keep the original matchId. Reads must ask gviz for the
  *  sanitized tab — asking for "_players" misses the tab, gviz
  *  falls back to the first tab, and the registry reads as empty
  *  ("0 registered" even though the player is in the sheet).
@@ -5762,12 +5771,22 @@ function sheetTabName(matchId) {
   return String(matchId || "").replace(/[^a-zA-Z0-9]/g, "");
 }
 
-/** Read one match's published live JSON back from the sheet
+/** Read one tab's published JSON back from the sheet
  *  (gviz JSONP — the exact path the public live page uses).
  *  cb(payload|null, failed). A missing tab / wrong matchId is
  *  payload null, not a failure. Every sheet read goes through
- *  here (live matches, _players, _index, _matches, arc-<id>),
- *  so the sanitized tab name above fixes them all. */
+ *  here (live matches and their publish verification / scorer
+ *  lock, _players, _index, _matches, _admins, arc-<id>), so the
+ *  sanitized tab name above fixes them all.
+ *
+ *  Chunked storage: the bridge writes the JSON string in
+ *  40,000-character chunks down column A (A1, A2, A3, ...),
+ *  clearing leftover rows from any longer previous write, so no
+ *  payload is bounded by the 50,000-character single-cell limit.
+ *  Reads therefore ask gviz for A1:A200 and join the cell values
+ *  in row order into one string before JSON.parse. Old
+ *  single-cell data (JSON in A1 only) joins to itself, so tabs
+ *  written before chunking keep reading unchanged. */
 function fetchLivePayload(matchId, cb) {
   var callbackName = "__cricketLockCb" + Date.now() + "_" +
     Math.floor(Math.random() * 1e9);
@@ -5788,8 +5807,18 @@ function fetchLivePayload(matchId, cb) {
     var raw = null;
     try {
       var rows = resp && resp.table && resp.table.rows;
-      var cell = rows && rows[0] && rows[0].c && rows[0].c[0];
-      if (cell) raw = cell.v != null ? cell.v : cell.f;
+      if (rows) {
+        var parts = [];
+        rows.forEach(function (row) {
+          var cell = row && row.c && row.c[0];
+          if (!cell) return;
+          var v = cell.v != null ? cell.v : cell.f;
+          /* Skip only truly empty cells (cleared leftover rows);
+             a chunk of spaces is data and must survive the join. */
+          if (v != null && String(v) !== "") parts.push(String(v));
+        });
+        if (parts.length) raw = parts.join("");
+      }
     } catch (e) { raw = null; }
     if (raw == null || String(raw).trim() === "") {
       finish(null, false); return;
@@ -5814,7 +5843,7 @@ function fetchLivePayload(matchId, cb) {
   script.src = "https://docs.google.com/spreadsheets/d/" + SHEET_ID +
     "/gviz/tq?tqx=out:json;responseHandler:" + callbackName +
     "&headers=0&sheet=" + encodeURIComponent(sheetTabName(matchId)) +
-    "&range=A1&_=" + Date.now();
+    "&range=A1:A200&_=" + Date.now();
   document.head.appendChild(script);
 }
 
@@ -7828,9 +7857,11 @@ function indexPayload() {
     updatedAt: new Date().toISOString(),
     matches: archiveIndex,
   };
-  /* One sheet cell holds ~50k chars: shed result text first if a
-     long history ever outgrows it; matchIds/dates always stay. */
-  if (JSON.stringify(payload).length > 40000) {
+  /* The bridge chunks this across column-A cells, so the 50k
+     single-cell limit no longer applies; shed result text only
+     if a very long history outgrows a generous budget.
+     matchIds/dates always stay. */
+  if (JSON.stringify(payload).length > 180000) {
     payload.matches = archiveIndex.map(function (e) {
       return {
         matchId: e.matchId, date: e.date,
@@ -7896,9 +7927,11 @@ function directoryPayload() {
     updatedAt: new Date().toISOString(),
     matches: matchDirectory,
   };
-  /* One sheet cell holds ~50k chars: shed score lines first if a
-     long history ever outgrows it; ids/teams/results stay. */
-  if (JSON.stringify(payload).length > 40000) {
+  /* The bridge chunks this across column-A cells, so the 50k
+     single-cell limit no longer applies; shed score lines only
+     if a very long history outgrows a generous budget.
+     ids/teams/results stay. */
+  if (JSON.stringify(payload).length > 180000) {
     payload.matches = matchDirectory.map(function (e) {
       var copy = cloneState(e);
       copy.summary = "";
