@@ -1085,6 +1085,10 @@ td,th{overflow-wrap:anywhere}
 .time-list .dur{font-weight:800;white-space:nowrap}
 .time-list li.fastest .dur{color:var(--accent)}
 .time-list li.slowest .dur{color:var(--wicket)}
+.match-timing-list .who{flex-shrink:0}
+.match-timing-list .dur{white-space:normal;text-align:right;font-weight:700}
+.claim-actions{display:flex;flex-direction:column;gap:10px;margin-top:16px}
+.claim-actions .btn{width:100%;padding:14px;font-size:16px}
 .app-version{text-align:center;font-size:12px;color:var(--dim);
   margin:22px 0 0;font-weight:600}
 .site-footer{margin-top:26px;padding-top:16px;border-top:1px solid var(--border);
@@ -1333,8 +1337,8 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.25";
-var APP_VERSION_DATE = "Dec 13, 2026";
+var APP_VERSION = "v2.26";
+var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
 }
@@ -1527,6 +1531,250 @@ function overTimingSummary(overTimes) {
     fastest: fastest,
     slowest: slowest,
   };
+}
+
+/* ------------------------------------------------- match timing card
+   Match / innings / break clock times. Going forward the explicit
+   stamps live on state.timing (reconciled on every update, so undo
+   and resume clear stamps that no longer apply); older matches
+   derive the same fields from ball-event timestamps and show —
+   wherever a time is genuinely unknown. Match start and each
+   innings start are the first ball of that innings; the break runs
+   from the end of innings 1 to the first ball of innings 2. */
+var MATCH_TIMING_FIELDS = ["matchStartedAt", "innings1StartedAt",
+  "innings1EndedAt", "innings2StartedAt", "innings2EndedAt",
+  "matchEndedAt"];
+function emptyMatchTiming() {
+  var out = {};
+  MATCH_TIMING_FIELDS.forEach(function (f) { out[f] = null; });
+  return out;
+}
+function sanitizeMatchTiming(v) {
+  var out = emptyMatchTiming();
+  if (!isPlainObject(v)) return out;
+  MATCH_TIMING_FIELDS.forEach(function (f) {
+    if (typeof v[f] === "string" && isFinite(Date.parse(v[f]))) {
+      out[f] = v[f];
+    }
+  });
+  return out;
+}
+function timingMs(v) {
+  var t = v ? Date.parse(v) : NaN;
+  return isFinite(t) ? t : null;
+}
+function timingIso(ms) {
+  return ms != null && isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+/* 14 Dec, 9:05 AM — wall-clock for the timing card / PDF. */
+function fmtMatchClock(ms) {
+  if (ms == null || !isFinite(ms)) return "\u2014";
+  return new Date(ms).toLocaleString([], {
+    day: "numeric", month: "short",
+    hour: "numeric", minute: "2-digit",
+  }).replace(/\s+/g, " ");
+}
+function inningsEventTimes(state, idx) {
+  var inn = (state.innings || [])[idx];
+  var out = { firstBallMs: null, lastBallMs: null,
+    lastEventMs: null, lastEventType: "" };
+  if (!inn) return out;
+  (inn.events || []).forEach(function (ev) {
+    var ms = eventTimeMs(ev);
+    if (ms != null) {
+      out.lastEventMs = ms;
+      out.lastEventType = ev.type || "";
+    }
+    if (!ev.type) { /* a ball (wicket balls included) */
+      if (out.firstBallMs == null) out.firstBallMs = ms;
+      if (ms != null) out.lastBallMs = ms;
+    }
+  });
+  return out;
+}
+/* When an innings ended, from its events: the closing event
+   (declaration, retirement, penalty award, settings close) when
+   that is what ended it, else the last ball. */
+function inningsEndMs(state, idx, derivedInn) {
+  var times = inningsEventTimes(state, idx);
+  if (derivedInn && derivedInn.declared &&
+      times.lastEventMs != null) return times.lastEventMs;
+  if (["declareInnings", "retireBatsman", "penaltyRuns",
+      "configChange"].indexOf(times.lastEventType) !== -1 &&
+      times.lastEventMs != null &&
+      (times.lastBallMs == null ||
+       times.lastEventMs >= times.lastBallMs)) {
+    return times.lastEventMs;
+  }
+  return times.lastBallMs != null ? times.lastBallMs
+    : times.lastEventMs;
+}
+function deriveMatchTiming(state, d) {
+  d = d || deriveMatch(state);
+  var explicit = sanitizeMatchTiming(state.timing);
+  var nowMs = Date.now();
+  var endedMs = state.ended ? timingMs(state.ended.at) : null;
+  var inn1 = d.innings[0] || null;
+  var inn2 = d.innings[1] || null;
+  var t1 = inningsEventTimes(state, 0);
+  var t2 = inningsEventTimes(state, 1);
+  var start1Ms = timingMs(explicit.innings1StartedAt) != null
+    ? timingMs(explicit.innings1StartedAt) : t1.firstBallMs;
+  var matchStartMs = timingMs(explicit.matchStartedAt) != null
+    ? timingMs(explicit.matchStartedAt) : start1Ms;
+  var end1Ms = timingMs(explicit.innings1EndedAt);
+  if (end1Ms == null && inn1 && inn1.complete) {
+    end1Ms = inningsEndMs(state, 0, inn1);
+  }
+  if (end1Ms == null && state.phase === "finished" && !inn2) {
+    end1Ms = endedMs;
+  }
+  var start2Ms = timingMs(explicit.innings2StartedAt) != null
+    ? timingMs(explicit.innings2StartedAt) : t2.firstBallMs;
+  var end2Ms = timingMs(explicit.innings2EndedAt);
+  if (end2Ms == null && inn2 && inn2.complete) {
+    end2Ms = inningsEndMs(state, 1, inn2);
+  }
+  if (end2Ms == null && state.phase === "finished" && inn2) {
+    end2Ms = endedMs != null ? endedMs
+      : inningsEndMs(state, 1, inn2);
+  }
+  var matchEndMs = timingMs(explicit.matchEndedAt);
+  if (matchEndMs == null && state.phase === "finished") {
+    matchEndMs = endedMs != null ? endedMs
+      : inn2 ? end2Ms : end1Ms;
+  }
+  var finished = state.phase === "finished";
+  var breakInProgress = state.phase === "inningsBreak" &&
+    end1Ms != null && start2Ms == null;
+  var breakSec = end1Ms != null && start2Ms != null
+    ? Math.max(0, (start2Ms - end1Ms) / 1000)
+    : breakInProgress
+      ? Math.max(0, (nowMs - end1Ms) / 1000) : null;
+  var dur1Sec = start1Ms != null
+    ? (end1Ms != null ? Math.max(0, (end1Ms - start1Ms) / 1000)
+      : !finished && !inn2
+        ? Math.max(0, (nowMs - start1Ms) / 1000) : null)
+    : null;
+  var dur2Sec = start2Ms != null
+    ? (end2Ms != null ? Math.max(0, (end2Ms - start2Ms) / 1000)
+      : !finished ? Math.max(0, (nowMs - start2Ms) / 1000) : null)
+    : null;
+  /* Playing time excludes the break: innings durations only, and
+     only when every innings that has started is timed. */
+  var playingSec = null;
+  if (dur1Sec != null && (!inn2 || start2Ms == null ||
+      dur2Sec != null)) {
+    playingSec = dur1Sec + (dur2Sec || 0);
+  }
+  var totalSec = matchStartMs != null
+    ? (matchEndMs != null
+      ? Math.max(0, (matchEndMs - matchStartMs) / 1000)
+      : !finished
+        ? Math.max(0, (nowMs - matchStartMs) / 1000) : null)
+    : null;
+  return {
+    matchStartedAt: timingIso(matchStartMs),
+    innings1StartedAt: timingIso(start1Ms),
+    innings1EndedAt: timingIso(end1Ms),
+    innings2StartedAt: timingIso(start2Ms),
+    innings2EndedAt: timingIso(end2Ms),
+    matchEndedAt: timingIso(matchEndMs),
+    breakStartedAt: timingIso(end1Ms),
+    breakEndedAt: timingIso(start2Ms),
+    innings1DurationSec: dur1Sec != null
+      ? Math.round(dur1Sec) : null,
+    innings2DurationSec: dur2Sec != null
+      ? Math.round(dur2Sec) : null,
+    breakSec: breakSec != null ? Math.round(breakSec) : null,
+    breakInProgress: breakInProgress,
+    totalSec: totalSec != null ? Math.round(totalSec) : null,
+    playingSec: playingSec != null
+      ? Math.round(playingSec) : null,
+    inProgress: !finished && matchStartMs != null,
+  };
+}
+/** Stamp the explicit timing fields on a state about to be saved.
+    Derived candidates prefer existing stamps, so stamps are stable;
+    undo / resume / reopen clear stamps that no longer apply. */
+function reconcileMatchTiming(state) {
+  if (!state || !Array.isArray(state.innings)) return null;
+  var t = deriveMatchTiming(state);
+  var stamps = emptyMatchTiming();
+  MATCH_TIMING_FIELDS.forEach(function (f) { stamps[f] = t[f]; });
+  state.timing = stamps;
+  return t;
+}
+function matchTimingRowsHtml(state, d) {
+  var t = deriveMatchTiming(state, d);
+  var inn1 = d.innings[0], inn2 = d.innings[1];
+  function span(startIso, endIso, durSec, live) {
+    var startMs = timingMs(startIso), endMs = timingMs(endIso);
+    if (startMs == null && endMs == null) return "\u2014";
+    var text = fmtMatchClock(startMs) + " \u2013 " +
+      (endMs != null ? fmtMatchClock(endMs)
+        : live ? "in progress" : "\u2014");
+    if (durSec != null) {
+      text += " \u00b7 " + (live && endMs == null
+        ? liveTimerSpan(Date.now() - durSec * 1000, durSec)
+        : fmtDuration(durSec));
+    }
+    return text;
+  }
+  function dur(sec, live) {
+    if (sec == null) return "\u2014";
+    return (live
+      ? liveTimerSpan(Date.now() - sec * 1000, sec)
+      : fmtDuration(sec)) +
+      (live ? ' <span class="dim">so far</span>' : "");
+  }
+  var rows = [
+    ["Match started",
+      esc(fmtMatchClock(timingMs(t.matchStartedAt))) +
+      (t.matchStartedAt
+        ? ' <span class="dim">(first ball)</span>' : "")],
+    ["Innings 1" + (inn1
+        ? " \u00b7 " + teamName(state, inn1.battingTeam) : ""),
+      span(t.innings1StartedAt, t.innings1EndedAt,
+        t.innings1DurationSec,
+        state.phase === "live" && !inn2)],
+    ["Innings break",
+      t.breakSec == null ? "\u2014"
+        : dur(t.breakSec, t.breakInProgress) +
+          (t.breakStartedAt && t.breakEndedAt
+            ? ' <span class="dim">(' +
+              esc(fmtMatchClock(timingMs(t.breakStartedAt))) +
+              " \u2013 " +
+              esc(fmtMatchClock(timingMs(t.breakEndedAt))) +
+              ")</span>" : "")],
+    ["Innings 2" + (inn2
+        ? " \u00b7 " + teamName(state, inn2.battingTeam) : ""),
+      span(t.innings2StartedAt, t.innings2EndedAt,
+        t.innings2DurationSec,
+        state.phase === "live" && !!inn2)],
+    ["Match ended",
+      esc(fmtMatchClock(timingMs(t.matchEndedAt)))],
+    ["Total duration", dur(t.totalSec, t.inProgress)],
+    ["Playing time",
+      dur(t.playingSec, t.inProgress) +
+      (t.playingSec != null
+        ? ' <span class="dim">(break excluded)</span>' : "")],
+  ];
+  return '<ul class="time-list match-timing-list tnum">' +
+    rows.map(function (r) {
+      return '<li><span class="who">' + esc(r[0]) +
+        '</span><span class="dur">' + r[1] + "</span></li>";
+    }).join("") + "</ul>";
+}
+function matchTimingCardHtml(state, d) {
+  return '<section class="card" style="padding-top:12px;' +
+    'padding-bottom:12px"><h2 style="font-size:18px">' +
+    "\u23f1 Match timing</h2>" +
+    matchTimingRowsHtml(state, d) +
+    '<p class="small dim" style="margin:8px 0 0">Times come ' +
+    "from when the scorer tapped each ball, so they are " +
+    "approximate. Playing time excludes the innings break.</p>" +
+    "</section>";
 }
 
 /* ---------------------------------------------------------- DLS
@@ -4146,6 +4394,7 @@ function liveStateJson(state) {
     overByOver: compactOverByOver(obo),
     overTimes: compactOverTimes(d),
     timing: compactTimingSummary(d.timing),
+    matchTiming: deriveMatchTiming(state, d),
     playerStats: compactPlayerStats(buildPlayerStats(state)),
     manOfTheMatch: d.matchComplete ? computeManOfTheMatch(state) : null,
     /* Handoff lock + the full match state (compressed, same encoding
@@ -4288,6 +4537,7 @@ function normalizeMatchState(value) {
      match (finalize + release + home); cleared on any reopen. */
   if (typeof value.finalizedAt !== "string" || !value.finalizedAt)
     value.finalizedAt = null;
+  value.timing = sanitizeMatchTiming(value.timing);
   // Per-match live ID: keep only the canonical 6-char form; anything
   // else is dropped and a fresh ID is minted when the match loads.
   if (!/^[a-z0-9]{6}$/.test(value.matchId || ""))
@@ -4537,6 +4787,10 @@ var ui = {
   mergeConfirmId: "",
   deletePlayerConfirm: false,
   playersStatus: "",
+  playersClaim: null,     // admin add: {name,candidateIds} awaiting claim choice
+  playerShareStatus: "",  // player-card share feedback
+  claimQueue: [],         // scoring claim prompts [{name,nickname,
+                          // battingStyle,bowlingStyle,candidateIds}]
   playersReturn: "home",  // where Players back button lands
   registerShortLink: "",
   admin: {                // shared admin PIN gate (PINs never
@@ -4693,6 +4947,9 @@ function snapshotUi() {
     analysis: sheetFieldsOrNull(ui.analysis),
     playerDetailId: ui.playerDetailId || "",
     playersSort: ui.playersSort || "runs",
+    playersClaim: sheetFieldsOrNull(ui.playersClaim),
+    claimQueue: Array.isArray(ui.claimQueue)
+      ? cloneState(ui.claimQueue) : [],
     playersReturn: ui.playersReturn || "home",
     reg: sheetFieldsOrNull(ui.reg),
   };
@@ -4705,6 +4962,26 @@ function restoreUiSnapshot(snap) {
     ? snap.playerDetailId : "";
   ui.playersSort = typeof snap.playersSort === "string"
     ? snap.playersSort : "runs";
+  ui.playersClaim = sheetFieldsOrNull(snap.playersClaim);
+  ui.claimQueue = (Array.isArray(snap.claimQueue)
+    ? snap.claimQueue : []).filter(function (item) {
+      return isPlainObject(item) &&
+        typeof item.name === "string" && item.name;
+    }).map(function (item) {
+      return {
+        name: item.name,
+        nickname: typeof item.nickname === "string"
+          ? item.nickname : "",
+        battingStyle: typeof item.battingStyle === "string"
+          ? item.battingStyle : "",
+        bowlingStyle: typeof item.bowlingStyle === "string"
+          ? item.bowlingStyle : "",
+        candidateIds: Array.isArray(item.candidateIds)
+          ? item.candidateIds.filter(function (id) {
+              return typeof id === "string";
+            }) : [],
+      };
+    });
   ui.playersReturn = snap.playersReturn === "match" ? "match" : "home";
   ui.reg = sheetFieldsOrNull(snap.reg);
   if (ui.reg) ui.reg.submitting = false;
@@ -5001,6 +5278,7 @@ function loadLocalState() {
 /** Apply a state change: autosave synchronously, then re-render. */
 function update(next) {
   ensureMatchId(next);
+  reconcileMatchTiming(next); // explicit match/innings stamps
   if (match && next.matchId === match.matchId &&
       (isLockedOut() || scorerLock.mode === "checking")) {
     /* Another scorer holds the lock (or we're still checking):
@@ -6710,7 +6988,11 @@ function newPlayerId() {
 }
 function registeredById(id) {
   if (!id) return null;
-  var resolved = playerIdAliases[id] || id;
+  var resolved = id, guard = 0;
+  while (playerIdAliases[resolved] &&
+      playerIdAliases[resolved] !== resolved && guard++ < 20) {
+    resolved = playerIdAliases[resolved];
+  }
   for (var i = 0; i < playerRegistry.length; i++) {
     if (playerRegistry[i].id === resolved) return playerRegistry[i];
   }
@@ -6727,7 +7009,10 @@ function findRegistered(name) {
     }
   }
   if (playerAliases[key]) return registeredById(playerAliases[key]);
-  return null;
+  /* A "1"-suffix duplicate name resolves to its base player even
+     before the cleanup merge has synced to this phone, so career
+     stats combine instead of splitting. */
+  return oneSuffixTarget(name, null);
 }
 /** The name to store in a match: the registered spelling when the
     typed name (or nickname) is known, else the typed name tidied. */
@@ -6738,6 +7023,152 @@ function canonicalPlayerName(name) {
 function registeredNames() {
   return playerRegistry.map(function (p) { return p.name; })
     .sort(function (a, b) { return a.localeCompare(b); });
+}
+
+/* ------------------------------------- claim your name + duplicates
+   The registry was seeded from matches mostly under first names
+   (Anil, Nitin, Pavan…), plus deterministic "1"-suffix duplicates
+   (Anil1, Nitin1, Pavan1, Prashanth1) created when a name was
+   re-entered. Registering a full name must not create a second
+   entry and split career stats:
+   - Claim: a full name whose first word (or nickname) matches an
+     existing single-name entry prompts "Is this you?" — claiming
+     upgrades that entry in place (same id, full name, first name
+     kept as nickname/alias), so past matches stay attached.
+   - Cleanup: a "1"-suffix entry whose base name is another
+     player's name or nickname (Prashanth1 -> Prashanth Kumar
+     Chippalaturti, nickname Prashanth) auto-merges into that
+     player on registry load/sync, with alias + id-alias +
+     tombstone so every phone syncs the removal and archives
+     under either name/id combine. Typo pairs (Chaithnya,
+     Sashi/Shashi) and test-looking names (Usuusu) are never
+     auto-merged — those stay for the admin merge tool. */
+
+function isSingleNameEntry(player) {
+  return !!player &&
+    normPlayerName(player.name).indexOf(" ") === -1;
+}
+function firstWordOf(name) {
+  return normPlayerName(name).split(" ")[0] || "";
+}
+/* "Anil1" -> "Anil"; anything else -> "". */
+function oneSuffixBase(name) {
+  var clean = normPlayerName(name);
+  if (!/1$/.test(clean)) return "";
+  var base = clean.slice(0, -1).trim();
+  return base.length >= 2 ? base : "";
+}
+/** The one player a "1"-suffix name deterministically belongs to:
+    base name matches exactly one player's name, nickname or old
+    name. Ambiguous or unknown -> null (never guess a merge). */
+function oneSuffixTarget(name, excludeId) {
+  var base = oneSuffixBase(name);
+  if (!base) return null;
+  var baseKey = playerKey(base);
+  var found = {}, list = [];
+  playerRegistry.forEach(function (player) {
+    if (player.id === excludeId) return;
+    if (playerKey(player.name) === baseKey ||
+        playerKey(player.nickname || "") === baseKey) {
+      if (!found[player.id]) {
+        found[player.id] = true;
+        list.push(player);
+      }
+    }
+  });
+  if (playerAliases[baseKey]) {
+    var viaAlias = registeredById(playerAliases[baseKey]);
+    if (viaAlias && viaAlias.id !== excludeId &&
+        !found[viaAlias.id]) {
+      found[viaAlias.id] = true;
+      list.push(viaAlias);
+    }
+  }
+  return list.length === 1 ? list[0] : null;
+}
+/** Existing single-name entries a full-name registration might be
+    claiming: first word or nickname matches the entry's name (or
+    its nickname, or its "1"-suffix base). */
+function claimCandidatesFor(name, nickname) {
+  var clean = normPlayerName(name);
+  if (clean.indexOf(" ") === -1) return [];
+  var keys = {};
+  keys[playerKey(firstWordOf(clean))] = true;
+  var nick = normPlayerName(nickname || "");
+  if (nick) keys[playerKey(nick)] = true;
+  return playerRegistry.filter(function (player) {
+    if (!isSingleNameEntry(player)) return false;
+    if (keys[playerKey(player.name)]) return true;
+    if (player.nickname && keys[playerKey(player.nickname)]) {
+      return true;
+    }
+    var base = oneSuffixBase(player.name);
+    return !!base && !!keys[playerKey(base)];
+  }).sort(function (a, b) {
+    return a.name.localeCompare(b.name);
+  });
+}
+/** Merge source into target in place (no sync): aliases and
+    id-aliases retarget, source tombstoned, missing styles filled.
+    Target updatedAt only ever moves to the newer of the two, so
+    an automatic cleanup on a stale phone can never outrank a
+    claim made elsewhere. */
+function mergePlayerRecordInto(source, target) {
+  if (!source || !target || source.id === target.id) return false;
+  playerAliases[playerKey(source.name)] = target.id;
+  if (source.nickname &&
+      playerKey(source.nickname) !== playerKey(target.name)) {
+    playerAliases[playerKey(source.nickname)] = target.id;
+  }
+  Object.keys(playerAliases).forEach(function (k) {
+    if (playerAliases[k] === source.id) playerAliases[k] = target.id;
+  });
+  Object.keys(playerIdAliases).forEach(function (k) {
+    if (playerIdAliases[k] === source.id) {
+      playerIdAliases[k] = target.id;
+    }
+  });
+  playerIdAliases[source.id] = target.id;
+  deletedPlayerIds[source.id] = true;
+  if (!target.nickname && source.nickname &&
+      playerKey(source.nickname) !== playerKey(source.name) &&
+      !oneSuffixBase(source.nickname)) {
+    target.nickname = source.nickname;
+  }
+  ["battingStyle", "bowlingStyle"].forEach(function (f) {
+    if (!target[f] && source[f]) target[f] = source[f];
+  });
+  if ((source.updatedAt || "") > (target.updatedAt || "")) {
+    target.updatedAt = source.updatedAt;
+  }
+  playerRegistry = playerRegistry.filter(function (player) {
+    return player.id !== source.id;
+  });
+  return true;
+}
+/** Auto-merge every deterministic "1"-suffix duplicate. Returns
+    [{from,to}] actually merged; idempotent once synced. */
+function cleanupOneSuffixDuplicates() {
+  var merged = [], guard = 0;
+  while (guard++ < 100) {
+    var pair = null;
+    var sorted = playerRegistry.slice().sort(function (a, b) {
+      return a.name.localeCompare(b.name);
+    });
+    for (var i = 0; i < sorted.length; i++) {
+      var target = oneSuffixTarget(sorted[i].name, sorted[i].id);
+      if (target) { pair = [sorted[i], target]; break; }
+    }
+    if (!pair) break;
+    if (!mergePlayerRecordInto(pair[0], pair[1])) break;
+    merged.push({ from: pair[0].name, to: pair[1].name });
+  }
+  if (merged.length) {
+    playerRegistry.sort(function (a, b) {
+      return a.name.localeCompare(b.name);
+    });
+  }
+  return merged;
 }
 
 /* ------------------------------------------- persistence (envelope) */
@@ -6884,6 +7315,12 @@ function applyPlayersData(v) {
      PIN here (Prashanth's PIN — see normalizeAdminRegistry);
      loadAdmins then pushes the migrated record to the sheet. */
   normalizeAdminRegistry();
+  /* Clean deterministic "1"-suffix duplicates from the cache and
+     queue the merged registry so the sheet (and every other
+     phone) syncs the removal. */
+  if (cleanupOneSuffixDuplicates().length) {
+    queueSync("registry", "_players", null);
+  }
 }
 
 /* ------------------------------------------------ registry merging
@@ -6997,6 +7434,11 @@ function mergeRegistryData(remotePlayers, remoteAliases,
     var target = registeredById(idAliases[k]);
     if (target && target.id !== k) playerIdAliases[k] = target.id;
   });
+  /* Deterministic "1"-suffix duplicates merge into their base
+     player on every load/sync; the caller's fingerprint check (or
+     the read-merge-write already in flight) pushes the cleaned
+     registry back to the sheet. */
+  cleanupOneSuffixDuplicates();
 }
 function registryPayload() {
   return {
@@ -7392,21 +7834,59 @@ function adminBlocksFinishedEdit() {
   return true;
 }
 
+/** Queue a claim-your-name prompt for a name confirmed while
+    scoring (deduped by name; the prompt sheet renders on top of
+    whatever scoring sheet is open and survives a refresh). */
+function queueClaimPrompt(name, nickname, battingStyle,
+    bowlingStyle, candidates) {
+  var clean = normPlayerName(name);
+  var existing = null;
+  ui.claimQueue.forEach(function (item) {
+    if (playerKey(item.name) === playerKey(clean)) existing = item;
+  });
+  var ids = candidates.map(function (player) { return player.id; });
+  if (existing) {
+    existing.candidateIds = ids;
+  } else {
+    ui.claimQueue.push({
+      name: clean,
+      nickname: normPlayerName(nickname || ""),
+      battingStyle: battingStyle || "",
+      bowlingStyle: bowlingStyle || "",
+      candidateIds: ids,
+    });
+  }
+}
+
 /** Add any unknown names to the registry (case-insensitive
     dedupe). Returns the players actually added. A typed nickname
     or old name resolves to the existing player, never a copy.
-    Deliberately NO admin check here: this is the scorer's
-    in-match path (and match seeding), so a new name typed
-    while setting up or scoring a match joins the pool
-    without the admin PIN. The Players-screen add/edit/merge/
-    remove actions gate on isAdminUnlocked() before calling
-    their own helpers instead. */
+    A full name matching an existing single-name entry is NOT
+    added as a second entry: while scoring it queues an
+    "Is this you?" claim prompt instead, and silent seeding from
+    old matches simply leaves it unregistered until the player
+    claims (or registers as someone else) — either way career
+    stats never split into a duplicate. Deliberately NO admin
+    check here: this is the scorer's in-match path (and match
+    seeding), so a new name typed while setting up or scoring a
+    match joins the pool without the admin PIN. The
+    Players-screen add/edit/merge/remove actions gate on
+    isAdminUnlocked() before calling their own helpers instead. */
 function ensureRegisteredPlayers(names, opts) {
   opts = opts || {};
-  var added = [];
+  var added = [], changed = false;
   (names || []).forEach(function (raw) {
     var name = normPlayerName(raw);
     if (!name || findRegistered(name)) return;
+    var candidates = opts.skipClaim
+      ? [] : claimCandidatesFor(name, "");
+    if (candidates.length) {
+      if (!opts.silent) {
+        queueClaimPrompt(name, "", "", "", candidates);
+        changed = true;
+      }
+      return;
+    }
     var now = new Date().toISOString();
     var player = {
       id: newPlayerId(), name: name, nickname: "",
@@ -7421,12 +7901,12 @@ function ensureRegisteredPlayers(names, opts) {
       return a.name.localeCompare(b.name);
     });
     queueSync("registry", "_players", null);
-    saveLocal();
-    if (!opts.silent) {
-      showToast("✓ Added " + added.map(function (p) {
-        return p.name;
-      }).join(", ") + " to Fun Cricket players");
-    }
+  }
+  if (added.length || changed) saveLocal();
+  if (added.length && !opts.silent) {
+    showToast("\u2713 Added " + added.map(function (player) {
+      return player.name;
+    }).join(", ") + " to Fun Cricket players");
   }
   return added;
 }
@@ -7788,6 +8268,7 @@ function buildMatchArchive(state) {
       summary: motm.summary,
     } : null,
     playerStats: playerStats,
+    matchTiming: deriveMatchTiming(state, d),
   };
 }
 function archivePayload(archive) {
@@ -8441,29 +8922,119 @@ function shareRegisterLink() {
   }
 }
 
-/** Register one player from the public form / admin add box.
-    Duplicate full name (or a nickname that is someone's name)
-    is reported, never silently duplicated. */
-function addRegisteredPlayer(name, nickname, battingStyle,
+/** Claim an existing single-name entry under a full name: same
+    player id (stats/history stay attached), name upgraded, first
+    name kept as nickname when no nickname is given and as an
+    alias either way, form styles saved when provided. */
+function claimRegisteredPlayer(id, name, nickname, battingStyle,
     bowlingStyle) {
+  var player = registeredById(id);
+  var clean = normPlayerName(name);
+  var nick = normPlayerName(nickname || "");
+  if (!player) {
+    return { error: "That player is no longer registered." };
+  }
+  if (clean.length < 2 || clean.indexOf(" ") === -1) {
+    return { error: "Enter your full name." };
+  }
+  var clash = findRegistered(clean);
+  if (clash && clash.id !== player.id) {
+    return { duplicate: clash };
+  }
+  if (!isSingleNameEntry(player) &&
+      playerKey(player.name) !== playerKey(clean)) {
+    return {
+      error: player.name + " is already registered under that " +
+        "full name — no need to claim it again.",
+    };
+  }
+  if (nick && playerKey(nick) !== playerKey(clean)) {
+    var nickOwner = findRegistered(nick);
+    if (nickOwner && nickOwner.id !== player.id) {
+      return {
+        error: "The nickname \u201c" + nick + "\u201d is already " +
+          "used by " + nickOwner.name + " — pick another " +
+          "nickname, or leave it blank.",
+      };
+    }
+  }
+  var previousName = player.name;
+  var previousNickname = player.nickname || "";
+  player.name = clean;
+  if (nick && playerKey(nick) !== playerKey(clean)) {
+    player.nickname = nick;
+  } else if (!player.nickname &&
+      playerKey(previousName) !== playerKey(clean)) {
+    player.nickname = previousName;
+  }
+  if (battingStyle) player.battingStyle = battingStyle;
+  if (bowlingStyle) player.bowlingStyle = bowlingStyle;
+  player.updatedAt = new Date().toISOString();
+  if (playerKey(previousName) !== playerKey(clean)) {
+    playerAliases[playerKey(previousName)] = player.id;
+  }
+  if (previousNickname &&
+      playerKey(previousNickname) !== playerKey(clean)) {
+    playerAliases[playerKey(previousNickname)] = player.id;
+  }
+  if (player.nickname &&
+      playerKey(player.nickname) !== playerKey(clean)) {
+    playerAliases[playerKey(player.nickname)] = player.id;
+  }
+  if (playerAliases[playerKey(clean)] === player.id) {
+    delete playerAliases[playerKey(clean)];
+  }
+  playerRegistry.sort(function (a, b) {
+    return a.name.localeCompare(b.name);
+  });
+  queueSync("registry", "_players", null);
+  saveLocal();
+  flushSyncQueue();
+  return { player: player, claimed: true,
+    previousName: previousName };
+}
+
+/** Register one player from the public form / admin add box.
+    Exact duplicate full name (or a nickname that is someone's
+    name) is reported, never silently duplicated. A full name
+    matching an existing single-name entry returns
+    {claimCandidates} for an "Is this you?" prompt unless
+    opts.skipClaim (the player said they're someone else) or
+    opts.claimId names the entry to claim. */
+function addRegisteredPlayer(name, nickname, battingStyle,
+    bowlingStyle, opts) {
+  opts = opts || {};
   var clean = normPlayerName(name);
   var nick = normPlayerName(nickname || "");
   if (clean.length < 2) {
     return { error: "Enter your full name." };
   }
+  if (opts.claimId) {
+    return claimRegisteredPlayer(opts.claimId, clean, nick,
+      battingStyle, bowlingStyle);
+  }
   var existing = findRegistered(clean);
   if (existing) {
     return { duplicate: existing };
   }
+  var candidates = opts.skipClaim
+    ? [] : claimCandidatesFor(clean, nick);
   if (nick && playerKey(nick) !== playerKey(clean)) {
     var nickOwner = findRegistered(nick);
-    if (nickOwner) {
+    var nickIsCandidate = candidates.some(function (player) {
+      return nickOwner && player.id === nickOwner.id;
+    });
+    if (nickOwner && !nickIsCandidate) {
       return {
-        error: "The nickname “" + nick + "” is already used by " +
-          nickOwner.name + " — pick another nickname, or leave " +
-          "it blank.",
+        error: "The nickname \u201c" + nick + "\u201d is already " +
+          "used by " + nickOwner.name + " — pick another " +
+          "nickname, or leave it blank.",
       };
     }
+  }
+  if (candidates.length) {
+    return { claimCandidates: candidates, name: clean,
+      nickname: nick };
   }
   var now = new Date().toISOString();
   var player = {
@@ -8511,20 +9082,8 @@ function mergeRegisteredPlayers(sourceId, targetId) {
   var source = registeredById(sourceId);
   var target = registeredById(targetId);
   if (!source || !target || source.id === target.id) return false;
-  playerAliases[playerKey(source.name)] = target.id;
-  if (source.nickname) {
-    playerAliases[playerKey(source.nickname)] = target.id;
-  }
-  playerIdAliases[source.id] = target.id;
-  deletedPlayerIds[source.id] = true;
-  ["nickname", "battingStyle", "bowlingStyle"].forEach(
-    function (f) {
-      if (!target[f] && source[f]) target[f] = source[f];
-    });
+  if (!mergePlayerRecordInto(source, target)) return false;
   target.updatedAt = new Date().toISOString();
-  playerRegistry = playerRegistry.filter(function (p) {
-    return p.id !== source.id;
-  });
   queueSync("registry", "_players", null);
   saveLocal();
   flushSyncQueue();
@@ -8606,6 +9165,286 @@ function careerLine(c) {
   }
   return parts.join("  |  ") || "Yet to play a finished match";
 }
+/* -------------------------------------- player card share image
+   Canvas-generated PNG (1080x1350, 4:5 — fills a WhatsApp
+   message nicely), no external libraries. Native share sheet
+   with the image file where supported (iPhone Safari, Android,
+   desktop Chrome); otherwise the PNG downloads and the stats
+   text is copied ready to paste alongside it. The blob is built
+   synchronously from a data URL so navigator.share stays inside
+   the tap's user activation on iOS. */
+
+function playerCardStats(c) {
+  var avg = careerAverages(c);
+  return {
+    hero: [
+      ["MATCHES", String(c.matches)],
+      ["RUNS", String(c.runs)],
+      ["WICKETS", String(c.wickets)],
+      ["🏆 MOTM", String(c.motm)],
+    ],
+    grid: [
+      ["Batting average", fmtStat(avg.average, 1)],
+      ["Strike rate", fmtStat(avg.strikeRate, 0)],
+      ["High score", avg.hsText],
+      ["50s / 100s", c.fifties + " / " + c.hundreds],
+      ["Economy", fmtStat(avg.economy, 2)],
+      ["Best figures", avg.best],
+      ["Catches", String(c.catches + c.stumpings)],
+      ["Wins", String(c.wins)],
+      ["4s / 6s", c.fours + " / " + c.sixes],
+    ],
+  };
+}
+function playerCardText(c) {
+  var avg = careerAverages(c);
+  return "🏏 " + c.name + " — Fun Cricket career stats: " +
+    c.matches + " matches, " + c.runs + " runs (avg " +
+    fmtStat(avg.average, 1) + ", SR " +
+    fmtStat(avg.strikeRate, 0) + ", HS " + avg.hsText + "), " +
+    c.wickets + " wickets (econ " + fmtStat(avg.economy, 2) +
+    ", best " + avg.best + "), " +
+    (c.catches + c.stumpings) + " catches, " + c.motm +
+    "× Man of the Match, " + c.wins + " wins. " +
+    "redmondfuncricket.com";
+}
+function canvasRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function canvasWrapText(ctx, text, maxWidth) {
+  var words = String(text).split(/\s+/).filter(Boolean);
+  var lines = [], line = "";
+  words.forEach(function (word) {
+    var trial = line ? line + " " + word : word;
+    if (line && ctx.measureText(trial).width > maxWidth) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = trial;
+    }
+  });
+  if (line) lines.push(line);
+  return lines.length ? lines : [String(text)];
+}
+function buildPlayerCardCanvas(c) {
+  var W = 1080, H = 1350, M = 64, CW = W - M * 2;
+  var canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  var ctx = canvas.getContext("2d");
+  var GOLD = "#e8b33d", CREAM = "#f4f7f2";
+  var DIM = "rgba(244,247,242,0.72)";
+  var FONT = '"Archivo",system-ui,-apple-system,' +
+    '"Segoe UI",Roboto,sans-serif';
+  /* Pitch-green background with a boundary ring. */
+  var grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, "#0a3524");
+  grad.addColorStop(0.55, "#0f4a33");
+  grad.addColorStop(1, "#0b3d2a");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.strokeStyle = "rgba(244,247,242,0.16)";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(W - 90, 120, 330, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(W - 90, 120, 235, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+  /* Gold frame. */
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = 4;
+  canvasRoundRect(ctx, 28, 28, W - 56, H - 56, 36);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(244,247,242,0.25)";
+  ctx.lineWidth = 1.5;
+  canvasRoundRect(ctx, 42, 42, W - 84, H - 84, 28);
+  ctx.stroke();
+  ctx.textBaseline = "alphabetic";
+  /* Header. */
+  ctx.fillStyle = CREAM;
+  ctx.font = "900 46px " + FONT;
+  ctx.textAlign = "left";
+  ctx.fillText("🏏 FUN CRICKET", M, 112);
+  ctx.fillStyle = GOLD;
+  ctx.font = "700 30px " + FONT;
+  ctx.textAlign = "right";
+  ctx.fillText("redmondfuncricket.com", W - M, 112);
+  ctx.fillStyle = GOLD;
+  ctx.fillRect(M, 138, CW, 4);
+  /* Player identity. */
+  ctx.textAlign = "left";
+  ctx.fillStyle = GOLD;
+  ctx.font = "800 30px " + FONT;
+  ctx.fillText("P L A Y E R   C A R D", M, 196);
+  var nameSize = 62, nameLines = [c.name];
+  [96, 84, 72, 62].forEach(function (size) {
+    if (nameSize !== 62 && nameLines.length <= 2) return;
+    ctx.font = "900 " + size + "px " + FONT;
+    var lines = canvasWrapText(ctx, c.name, CW);
+    if (lines.length <= 2 || size === 62) {
+      nameSize = size;
+      nameLines = lines;
+    }
+  });
+  ctx.font = "900 " + nameSize + "px " + FONT;
+  ctx.fillStyle = CREAM;
+  var y = 196 + nameSize + 18;
+  nameLines.slice(0, 3).forEach(function (line) {
+    ctx.fillText(line, M, y);
+    y += nameSize * 1.08;
+  });
+  y += 6;
+  var player = c.player;
+  if (player && player.nickname &&
+      playerKey(player.nickname) !== playerKey(c.name)) {
+    ctx.fillStyle = GOLD;
+    ctx.font = "800 42px " + FONT;
+    ctx.fillText("\u201c" + player.nickname + "\u201d", M, y + 34);
+    y += 58;
+  }
+  var styles = player
+    ? [player.battingStyle, player.bowlingStyle]
+        .filter(Boolean).join("  \u00b7  ")
+    : "";
+  ctx.fillStyle = DIM;
+  ctx.font = "600 34px " + FONT;
+  ctx.fillText(styles || "Fun Cricket player", M, y + 36);
+  /* Stat tiles. */
+  var stats = playerCardStats(c);
+  function tile(x, tileY, w, h, label, value, valueSize) {
+    ctx.fillStyle = "rgba(244,247,242,0.10)";
+    canvasRoundRect(ctx, x, tileY, w, h, 22);
+    ctx.fill();
+    ctx.fillStyle = GOLD;
+    ctx.fillRect(x + 22, tileY, w - 44, 5);
+    ctx.textAlign = "center";
+    ctx.fillStyle = DIM;
+    ctx.font = "800 25px " + FONT;
+    ctx.fillText(label.toUpperCase(), x + w / 2, tileY + 52);
+    var size = valueSize;
+    ctx.font = "900 " + size + "px " + FONT;
+    while (size > 30 &&
+        ctx.measureText(value).width > w - 36) {
+      size -= 4;
+      ctx.font = "900 " + size + "px " + FONT;
+    }
+    ctx.fillStyle = CREAM;
+    ctx.fillText(value, x + w / 2, tileY + h - 34);
+    ctx.textAlign = "left";
+  }
+  var heroY = 540, heroH = 156, gap = 20;
+  var heroW = (CW - gap * 3) / 4;
+  stats.hero.forEach(function (stat, i) {
+    tile(M + i * (heroW + gap), heroY, heroW, heroH,
+      stat[0], stat[1], 74);
+  });
+  ctx.fillStyle = GOLD;
+  ctx.font = "800 30px " + FONT;
+  ctx.fillText("C A R E E R   S T A T S", M, heroY + heroH + 58);
+  var gridY = heroY + heroH + 82, gridH = 128;
+  var gridW = (CW - gap * 2) / 3;
+  stats.grid.forEach(function (stat, i) {
+    var col = i % 3, row = Math.floor(i / 3);
+    tile(M + col * (gridW + gap),
+      gridY + row * (gridH + 18), gridW, gridH,
+      stat[0], stat[1], 56);
+  });
+  /* Footer. */
+  var footY = gridY + 3 * gridH + 2 * 18 + 62;
+  ctx.textAlign = "center";
+  ctx.fillStyle = CREAM;
+  ctx.font = "italic 700 31px " + FONT;
+  ctx.fillText("Created for the love of cricket — and the " +
+    "bragging rights that follow.", W / 2, footY);
+  ctx.fillStyle = DIM;
+  ctx.font = "600 27px " + FONT;
+  ctx.fillText("Fun Cricket \u00b7 " + appVersionText() +
+    " \u00b7 " + new Date().toLocaleDateString([], {
+      day: "numeric", month: "short", year: "numeric",
+    }), W / 2, footY + 46);
+  ctx.textAlign = "left";
+  return canvas;
+}
+function playerCardFilename(c) {
+  var slug = String(c.name).toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return (slug || "player") + "-fun-cricket-card.png";
+}
+function downloadPlayerCard(blob, filename) {
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+}
+function sharePlayerCard(c) {
+  var canvas, blob;
+  try {
+    canvas = buildPlayerCardCanvas(c);
+    var dataUrl = canvas.toDataURL("image/png");
+    var binary = atob(dataUrl.split(",")[1]);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    blob = new Blob([bytes], { type: "image/png" });
+  } catch (e) {
+    ui.playerShareStatus =
+      "Couldn't build the player card image on this device.";
+    render();
+    return;
+  }
+  var filename = playerCardFilename(c);
+  var text = playerCardText(c);
+  var file = null;
+  try {
+    file = new File([blob], filename, { type: "image/png" });
+  } catch (e) { file = null; }
+  function fallback() {
+    downloadPlayerCard(blob, filename);
+    copyText(text).then(function () {
+      ui.playerShareStatus = "Player card image downloaded " +
+        "and stats copied — attach the image in WhatsApp and " +
+        "paste the stats.";
+      showToast("📤 Player card downloaded — stats copied.");
+      render();
+    });
+  }
+  var canShareFile = false;
+  try {
+    canShareFile = !!(file && navigator.share &&
+      navigator.canShare &&
+      navigator.canShare({ files: [file] }));
+  } catch (e) { canShareFile = false; }
+  if (canShareFile) {
+    navigator.share({
+      title: c.name + " — Fun Cricket player card",
+      text: text,
+      files: [file],
+    }).then(function () {
+      ui.playerShareStatus = "Player card shared.";
+      render();
+    }).catch(function (err) {
+      if (err && err.name === "AbortError") return;
+      fallback();
+    });
+  } else {
+    fallback();
+  }
+}
+
 function playersListHtml() {
   var query = playerKey(ui.playerSearch || "");
   var rows = sortedCareer(ui.playersSort || "runs").filter(
@@ -8717,7 +9556,17 @@ function playerDetailHtml(c) {
   }
   if (!p) meta.push("in match archives, not yet registered");
   h += '<p class="small dim" style="margin:4px 0 0">' +
-    esc(meta.join(" · ")) + "</p>";
+    esc(meta.join(" · ")) + "</p>" +
+    '<div class="action-row">' +
+    '<button type="button" class="btn btn-gold" ' +
+    'data-act="player-share-card" data-id="' + esc(c.key) +
+    '" aria-label="Share ' + esc(c.name) +
+    ' player card as an image">📤 Share player card</button>' +
+    "</div>" +
+    (ui.playerShareStatus
+      ? '<p class="small" role="status" ' +
+        'style="margin:8px 0 0;font-weight:700">' +
+        esc(ui.playerShareStatus) + "</p>" : "");
   var tiles = [
     ["Matches", c.matches], ["Won", c.wins],
     ["🏆 MOTM", c.motm],
@@ -9066,7 +9915,7 @@ function playersHtml() {
     'data-act="player-add">Add player</button>' +
     '<button type="button" class="btn btn-gold" ' +
     'data-act="share-register">🔗 Registration link</button>' +
-    "</div>" +
+    "</div>" + playersClaimHtml() +
     (ui.playersStatus
       ? '<p class="small" role="status" ' +
         'style="margin:10px 0 0;font-weight:700">' +
@@ -9103,6 +9952,109 @@ function playersHtml() {
   return h;
 }
 
+/* ------------------------------------------- claim-your-name UI */
+
+function resolveClaimCandidates(ids) {
+  var out = [], seen = {};
+  (ids || []).forEach(function (id) {
+    var player = registeredById(id);
+    if (player && !seen[player.id]) {
+      seen[player.id] = true;
+      out.push(player);
+    }
+  });
+  return out;
+}
+function claimCandidateLabel(player) {
+  var bits = [player.name];
+  if (player.nickname &&
+      playerKey(player.nickname) !== playerKey(player.name)) {
+    bits.push("\u201c" + player.nickname + "\u201d");
+  }
+  var styles = [player.battingStyle, player.bowlingStyle]
+    .filter(Boolean).join(" \u00b7 ");
+  if (styles) bits.push(styles);
+  return bits.join(" \u00b7 ");
+}
+/** Admin add-box claim prompt (Players screen). */
+function playersClaimHtml() {
+  if (!ui.playersClaim) return "";
+  var candidates = resolveClaimCandidates(
+    ui.playersClaim.candidateIds);
+  if (!candidates.length) return "";
+  var fullName = ui.playersClaim.name;
+  return '<div class="delete-confirm" role="alert"><p>' +
+    "Is this you? " +
+    esc(candidates.map(function (player) {
+      return player.name;
+    }).join(" / ")) + "</p>" +
+    '<p class="small dim" style="margin:6px 0 0;font-weight:400">' +
+    esc(fullName) + " matches an existing player from earlier " +
+    "matches. Claim that entry and those matches count toward " +
+    esc(fullName) + "'s career stats — same player, just the " +
+    "full name.</p>" +
+    '<div class="claim-actions">' +
+    candidates.map(function (player) {
+      return '<button type="button" class="btn btn-accent" ' +
+        'data-act="player-add-claim" data-id="' +
+        esc(player.id) + '">Claim ' +
+        esc(claimCandidateLabel(player)) + "</button>";
+    }).join("") +
+    '<button type="button" class="btn btn-ghost" ' +
+    'data-act="player-add-new">I\'m someone else — add ' +
+    esc(fullName) + " as a new player</button>" +
+    '<button type="button" class="btn btn-ghost" ' +
+    'data-act="player-add-claim-cancel">Cancel</button>' +
+    "</div></div>";
+}
+/** Scoring claim prompt: a sheet over whatever is on screen. It
+    must be answered (Claim / I'm someone else) so a full name
+    never silently becomes a duplicate; the match behind it is
+    already saved and scoring resumes exactly where it was. */
+function claimPromptHtml() {
+  while (ui.claimQueue.length &&
+      findRegistered(ui.claimQueue[0].name)) {
+    /* Registered (or claimed) from another phone meanwhile. */
+    ui.claimQueue.shift();
+  }
+  if (!ui.claimQueue.length) return "";
+  var item = ui.claimQueue[0];
+  var candidates = resolveClaimCandidates(item.candidateIds);
+  var body = '<p class="small dim" style="margin:0">' +
+    "You entered <strong>" + esc(item.name) + "</strong>. " +
+    (candidates.length
+      ? "We already have " +
+        esc(candidates.map(function (player) {
+          return player.name;
+        }).join(" / ")) +
+        " from earlier matches. Claim that entry and those " +
+        "matches count toward " + esc(item.name) +
+        "'s career stats — same player, just the full name."
+      : "The earlier entry it matched is no longer there, so " +
+        "add it as a new player.") + "</p>" +
+    '<div class="claim-actions">' +
+    candidates.map(function (player) {
+      return '<button type="button" class="btn btn-accent" ' +
+        'data-act="claim-player" data-id="' + esc(player.id) +
+        '">Claim ' + esc(claimCandidateLabel(player)) +
+        " — that's me</button>";
+    }).join("") +
+    '<button type="button" class="btn btn-ghost" ' +
+    'data-act="claim-new">I\'m someone else — add ' +
+    esc(item.name) + " as a new player</button></div>" +
+    (ui.claimQueue.length > 1
+      ? '<p class="small dim" style="text-align:center;' +
+        'margin:10px 0 0">' + ui.claimQueue.length +
+        " names to check</p>" : "");
+  return '<div class="sheet-back" data-act="claim-backdrop">' +
+    '<div class="sheet" role="dialog" aria-modal="true" ' +
+    'aria-label="Is this you?"><div class="sheet-head"><h2>' +
+    "Is this you?" +
+    (candidates.length === 1
+      ? " " + esc(candidates[0].name) : "") +
+    "</h2></div>" + body + "</div></div>";
+}
+
 /* ------------------------------------------ public registration */
 
 function registerHtml() {
@@ -9110,6 +10062,10 @@ function registerHtml() {
     name: "", nickname: "", battingStyle: "", bowlingStyle: "",
     error: "", doneName: "", duplicateName: "", submitting: false,
   });
+  if (!Array.isArray(reg.claimCandidateIds)) {
+    reg.claimCandidateIds = [];
+  }
+  if (typeof reg.claimedFrom !== "string") reg.claimedFrom = "";
   var h = '<main class="wrap register-wrap">' +
     '<section class="pitch hero" style="margin-top:16px">' +
     '<div class="hero-head"><div class="hero-text">' +
@@ -9129,7 +10085,13 @@ function registerHtml() {
       (reg.doneName ? "You're registered, " + esc(who) + "!"
         : esc(who) + ", you're already registered!") + "</h2>" +
       '<p class="small dim">' +
-      (reg.doneName
+      (reg.doneName && reg.claimedFrom &&
+          playerKey(reg.claimedFrom) !== playerKey(reg.doneName)
+        ? "You claimed your earlier entry as " +
+          esc(reg.claimedFrom) + " — those matches now count " +
+          "toward your career stats as " + esc(reg.doneName) +
+          ", and every match you play adds to them."
+        : reg.doneName
         ? "Your name will appear in the scorer's player list " +
           "from the next game, and every match you play adds " +
           "to your career stats."
@@ -9148,6 +10110,44 @@ function registerHtml() {
       'data-act="register-another">Register another player</button>' +
       '<button type="button" class="text-btn" data-act="go-home">' +
       "Open the scorer</button></div></section>";
+  } else if (resolveClaimCandidates(reg.claimCandidateIds).length) {
+    var claimCandidates = resolveClaimCandidates(
+      reg.claimCandidateIds);
+    h += '<section class="card" style="margin-top:16px;' +
+      'padding-top:16px;padding-bottom:16px">' +
+      '<h2 style="font-size:22px;margin:0">Is this you?' +
+      (claimCandidates.length === 1
+        ? " " + esc(claimCandidates[0].name) : "") + "</h2>" +
+      '<p class="small dim">You registered as <strong>' +
+      esc(normPlayerName(reg.name)) + "</strong>. We already " +
+      "have " + esc(claimCandidates.map(function (player) {
+        return player.name;
+      }).join(" / ")) + " from earlier matches. Claim that " +
+      "entry and those matches count toward your career " +
+      "stats — same player, just your full name. Your " +
+      "nickname and playing styles from the form are saved " +
+      "either way.</p>" +
+      (reg.error
+        ? '<p class="err" role="alert">' + esc(reg.error) +
+          "</p>" : "") +
+      '<div class="claim-actions">' +
+      claimCandidates.map(function (player) {
+        return '<button type="button" class="btn btn-accent" ' +
+          'data-act="register-claim" data-id="' +
+          esc(player.id) + '"' +
+          (reg.submitting ? " disabled" : "") + ">Claim " +
+          esc(claimCandidateLabel(player)) +
+          " — that's me</button>";
+      }).join("") +
+      '<button type="button" class="btn btn-ghost" ' +
+      'data-act="register-claim-new"' +
+      (reg.submitting ? " disabled" : "") +
+      ">I'm someone else — register me as a new player</button>" +
+      '<button type="button" class="btn btn-ghost" ' +
+      'data-act="register-claim-cancel">Back — edit my ' +
+      "details</button></div>" +
+      '<p class="small dim" style="margin:10px 0 0" ' +
+      'role="status">' + esc(syncStatusText()) + "</p></section>";
   } else {
     h += '<section class="card" style="margin-top:16px;' +
       'padding-top:14px;padding-bottom:16px">' +
@@ -9221,8 +10221,41 @@ function submitRegistration() {
       reg.error = result.error;
     } else if (result.duplicate) {
       reg.duplicateName = result.duplicate.name;
+    } else if (result.claimCandidates) {
+      reg.claimCandidateIds = result.claimCandidates.map(
+        function (player) { return player.id; });
     } else {
       reg.doneName = result.player.name;
+      ensureRegisterShortUrl();
+    }
+    render();
+  });
+}
+/** Answer the registration claim prompt: claimId claims that
+    entry; null means "I'm someone else" (register as new). The
+    registry is re-read first so a claim/registration from
+    another phone is honoured, not overwritten. */
+function resolveRegistrationClaim(claimId) {
+  var reg = ui.reg;
+  if (!reg || reg.submitting) return;
+  reg.error = "";
+  reg.submitting = true;
+  render();
+  loadPlayerBackend().then(function () {
+    reg.submitting = false;
+    var result = addRegisteredPlayer(reg.name, reg.nickname,
+      reg.battingStyle, reg.bowlingStyle,
+      claimId ? { claimId: claimId } : { skipClaim: true });
+    if (result.error) {
+      reg.error = result.error;
+      reg.claimCandidateIds = [];
+    } else if (result.duplicate) {
+      reg.duplicateName = result.duplicate.name;
+      reg.claimCandidateIds = [];
+    } else {
+      reg.doneName = result.player.name;
+      reg.claimedFrom = result.previousName || "";
+      reg.claimCandidateIds = [];
       ensureRegisterShortUrl();
     }
     render();
@@ -9587,6 +10620,11 @@ function startSecondInnings(s, ns, bw) {
     next.result = dStart.result;
     next.ended = null;
     next.finalizedAt = null;
+    /* Chase already won on carried penalty runs: no innings-2
+       ball is bowled, so the match ends at this tap. */
+    next.timing = sanitizeMatchTiming(next.timing);
+    next.timing.innings2EndedAt = new Date().toISOString();
+    next.timing.matchEndedAt = next.timing.innings2EndedAt;
   }
   ensureRegisteredPlayers([s, ns, bw]);
   registerPlayer(next, battingTeam, s);
@@ -11294,6 +12332,7 @@ function wizStartMatch() {
     result: null,
     ended: null,
     finalizedAt: null,
+    timing: emptyMatchTiming(),
   };
   ensureRegisteredPlayers([s, ns, bw]);
   registerPlayer(state, battingFirst, s);
@@ -11973,6 +13012,57 @@ function buildMatchPdfBlob() {
         ? state.ended.note : state.ended.reason) + ".",
       10, false, 0.4, 96, 14);
   }
+  /* Match timing: start/end clock times + durations (— when a
+     time is unknown on an older match). */
+  var pdfTiming = deriveMatchTiming(state, d);
+  heading("Match timing");
+  [
+    ["Match started", fmtMatchClock(timingMs(
+      pdfTiming.matchStartedAt)) +
+      (pdfTiming.matchStartedAt ? " (first ball)" : "")],
+    ["Innings 1" + (d.innings[0]
+        ? " - " + teamName(state, d.innings[0].battingTeam) : ""),
+      fmtMatchClock(timingMs(pdfTiming.innings1StartedAt)) +
+      " - " + fmtMatchClock(timingMs(
+        pdfTiming.innings1EndedAt)) +
+      (pdfTiming.innings1DurationSec != null
+        ? " (" + fmtDuration(pdfTiming.innings1DurationSec) + ")"
+        : "")],
+    ["Innings break", pdfTiming.breakSec != null
+      ? fmtDuration(pdfTiming.breakSec) +
+        (pdfTiming.breakInProgress ? " (in progress)" : "") +
+        (pdfTiming.breakStartedAt && pdfTiming.breakEndedAt
+          ? " (" + fmtMatchClock(timingMs(
+              pdfTiming.breakStartedAt)) + " - " +
+            fmtMatchClock(timingMs(pdfTiming.breakEndedAt)) + ")"
+          : "")
+      : "-"],
+    ["Innings 2" + (d.innings[1]
+        ? " - " + teamName(state, d.innings[1].battingTeam) : ""),
+      fmtMatchClock(timingMs(pdfTiming.innings2StartedAt)) +
+      " - " + fmtMatchClock(timingMs(
+        pdfTiming.innings2EndedAt)) +
+      (pdfTiming.innings2DurationSec != null
+        ? " (" + fmtDuration(pdfTiming.innings2DurationSec) + ")"
+        : "")],
+    ["Match ended", fmtMatchClock(timingMs(
+      pdfTiming.matchEndedAt))],
+    ["Total duration", pdfTiming.totalSec != null
+      ? fmtDuration(pdfTiming.totalSec) +
+        (pdfTiming.inProgress ? " (so far)" : "") : "-"],
+    ["Playing time (break excluded)",
+      pdfTiming.playingSec != null
+        ? fmtDuration(pdfTiming.playingSec) +
+          (pdfTiming.inProgress ? " (so far)" : "") : "-"],
+  ].forEach(function (row) {
+    ensure(18);
+    text(MARGIN, row[0], 10, true, 0.08);
+    textRight(RIGHT, row[1].replace(/\u2014/g, "-"),
+      10, false, 0.08);
+    y -= 16;
+  });
+  wrapped("Times come from when the scorer tapped each ball, " +
+    "so they are approximate.", 9, false, 0.45, 100, 12);
   /* Man of the Match trophy banner — at the TOP of the summary,
      right after the title/result: name, team, full batting /
      bowling / fielding figures and the points breakdown. */
@@ -12446,6 +13536,9 @@ function finishedHtml(d) {
           fmtDuration(d.timing.slowest.durationSec) + ")"
         : "") + "</p>";
   }
+  h += '<div style="margin-top:16px;text-align:left">' +
+    '<h2 style="font-size:17px;margin:0">\u23f1 Match timing</h2>' +
+    matchTimingRowsHtml(match, d) + "</div>";
   var lastInn = d.innings[d.innings.length - 1];
   if (!ended && lastInn && lastInn.declared) {
     h += '<p class="small dim" style="margin:8px 0 0">📣 ' +
@@ -12655,6 +13748,7 @@ function scorecardHtml(d) {
       (d.dls.parScore !== null ? " · par score " + d.dls.parScore : "") +
       "</p>" + dlsInterruptionsHtml(state) + "</section>";
   }
+  h += matchTimingCardHtml(state, d);
   h += "</div>";
   return h;
 }
@@ -13263,7 +14357,9 @@ function analysisHtml(d) {
 
   /* Over times & pace */
   var mt = d.timing || {};
-  h += '<section class="card analysis-card"><h2>\u23f1 Over times &amp; pace</h2>';
+  h += '<section class="card analysis-card"><h2>\u23f1 Over times &amp; pace</h2>' +
+    '<p class="filter-cap">MATCH TIMING</p>' +
+    matchTimingRowsHtml(state, d);
   if (!mt.completedOvers && !(mt.playingSec > 0)) {
     h += '<p class="small dim">Over timing starts on the first ball. ' +
       "Each over is timed from its first ball to its last, and every " +
@@ -14829,7 +15925,7 @@ function render() {
   else if (ui.view === "players") html = playersHtml();
   else if (ui.view === "register") html = registerHtml();
   else html = homeHtml();
-  html = html + sheetHtml();
+  html = html + sheetHtml() + claimPromptHtml();
   lastRenderedSheetKind = ui.sheet.kind;
   $("#app").innerHTML = html;
   refreshEnterKeyHints();
@@ -15711,14 +16807,99 @@ document.addEventListener("click", function (e) {
         "", "", "");
       if (addResult.error) {
         ui.playersStatus = addResult.error;
+        ui.playersClaim = null;
       } else if (addResult.duplicate) {
         ui.playersStatus = addResult.duplicate.name +
           " is already registered — no duplicate added.";
+        ui.playersClaim = null;
+      } else if (addResult.claimCandidates) {
+        ui.playersClaim = {
+          name: addResult.name,
+          candidateIds: addResult.claimCandidates.map(
+            function (player) { return player.id; }),
+        };
+        ui.playersStatus = "";
       } else {
-        ui.playersStatus = "✓ " + addResult.player.name +
+        ui.playersStatus = "\u2713 " + addResult.player.name +
+          " registered for Fun Cricket.";
+        ui.newPlayerName = "";
+        ui.playersClaim = null;
+      }
+      render(); break;
+    }
+    case "player-add-claim":
+    case "player-add-new": {
+      if (!isAdminUnlocked()) {
+        ui.playersClaim = null;
+        ui.playersStatus = "🔐 Unlock admin to save players.";
+        render(); break;
+      }
+      if (!ui.playersClaim) { render(); break; }
+      var claimAddResult = addRegisteredPlayer(
+        ui.playersClaim.name, "", "", "",
+        act === "player-add-claim"
+          ? { claimId: el.getAttribute("data-id") }
+          : { skipClaim: true });
+      if (claimAddResult.error) {
+        ui.playersStatus = claimAddResult.error;
+      } else if (claimAddResult.duplicate) {
+        ui.playersStatus = claimAddResult.duplicate.name +
+          " is already registered — no duplicate added.";
+      } else if (claimAddResult.claimed) {
+        ui.playersStatus = "\u2713 " +
+          claimAddResult.previousName + " claimed as " +
+          claimAddResult.player.name +
+          " — earlier matches now count under the full name.";
+        ui.newPlayerName = "";
+      } else {
+        ui.playersStatus = "\u2713 " +
+          claimAddResult.player.name +
           " registered for Fun Cricket.";
         ui.newPlayerName = "";
       }
+      ui.playersClaim = null;
+      render(); break;
+    }
+    case "player-add-claim-cancel":
+      ui.playersClaim = null; render(); break;
+    /* scoring claim prompt (sheet over the match) */
+    case "claim-backdrop":
+      break; // must choose Claim / I'm someone else
+    case "claim-player":
+    case "claim-new": {
+      var claimItem = ui.claimQueue[0];
+      if (!claimItem) { render(); break; }
+      var claimResult = addRegisteredPlayer(claimItem.name,
+        claimItem.nickname, claimItem.battingStyle,
+        claimItem.bowlingStyle,
+        act === "claim-player"
+          ? { claimId: el.getAttribute("data-id") }
+          : { skipClaim: true });
+      ui.claimQueue.shift();
+      if (claimResult.error) {
+        showToast(claimResult.error);
+      } else if (claimResult.duplicate) {
+        showToast(claimResult.duplicate.name +
+          " is already registered — no duplicate added.");
+      } else if (claimResult.claimed) {
+        showToast("\u2713 " + claimResult.previousName +
+          " claimed as " + claimResult.player.name +
+          " — earlier matches now count under the full name.");
+        if (ui.playerDetailId ===
+            "name:" + playerKey(claimItem.name)) {
+          ui.playerDetailId = claimResult.player.id;
+          ui.renamePlayerName = claimResult.player.name;
+        }
+      } else {
+        showToast("\u2713 Added " + claimResult.player.name +
+          " to Fun Cricket players");
+        if (ui.playerDetailId ===
+            "name:" + playerKey(claimItem.name)) {
+          ui.playerDetailId = claimResult.player.id;
+          ui.renamePlayerName = claimResult.player.name;
+        }
+      }
+      saveLocal();
       render(); break;
     }
     case "players-sort":
@@ -15730,12 +16911,23 @@ document.addEventListener("click", function (e) {
       ui.mergeConfirmId = "";
       ui.deletePlayerConfirm = false;
       ui.playersStatus = "";
+      ui.playerShareStatus = "";
       scrollTopPending = true;
       render(); break;
     }
     case "player-back":
       ui.playerDetailId = ""; ui.mergeConfirmId = "";
-      ui.deletePlayerConfirm = false; render(); break;
+      ui.deletePlayerConfirm = false;
+      ui.playerShareStatus = ""; render(); break;
+    case "player-share-card": {
+      var shareKey = el.getAttribute("data-id") || "";
+      var shareCareer = null;
+      aggregateCareer().forEach(function (c) {
+        if (c.key === shareKey) shareCareer = c;
+      });
+      if (shareCareer) sharePlayerCard(shareCareer);
+      break;
+    }
     case "player-register-name": {
       if (!isAdminUnlocked()) {
         ui.playersStatus = "🔐 Unlock admin to save players.";
@@ -15828,6 +17020,16 @@ document.addEventListener("click", function (e) {
     }
     case "register-submit":
       submitRegistration(); break;
+    case "register-claim":
+      resolveRegistrationClaim(el.getAttribute("data-id")); break;
+    case "register-claim-new":
+      resolveRegistrationClaim(null); break;
+    case "register-claim-cancel":
+      if (ui.reg) {
+        ui.reg.claimCandidateIds = [];
+        ui.reg.error = "";
+      }
+      render(); break;
     case "register-another":
       ui.reg = { name: "", nickname: "", battingStyle: "",
         bowlingStyle: "", error: "", doneName: "",
