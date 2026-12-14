@@ -167,6 +167,16 @@
   .ot-note{color:var(--muted);font-size:12.5px;margin-top:10px;line-height:1.45}
   .dismissal .d-time{color:var(--gold);font-weight:650;font-variant-numeric:tabular-nums}
   @media(max-width:420px){.ot-grid{grid-template-columns:repeat(auto-fill,minmax(94px,1fr))}}
+  /* Match timing card */
+  .match-timing{margin-top:12px}
+  .mt-list{margin:2px 0 0;padding:0;list-style:none}
+  .mt-list li{display:flex;justify-content:space-between;align-items:baseline;gap:8px 18px;padding:8px 0;border-top:1px solid var(--line);font-size:14.5px}
+  .mt-list li:first-child{border-top:none;padding-top:2px}
+  .mt-list .mt-k{color:var(--muted);min-width:0;overflow-wrap:anywhere}
+  .mt-list .mt-v{font-weight:700;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  .mt-list li.mt-strong .mt-v{color:var(--gold);font-weight:850}
+  .mt-list .mt-v .tick{color:var(--gold);font-weight:850}
+  .mt-note{color:var(--muted);font-size:12.5px;margin-top:10px;line-height:1.45}
   /* Scorecards */
   .innings-block{margin-top:22px}
   .innings-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin:0 2px 10px}
@@ -807,8 +817,8 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.10";
-  var APP_VERSION_DATE = "Dec 13, 2026";
+  var APP_VERSION = "v1.11";
+  var APP_VERSION_DATE = "Dec 14, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
   var BASE_DESCRIPTION = (IS_PPE ? "TEST/PPE testing data — " : "") +
@@ -1744,6 +1754,7 @@
         explicit[on] = {
           sec: e.durationSec != null ? num(e.durationSec) : null,
           startedAt: parseTs(e.startedAt),
+          endedAt: parseTs(e.endedAt),
           bowler: e.bowler ? String(e.bowler) : "",
           runs: e.runs != null ? num(e.runs) : null,
           wkts: e.wickets != null ? num(e.wickets) : null,
@@ -1893,12 +1904,25 @@
         }
       });
 
+      /* Innings start/end for the match timing card: the scorer's
+         over timestamps win (over 1's first ball; the last over's
+         last ball), then the commentary-derived first/last ball. */
+      var lastOverEnd = null;
+      Object.keys(explicit).forEach(function (k) {
+        var ea = explicit[k].endedAt;
+        if (ea != null && (lastOverEnd == null || ea > lastOverEnd)) {
+          lastOverEnd = ea;
+        }
+      });
       byInn[innNumber] = {
         overs: overs, crease: crease, avgSec: avgSec,
         fastest: fastest, slowest: slowest,
         innComplete: innComplete, isLiveInn: isLiveInn,
         durationSec: summary.durationSec != null
-          ? num(summary.durationSec) : null
+          ? num(summary.durationSec) : null,
+        firstBallTs: (explicit[1] && explicit[1].startedAt != null)
+          ? explicit[1].startedAt : store.firstBallTs,
+        lastBallTs: lastOverEnd != null ? lastOverEnd : store.lastBallTs
       };
     });
     return { byInn: byInn, any: any, curIdx: curIdx };
@@ -1988,6 +2012,215 @@
       "changeovers between overs aren't counted." +
       (anyApprox ? " ≥ = at least, the start wasn't captured." : "") +
       "</div></section>";
+  }
+
+  /* ---------- match timing card ----------
+     Match start/end, each innings' start/end, the innings break,
+     total duration and playing time (break excluded). The scorer's
+     published matchTiming object (or the older timing summary)
+     wins field by field; anything it doesn't carry is derived
+     only where the timestamps are exact — over 1's first-ball tap
+     and the last ball of a completed innings, from overTimes or
+     the commentary feed. Unknown or not-yet-reached rows show —,
+     and with no timing at all (old payloads) the card stays hidden.
+     While play (or the break) is running, the durations tick live. */
+  function mtPickTs(sources, fields) {
+    for (var i = 0; i < sources.length; i++) {
+      if (!sources[i]) continue;
+      for (var j = 0; j < fields.length; j++) {
+        var t = parseTs(sources[i][fields[j]]);
+        if (t != null) return t;
+      }
+    }
+    return null;
+  }
+  function mtPickSec(sources, fields) {
+    for (var i = 0; i < sources.length; i++) {
+      if (!sources[i]) continue;
+      for (var j = 0; j < fields.length; j++) {
+        var v = sources[i][fields[j]];
+        if (v != null && v !== "" && isFinite(Number(v))) {
+          var sec = /Ms$/.test(fields[j]) ? Number(v) / 1000 : Number(v);
+          if (sec >= 0 && sec <= 24 * 3600) return sec;
+        }
+      }
+    }
+    return null;
+  }
+  function fmtDateTime(ts) {
+    var d = new Date(ts);
+    var date = d.toLocaleDateString([], {
+      month: "short", day: "numeric", year: "numeric"
+    });
+    var time = d.toLocaleTimeString([], {
+      hour: "numeric", minute: "2-digit"
+    });
+    return date + " · " + time;
+  }
+  function matchTimingCard(d, match, innings, timing) {
+    var finished = d.status === "finished";
+    var now = Date.now();
+    var sources = [obj(d.matchTiming), obj(d.timing),
+      obj(match.matchTiming)];
+    var mtInn = arr(obj(d.matchTiming).innings).map(obj);
+    if (!mtInn.length) mtInn = arr(obj(d.timing).innings).map(obj);
+
+    function innTiming(idx) {
+      var inn = innings[idx] || {};
+      var t = timing.byInn[num(inn.number, idx + 1)] || {};
+      var pub = mtInn.filter(function (e) {
+        return num(e.number != null ? e.number : e.innings, 0) === idx + 1;
+      })[0] || mtInn[idx] || {};
+      var flat = idx === 0
+        ? { start: ["innings1StartedAt", "innings1StartAt", "innings1Start",
+              "firstInningsStartedAt", "firstInningsStart"],
+            end: ["innings1EndedAt", "innings1EndAt", "innings1End",
+              "firstInningsEndedAt", "firstInningsEnd"] }
+        : { start: ["innings2StartedAt", "innings2StartAt", "innings2Start",
+              "secondInningsStartedAt", "secondInningsStart"],
+            end: ["innings2EndedAt", "innings2EndAt", "innings2End",
+              "secondInningsEndedAt", "secondInningsEnd"] };
+      var complete = !!t.innComplete || idx < innings.length - 1 ||
+        (finished && idx === innings.length - 1);
+      var started = num(inn.balls) > 0 || complete;
+      var start = mtPickTs([pub], ["startedAt", "startAt", "start",
+          "firstBallAt"]) ||
+        mtPickTs(sources, flat.start) ||
+        (started ? t.firstBallTs : null) || null;
+      var end = mtPickTs([pub], ["endedAt", "endAt", "end", "lastBallAt"]) ||
+        mtPickTs(sources, flat.end) ||
+        (complete ? t.lastBallTs : null) || null;
+      if (start != null && end != null && end < start) end = null;
+      var durSec = mtPickSec([pub],
+          ["durationSec", "playingSec", "durationMs"]) != null
+        ? mtPickSec([pub], ["durationSec", "playingSec", "durationMs"])
+        : (start != null && end != null ? (end - start) / 1000
+          : (t.durationSec != null && started ? t.durationSec : null));
+      return {
+        inn: inn, complete: complete, started: started,
+        start: start, end: end, durSec: durSec,
+        live: !!t.isLiveInn && started && !complete
+      };
+    }
+    var i1 = innTiming(0);
+    var i2 = innings.length > 1 ? innTiming(1)
+      : { inn: {}, complete: false, started: false, start: null,
+          end: null, durSec: null, live: false };
+    var onBreak = !finished && i1.complete && !i2.started;
+
+    var matchStart = mtPickTs(sources, ["matchStartedAt", "matchStartAt",
+        "matchStart", "startedAt", "startAt", "firstBallAt"]) || i1.start;
+    var endedEarlyAt = parseTs(obj(d.endedEarly).endedAt);
+    var matchEnd = mtPickTs(sources, ["matchEndedAt", "matchEndAt",
+        "matchEnd", "endedAt", "endAt", "finishedAt", "lastBallAt"]) ||
+      (finished ? (i2.end || i1.end || endedEarlyAt ||
+        parseTs(d.finalizedAt)) : null);
+    if (matchStart != null && matchEnd != null && matchEnd < matchStart) {
+      matchEnd = null;
+    }
+    if (finished && !i2.end && matchEnd != null && i2.started) {
+      i2.end = matchEnd; // ended early: the chase ended with the match
+      if (i2.start != null && i2.end >= i2.start) {
+        i2.durSec = (i2.end - i2.start) / 1000;
+      }
+    }
+
+    var breakObj = obj(obj(d.matchTiming).inningsBreak);
+    if (!Object.keys(breakObj).length) {
+      breakObj = obj(obj(d.matchTiming).break);
+    }
+    var breakSec = mtPickSec(sources, ["inningsBreakSec",
+        "inningsBreakDurationSec", "breakSec", "breakDurationSec",
+        "inningsBreakMs", "breakMs"]) != null
+      ? mtPickSec(sources, ["inningsBreakSec", "inningsBreakDurationSec",
+          "breakSec", "breakDurationSec", "inningsBreakMs", "breakMs"])
+      : mtPickSec([breakObj], ["durationSec", "durationMs"]);
+    if (breakSec == null && i1.end != null && i2.start != null &&
+        i2.start >= i1.end) {
+      breakSec = (i2.start - i1.end) / 1000;
+    }
+    if (breakSec != null && breakSec > 24 * 3600) breakSec = null;
+
+    var totalSec = mtPickSec(sources, ["totalDurationSec", "totalSec",
+        "matchDurationSec", "durationSec", "totalDurationMs",
+        "durationMs"]);
+    if (totalSec == null && matchStart != null && matchEnd != null) {
+      totalSec = (matchEnd - matchStart) / 1000;
+    }
+
+    var playingSec = null, playingTickStart = null;
+    if (i1.durSec != null || i2.durSec != null) {
+      var doneSec = (i1.complete || !i1.live ? (i1.durSec || 0) : 0) +
+        (i2.complete || !i2.live ? (i2.durSec || 0) : 0);
+      if (i1.live && i1.start != null) {
+        playingTickStart = i1.start;
+        playingSec = Math.max(0, (now - i1.start) / 1000);
+      } else if (i2.live && i2.start != null) {
+        playingTickStart = i2.start - doneSec * 1000;
+        playingSec = doneSec + Math.max(0, (now - i2.start) / 1000);
+      } else if (i1.durSec != null &&
+                 (i2.durSec != null || !i2.started)) {
+        playingSec = (i1.durSec || 0) + (i2.durSec || 0);
+      }
+    }
+    if (playingSec == null) {
+      playingSec = mtPickSec(sources, ["playingSec", "playingTimeSec",
+        "playingDurationSec", "playingMs", "playingTimeMs"]);
+    }
+    if (playingSec == null && totalSec != null && breakSec != null &&
+        totalSec >= breakSec) {
+      playingSec = totalSec - breakSec;
+    }
+
+    var anyKnown = matchStart != null || matchEnd != null ||
+      i1.start != null || i1.end != null || i2.start != null ||
+      i2.end != null || breakSec != null || totalSec != null ||
+      playingSec != null;
+    if (!anyKnown) return "";
+
+    function timeRow(label, ts) {
+      return '<li><span class="mt-k">' + esc(label) + '</span>' +
+        '<span class="mt-v">' +
+        (ts != null ? esc(fmtDateTime(ts)) : "—") + "</span></li>";
+    }
+    function durRow(label, sec, tickStart, strong) {
+      var val = "—";
+      if (tickStart != null) {
+        val = tickSpan(tickStart, Math.max(0, (now - tickStart) / 1000),
+          "", "");
+      } else if (sec != null) {
+        val = esc(fmtDuration(sec));
+      }
+      return '<li' + (strong ? ' class="mt-strong"' : "") +
+        '><span class="mt-k">' + esc(label) + '</span>' +
+        '<span class="mt-v">' + val + "</span></li>";
+    }
+    function innLabel(idx, it, what) {
+      var team = it.inn.battingTeam
+        ? teamName(match, it.inn.battingTeam) + " innings " : "Innings ";
+      return team + (idx + 1) + " " + what;
+    }
+
+    var rows = timeRow("Match start", matchStart) +
+      timeRow(innLabel(0, i1, "start"), i1.start) +
+      timeRow(innLabel(0, i1, "end"), i1.end) +
+      durRow("Innings break" + (onBreak ? " (so far)" : ""),
+        breakSec, onBreak && i1.end != null ? i1.end : null, true) +
+      timeRow(innLabel(1, i2, "start"), i2.start) +
+      timeRow(innLabel(1, i2, "end"), i2.end) +
+      timeRow("Match end", matchEnd) +
+      durRow("Total duration" + (!finished && matchStart != null
+          ? " (so far)" : ""),
+        totalSec, !finished ? matchStart : null, true) +
+      durRow("Playing time (excl. break)" +
+          (playingTickStart != null ? " (so far)" : ""),
+        playingSec, playingTickStart, true);
+
+    return '<section class="card match-timing" ' +
+      'aria-label="Match timing"><h2>⏱ Match timing</h2>' +
+      '<ul class="mt-list">' + rows + "</ul>" +
+      '<div class="mt-note">Innings run from first ball to last ' +
+      "ball; playing time excludes the innings break.</div></section>";
   }
 
   /* ---------- DLS (Duckworth-Lewis-Stern) ----------
@@ -3974,7 +4207,8 @@
     // single-column screen the tabs show one pane at a time; unfolded
     // foldables and wide screens show both (CSS decides).
     var livePane = hero + result + motmSection(d, match) + winProbSection(d, match) +
-      now + overTimesCard(d, match, innings, timing) + commentary;
+      now + matchTimingCard(d, match, innings, timing) +
+      overTimesCard(d, match, innings, timing) + commentary;
     var sidePane;
     if (activeTab === "teams") {
       sidePane = teamStatsView(d, match, innings, players);
