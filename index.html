@@ -1380,7 +1380,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.29";
+var APP_VERSION = "v2.30";
 var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -10526,10 +10526,16 @@ function applyBall(partial) {
     overDone = true;
   }
   /* Optional wagon/pitch prompt: the ball is already recorded and
-     saved, so Skip (or a refresh) loses nothing but the map. When
-     the over is done, choosing the next bowler is the mandatory
-     next step, so that popup opens first and the shot map for the
-     last ball follows once the bowler is picked (ui.shot pending). */
+     saved, so Skip (or a refresh) loses nothing but the map. The
+     shot map always comes FIRST — including on the last ball of
+     the over, and on a wicket off ball six (the incoming batsman
+     was already chosen in the wicket sheet, so the chain is
+     wicket → shot map → next bowler). Save / Skip / ✕ / "Don't
+     ask again" on the map then hand over to the next-bowler
+     popup via needsBowlerNow(), and enforceBowlerPopup() never
+     stomps the open map. The map must never appear AFTER the
+     bowler is picked: by then scoring has moved on and it reads
+     as a stray popup for a ball the scorer has left behind. */
   if (ui.shotPrompt !== false) {
     ui.shot = {
       inn: next.innings.length - 1,
@@ -10541,9 +10547,9 @@ function applyBall(partial) {
   } else {
     ui.shot = null;
   }
-  ui.sheet = { kind: overDone ? "bowler" : ui.shot ? "shot" : "none" };
+  ui.sheet = { kind: ui.shot ? "shot" : overDone ? "bowler" : "none" };
   /* Wicket + new batsman chosen: back to the top to keep scoring
-     (behind the bowler / shot-map sheet if one follows). */
+     (behind the shot-map / bowler sheet if one follows). */
   if (partial.wicket && partial.wicket.newBatsman) scrollToScoringTop();
   haptic(partial.wicket ? HAPTIC.wicket
     : overDone ? HAPTIC.over
@@ -10845,8 +10851,13 @@ function pickNextBowler(name) {
   next.currentBowler = name;
   registerPlayer(next, inn.bowlingTeam, name);
   ui.nb = null;
-  /* A shot map deferred by the over-complete popup comes next. */
-  ui.sheet = { kind: ui.shot ? "shot" : "none" };
+  /* Never surface a shot map after the bowler is picked. The map
+     for the over's last ball is offered before this popup (see
+     applyBall); clearing ui.shot here also drops one left pending
+     behind the bowler popup by an older version's saved state.
+     "Map / edit last ball" stays available by hand anytime. */
+  ui.shot = null;
+  ui.sheet = { kind: "none" };
   /* New bowler chosen: back to the top to keep scoring. */
   scrollToScoringTop();
   update(next);
