@@ -604,6 +604,80 @@
   .worm{margin-top:12px}
   .worm svg{display:block;width:100%;height:auto}
   .worm-cap{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:4px}
+  /* Momentum meter + partnership tracker (Live tab) */
+  .tracker{margin-top:12px;background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+  .tracker-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .tracker-head h2{margin:0;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .tracker-head .t-note{color:var(--muted);font-size:12.5px}
+  .mom-verdict{margin-top:10px;font-size:clamp(18px,4.6vw,23px);font-weight:850;line-height:1.25;overflow-wrap:anywhere}
+  .mom-verdict .mom-sub{display:block;margin-top:3px;font-size:14px;font-weight:650;color:var(--muted)}
+  .mom-labels{display:flex;justify-content:space-between;gap:12px;margin-top:12px;font-weight:800;font-size:14.5px}
+  .mom-labels .mom-side{min-width:0;overflow-wrap:anywhere}
+  .mom-labels .mom-side.right{text-align:right}
+  .mom-labels .mom-pct{font-variant-numeric:tabular-nums}
+  .mom-bar{position:relative;display:flex;height:18px;border-radius:999px;overflow:hidden;margin-top:7px;border:1px solid var(--line);background:rgba(255,255,255,.06)}
+  .mom-bar .mom-fill{height:100%;transition:width .8s ease}
+  .mom-bar .mom-fill.bat{background:linear-gradient(90deg,#d99a16,var(--gold))}
+  .mom-bar .mom-fill.bowl{background:linear-gradient(90deg,#5ec8e6,#2f9ec4)}
+  .mom-bar::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:rgba(4,26,17,.65)}
+  @media (prefers-reduced-motion:reduce){.mom-bar .mom-fill{transition:none}}
+  .mom-balls{display:flex;gap:5px;flex-wrap:wrap;margin-top:12px}
+  .mom-ball{min-width:29px;height:29px;padding:0 6px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
+    background:var(--chip);border:1px solid var(--line);font-weight:750;font-size:12.5px;font-variant-numeric:tabular-nums}
+  .mom-ball.w{background:var(--red);border-color:var(--red);color:#fff}
+  .mom-ball.four{background:var(--gold);border-color:var(--gold);color:#231a02}
+  .mom-ball.six{background:var(--green);border-color:var(--green);color:#04150a}
+  .mom-ball.extra{border-radius:999px;color:var(--gold);border-color:rgba(242,193,78,.5)}
+  .mom-ball.dot{color:var(--muted)}
+  .tracker-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+  .tracker-tile{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:12px;padding:8px 6px;text-align:center;min-width:0}
+  .tracker-tile b{display:block;font-size:clamp(16px,4.4vw,20px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  .tracker-tile span{display:block;margin-top:2px;font-size:10.5px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  @media(max-width:420px){.tracker{padding:12px 13px}.tracker-tiles{gap:6px}.mom-ball{min-width:27px;height:27px;font-size:12px}}
+  .stand-big{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-top:8px}
+  .stand-big .stand-runs{font-size:clamp(38px,9vw,54px);font-weight:850;line-height:1;font-variant-numeric:tabular-nums}
+  .stand-big .stand-meta{color:var(--muted);font-size:14.5px;font-variant-numeric:tabular-nums}
+  .stand-pair{margin-top:4px;font-weight:750;font-size:15.5px;overflow-wrap:anywhere}
+  .contrib{margin-top:12px;display:grid;gap:9px}
+  .contrib-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;align-items:baseline}
+  .contrib-name{font-weight:700;min-width:0;overflow-wrap:anywhere}
+  .contrib-fig{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .contrib-fig .detail{color:var(--muted);font-size:12.5px}
+  .contrib-bar{grid-column:1/-1;height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden}
+  .contrib-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#d99a16,var(--gold));transition:width .8s ease}
+  .contrib-row.second .contrib-bar i{background:linear-gradient(90deg,#2f9ec4,#5ec8e6)}
+  @media (prefers-reduced-motion:reduce){.contrib-bar i{transition:none}}
+  .stand-best{margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(242,193,78,.1);
+    border:1px solid rgba(242,193,78,.4);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+  .stand-best b{color:var(--gold)}
+  .stand-list{margin-top:14px}
+  .stand-list h3{margin:0 0 4px;font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+  .stand-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+  .stand-row .stand-who{min-width:0;overflow-wrap:anywhere}
+  .stand-row .stand-who .wk{color:var(--muted);font-size:12.5px}
+  .stand-row .stand-fig{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .stand-row .stand-fig .detail{color:var(--muted);font-weight:650;font-size:12.5px}
+  .stand-row .stand-bar{grid-column:1/-1;height:6px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:3px}
+  .stand-row .stand-bar i{display:block;height:100%;background:rgba(242,193,78,.75);border-radius:999px}
+  .stand-row.current .stand-who{font-weight:800}
+  .stand-row.current .stand-bar i{background:var(--green)}
+  .stand-row .stand-live{color:var(--green);font-weight:850;font-size:11px;letter-spacing:.07em;text-transform:uppercase}
+  .tracker-note{color:var(--muted);font-size:12.5px;margin-top:10px;line-height:1.45}
+  .cmp-rows{margin-top:12px;display:grid;gap:8px}
+  .cmp-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;
+    padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+  .cmp-row.lead{border-color:rgba(242,193,78,.65);background:rgba(242,193,78,.09)}
+  .cmp-team{font-weight:750;min-width:0;overflow-wrap:anywhere}
+  .cmp-note{color:var(--muted);font-weight:650;font-size:12.5px}
+  .cmp-score{font-size:clamp(20px,5.4vw,26px);font-weight:850;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .milestones{margin-top:12px;padding:13px 16px;border-radius:var(--radius);
+    background:linear-gradient(160deg,rgba(242,193,78,.16),rgba(242,193,78,.06));
+    border:1px solid rgba(242,193,78,.5)}
+  .milestones h2{margin:0 0 6px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--gold)}
+  .milestones ul{margin:0;padding:0;list-style:none}
+  .milestones li{padding:5px 0;font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+  .milestones li+li{border-top:1px solid rgba(242,193,78,.25)}
+  .milestones b{color:var(--gold);font-variant-numeric:tabular-nums}
   /* Analysis: wagon wheel + pitch map */
   .analysis-card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-top:12px}
   .analysis-card h3{margin:0;font-size:17px}
@@ -817,7 +891,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.11";
+  var APP_VERSION = "v1.12";
   var APP_VERSION_DATE = "Dec 14, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -4027,6 +4101,589 @@
       '<div class="wp-fill-b" style="width:' + pctB + '%"></div></div>' + worm + "</section>";
   }
 
+  /* ----- momentum meter + partnership tracker + milestone watch -----
+     Derived entirely from what the scorer already publishes, so they
+     refresh on every poll with the score:
+       Momentum — the last 18 legal balls of the current innings,
+         parsed from the ball-by-ball commentary (kind + wording),
+         falling back to overByOver per-over runs/wickets, then to
+         this over's chips early in an innings. Hidden until at
+         least an over has been bowled.
+       Partnerships — the scorer's partnerships[] when present,
+         otherwise rebuilt from fall-of-wickets + batting order +
+         the live total. The current stand's newcomer contribution
+         is exact (his whole score); the survivor's is the remainder
+         of the stand, labelled as including extras.
+       Milestones — batters within 15 of 25/50/100 (or just past
+         one), bowlers one wicket from a 3- or 5-wicket haul (or
+         just there). */
+  function deliveryFromCommentary(c) {
+    var text = String(c.text || "");
+    var overLabel = c.over != null && c.over !== "" ? String(c.over) : "";
+    var m = text.match(/^(\d+)\.(\d+)\s+/);
+    if (!overLabel && m) overLabel = m[1] + "." + m[2];
+    var om = overLabel.match(/^(\d+)\.(\d+)$/);
+    if (!om) return null;
+    var kind = String(c.kind || "").toLowerCase();
+    if (["ball", "four", "six", "wicket"].indexOf(kind) < 0 && !m) return null;
+    var body = text.replace(/^\d+\.\d+\s+/, "");
+    var lower = body.toLowerCase();
+    var wide = /\bwide\b/.test(lower) && !/wide of|wider/.test(lower);
+    var noBall = /no[ -]?ball/.test(lower);
+    var wicket = kind === "wicket" || /\bout\b|wicket|bowled|caught|lbw|stumped|run out/.test(lower);
+    var runs = null;
+    var batRuns = firstNum(c, ["runsOffBat", "batRuns"]);
+    if (kind === "six" || /\bsix\b/.test(lower)) runs = 6;
+    else if (kind === "four" || /\bfour\b/.test(lower)) runs = 4;
+    else {
+      var rm = lower.match(/(\d+)\s+runs?\b/);
+      if (rm) runs = Number(rm[1]);
+      else if (/no run|dot ball|\bdot\b/.test(lower)) runs = 0;
+      else if (batRuns != null) runs = batRuns;
+      else if (wicket) runs = 0;
+      else if (wide || noBall) runs = 1;
+      else if (/leg[ -]?bye|bye/.test(lower)) runs = 1;
+    }
+    if (runs == null || !isFinite(runs)) return null;
+    // A wide / no-ball penalty already sits inside "N runs" wording
+    // from most scorers; only add it when runs came off the bat.
+    if ((wide || noBall) && batRuns != null && runs === batRuns) runs += 1;
+    var symbol = wicket ? "W" : wide ? (runs > 1 ? runs + "wd" : "wd")
+      : noBall ? (runs > 1 ? runs + "nb" : "nb") : String(runs);
+    return {
+      pos: Number(om[1]) * 6 + Number(om[2]),
+      runs: runs, wicket: wicket, legal: !wide && !noBall,
+      boundary: !wicket && (runs === 4 || runs === 6) && !wide && !noBall,
+      four: runs === 4 && !wicket, six: runs === 6 && !wicket,
+      symbol: symbol, ts: parseTs(c.ts)
+    };
+  }
+  function deliveryFromChip(raw) {
+    var s = String(raw).trim();
+    if (!s) return null;
+    var lower = s.toLowerCase();
+    var wide = /wd/.test(lower), noBall = /nb/.test(lower);
+    var wicket = /^w/.test(lower);
+    var nm = lower.match(/\d+/);
+    var runs = wicket && !nm ? 0 : nm ? Number(nm[0]) : (wide || noBall ? 1 : 0);
+    if ((wide || noBall) && runs === 0) runs = 1;
+    return {
+      pos: 0, runs: runs, wicket: wicket, legal: !wide && !noBall,
+      boundary: !wicket && (runs === 4 || runs === 6) && !wide && !noBall,
+      four: runs === 4 && !wicket, six: runs === 6 && !wicket,
+      symbol: s, ts: null
+    };
+  }
+  /* Last-18-legal-balls window for the current innings, or null. */
+  function momentumWindow(d, cur, curIdx) {
+    var balls = num(cur.balls);
+    if (balls < 6) return null;
+    var items = arr(d.commentary).map(obj)
+      .filter(function (c) { return c.text && !isAiLine(c); })
+      .map(function (c, i) {
+        var del = deliveryFromCommentary(c);
+        if (del) del.i = i;
+        return del;
+      })
+      .filter(Boolean);
+    if (items.length) {
+      if (items.every(function (x) { return x.ts != null; })) {
+        items.sort(function (a, b) { return (a.ts - b.ts) || (b.i - a.i); });
+      } else {
+        // No timestamps: work out feed order from over labels.
+        var asc = 0, desc = 0;
+        for (var k = 1; k < items.length; k++) {
+          if (items[k].pos > items[k - 1].pos) asc++;
+          else if (items[k].pos < items[k - 1].pos) desc++;
+        }
+        if (desc > asc) items.reverse();
+      }
+      // Keep only the latest innings segment (over labels reset).
+      var seg = [];
+      items.forEach(function (x) {
+        if (seg.length && x.pos < seg[seg.length - 1].pos) seg = [];
+        seg.push(x);
+      });
+      // Drop exact duplicates a re-poll may have doubled up.
+      seg = seg.filter(function (x, i) {
+        var p = seg[i - 1];
+        return !(p && p.pos === x.pos && p.symbol === x.symbol && p.ts === x.ts && x.ts != null);
+      });
+      var maxPos = seg.length ? seg[seg.length - 1].pos : 0;
+      var legal = seg.filter(function (x) { return x.legal; });
+      if (legal.length >= 6 && maxPos <= balls + 1 && balls - maxPos <= 12) {
+        var startLegal = Math.max(0, legal.length - 18);
+        var startIdx = seg.indexOf(legal[startLegal]);
+        var win = seg.slice(startIdx);
+        var wLegal = win.filter(function (x) { return x.legal; }).length;
+        return summariseWindow(win, wLegal, true);
+      }
+    }
+    // Fallback: per-over runs/wickets from overByOver (last 3 overs).
+    var raw = overRawForInnings(d, cur, curIdx);
+    if (raw) {
+      var pts = pointsFromOverRaw(raw, cur);
+      if (pts.length) {
+        var buckets = [], prevCum = 0, prevWk = 0;
+        pts.forEach(function (p) {
+          buckets.push({ runs: Math.max(0, p.cum - prevCum),
+            wickets: Math.max(0, p.cumWk - prevWk), x: p.x });
+          prevCum = p.cum; prevWk = p.cumWk;
+        });
+        var last3 = buckets.slice(-3);
+        var runs = last3.reduce(function (s, b) { return s + b.runs; }, 0);
+        var wkts = last3.reduce(function (s, b) { return s + b.wickets; }, 0);
+        var winBalls = Math.min(18, balls);
+        if (runs <= num(cur.runs)) {
+          return { balls: winBalls, runs: runs, wickets: wkts,
+            boundaries: null, fours: null, sixes: null, dots: null,
+            symbols: [], exact: false };
+        }
+      }
+    }
+    // Early innings: this over's chips are the whole story so far.
+    if (balls <= 6 && arr(cur.thisOver).length) {
+      var chips = arr(cur.thisOver).map(deliveryFromChip).filter(Boolean);
+      var cLegal = chips.filter(function (x) { return x.legal; }).length;
+      if (cLegal >= 6) return summariseWindow(chips, cLegal, true);
+    }
+    return null;
+  }
+  function summariseWindow(win, legalCount, exact) {
+    var s = { balls: legalCount, runs: 0, wickets: 0, boundaries: 0,
+      fours: 0, sixes: 0, dots: 0, symbols: [], exact: exact };
+    win.forEach(function (x) {
+      s.runs += x.runs;
+      if (x.wicket) s.wickets++;
+      if (x.boundary) s.boundaries++;
+      if (x.four) s.fours++;
+      if (x.six) s.sixes++;
+      if (x.legal && x.runs === 0 && !x.wicket) s.dots++;
+      s.symbols.push(x);
+    });
+    return s;
+  }
+  function momentumSection(d, match, cur, curIdx, finished) {
+    var w = momentumWindow(d, cur, curIdx);
+    if (!w) return "";
+    var batKey = cur.battingTeam === "B" ? "B" : "A";
+    var batName = teamName(match, batKey);
+    var bowlName = teamName(match, otherTeam(batKey));
+    /* Momentum points: runs + boundary bonus for the batting side;
+       wickets (heavy) + dot balls for the bowling side. A shared
+       base keeps one big over from pinning the meter. */
+    var batPts = w.runs + 2 * (w.boundaries || 0);
+    var bowlPts = 12 * w.wickets + (w.dots || 0);
+    var pct = Math.round(clamp((batPts + 18) / (batPts + bowlPts + 36) * 100, 8, 92));
+    var verdict, sub;
+    if (pct >= 62) {
+      verdict = "🔥 " + batName + " on top";
+      sub = "The batting side is dictating terms right now.";
+    } else if (pct >= 55) {
+      verdict = batName + " with the edge";
+      sub = "Momentum leaning to the batting side.";
+    } else if (pct > 45) {
+      verdict = "⚖️ Evenly poised";
+      sub = "Neither side has grabbed this phase yet.";
+    } else if (pct > 38) {
+      verdict = bowlName + " with the edge";
+      sub = "Momentum leaning to the bowling side.";
+    } else {
+      verdict = "🎯 " + bowlName + " on top";
+      sub = "The bowling side is squeezing hard right now.";
+    }
+    var rr = w.balls > 0 ? fmt2(w.runs / (w.balls / 6)) : "—";
+    var ballsHtml = w.symbols.length
+      ? '<div class="mom-balls" aria-label="Ball by ball, oldest to newest">' +
+        w.symbols.map(function (x) {
+          var cls = "mom-ball" + (x.wicket ? " w" : x.six ? " six"
+            : x.four ? " four" : !x.legal ? " extra"
+            : x.runs === 0 ? " dot" : "");
+          return '<span class="' + cls + '">' + esc(x.symbol) + "</span>";
+        }).join("") + "</div>"
+      : "";
+    var tiles = [
+      [w.runs + (w.wickets ? "/" + w.wickets : ""), "Runs" + (w.wickets ? " / wkts" : "")],
+      [rr, "Run rate"],
+      [w.boundaries == null ? "—" : w.fours + "×4 · " + w.sixes + "×6", "Boundaries"],
+      [w.dots == null ? w.wickets : w.dots, w.dots == null ? "Wickets" : "Dot balls"]
+    ].map(function (t) {
+      return '<div class="tracker-tile"><b>' + esc(t[0]) + "</b><span>" +
+        esc(t[1]) + "</span></div>";
+    }).join("");
+    return '<section class="tracker" aria-label="Momentum meter">' +
+      '<div class="tracker-head"><h2>📈 Momentum</h2>' +
+      '<span class="t-note">Last ' + w.balls + " legal balls" +
+      (w.exact ? "" : " · approx. from overs") + "</span></div>" +
+      '<div class="mom-verdict">' + esc(verdict) +
+      '<span class="mom-sub">' + esc(sub) + "</span></div>" +
+      '<div class="mom-labels">' +
+      '<span class="mom-side">' + esc(batName) + ' <span class="mom-pct">' + pct + '%</span></span>' +
+      '<span class="mom-side right"><span class="mom-pct">' + (100 - pct) + "%</span> " +
+      esc(bowlName) + "</span></div>" +
+      '<div class="mom-bar" role="img" aria-label="Momentum: ' + esc(batName) + " " + pct +
+      " percent, " + esc(bowlName) + " " + (100 - pct) + ' percent">' +
+      '<div class="mom-fill bat" style="width:' + pct + '%"></div>' +
+      '<div class="mom-fill bowl" style="width:' + (100 - pct) + '%"></div></div>' +
+      ballsHtml +
+      '<div class="tracker-tiles">' + tiles + "</div></section>";
+  }
+
+  /* Partnerships for one innings: [{runs, balls, players[], outName,
+     current}] in wicket order, current/unbroken stand last. */
+  function partnershipsFor(inn, atCreaseNames) {
+    var published = arr(inn.partnerships).map(obj).filter(function (p) {
+      return p.runs != null;
+    });
+    if (published.length) {
+      return published.map(function (p, i) {
+        var players = arr(p.players).length ? arr(p.players)
+          : arr(p.batsmen).length ? arr(p.batsmen) : arr(p.names);
+        return {
+          runs: num(p.runs),
+          balls: p.balls != null ? num(p.balls) : null,
+          players: players.map(String).filter(Boolean),
+          outName: p.outName || p.dismissed || p.wicketName || "",
+          current: !!(p.current || p.unbroken || p.notOut) ||
+            (i === published.length - 1 && !p.outName && !p.dismissed)
+        };
+      });
+    }
+    var fow = arr(inn.fallOfWickets).map(obj)
+      .filter(function (f) { return f.score != null; })
+      .sort(function (a, b) { return num(a.wicket) - num(b.wicket); });
+    var order = arr(inn.batsmen).map(obj).map(function (b) {
+      return String(b.name || "");
+    }).filter(Boolean);
+    var stands = [], prevScore = 0, prevBalls = 0;
+    var pair = order.slice(0, 2);
+    fow.forEach(function (f, i) {
+      var fBalls = parseOversX(f.over);
+      fBalls = fBalls == null ? null : Math.round(fBalls * 6);
+      stands.push({
+        runs: Math.max(0, num(f.score) - prevScore),
+        balls: fBalls == null ? null : Math.max(0, fBalls - prevBalls),
+        players: pair.slice(), outName: String(f.name || ""),
+        wicket: num(f.wicket) || i + 1, current: false
+      });
+      prevScore = num(f.score);
+      if (fBalls != null) prevBalls = fBalls;
+      var survivor = pair.filter(function (n) { return n !== String(f.name || ""); });
+      var nextIn = order[num(f.wicket) + 1] || order[i + 2] || "";
+      pair = survivor.concat(nextIn ? [nextIn] : []);
+    });
+    if (num(inn.balls) > 0 || stands.length) {
+      stands.push({
+        runs: Math.max(0, num(inn.runs) - prevScore),
+        balls: Math.max(0, num(inn.balls) - prevBalls),
+        players: (atCreaseNames && atCreaseNames.length
+          ? atCreaseNames : pair).slice(0, 2),
+        outName: "", wicket: num(inn.wickets) + 1, current: true
+      });
+    }
+    return stands;
+  }
+  function ordinal(n) {
+    var s = ["th", "st", "nd", "rd"], v = n % 100;
+    return n + (s[(v - 20) % 10] || s[v] || s[0]);
+  }
+  function partnershipSection(d, match, innings, cur, curIdx, atCrease, finished) {
+    if (num(cur.balls) === 0 && !arr(cur.fallOfWickets).length) return "";
+    var atNames = atCrease.map(function (b) { return String(b.name || ""); })
+      .filter(Boolean);
+    var stands = partnershipsFor(cur, atNames);
+    if (!stands.length) return "";
+    var current = stands.filter(function (s) { return s.current; })[0] ||
+      stands[stands.length - 1];
+    var batName = teamName(match, cur.battingTeam);
+    /* Best stand: this innings, and the match so far. */
+    var bestInn = stands.reduce(function (a, s) {
+      return !a || s.runs >= a.runs ? s : a;
+    }, null);
+    var bestMatch = null;
+    innings.forEach(function (inn, idx) {
+      partnershipsFor(inn, idx === curIdx ? atNames : null).forEach(function (s) {
+        if (!bestMatch || s.runs > bestMatch.runs) {
+          bestMatch = { runs: s.runs, balls: s.balls, players: s.players,
+            team: teamName(match, inn.battingTeam), innIdx: idx };
+        }
+      });
+    });
+    var standRR = current.balls > 0
+      ? fmt2(current.runs / (current.balls / 6)) : null;
+    /* Contributions: exact for the batter who joined at the last
+       wicket (his whole score came in this stand) and for both
+       openers; the survivor's share is the remainder, extras and
+       all, and is labelled that way. */
+    var orderNames = arr(cur.batsmen).map(obj).map(function (b) {
+      return String(b.name || "");
+    });
+    var contrib = atCrease.slice(0, 2).map(function (b) {
+      var name = String(b.name || "");
+      var joinedAtStand = num(cur.wickets) === 0 ||
+        orderNames.indexOf(name) === num(cur.wickets) + 1;
+      return { name: name, runs: num(b.runs), balls: num(b.balls),
+        exact: joinedAtStand, onStrike: !!b.onStrike };
+    });
+    var exactSum = contrib.filter(function (c) { return c.exact; })
+      .reduce(function (s, c) { return s + c.runs; }, 0);
+    contrib.forEach(function (c) {
+      if (!c.exact) c.standRuns = Math.max(0, current.runs - exactSum);
+      else c.standRuns = c.runs;
+    });
+    var contribHtml = contrib.length ? '<div class="contrib">' +
+      contrib.map(function (c, i) {
+        var share = current.runs > 0
+          ? Math.round(clamp(c.standRuns / current.runs * 100, 0, 100)) : 0;
+        return '<div class="contrib-row' + (i === 1 ? " second" : "") + '">' +
+          '<span class="contrib-name">' + esc(c.name) +
+          (c.onStrike && !finished ? " *" : "") + "</span>" +
+          '<span class="contrib-fig"><b>' + c.standRuns + "</b> " +
+          '<span class="detail">' +
+          (c.exact ? "off " + c.balls + "b"
+            : "incl. extras · " + c.runs + "* overall") +
+          "</span></span>" +
+          '<span class="contrib-bar"><i style="width:' + share + '%"></i></span></div>';
+      }).join("") + "</div>" : "";
+    var bestHtml = "";
+    if (bestInn && (bestInn.runs > 0)) {
+      bestHtml = '<div class="stand-best">🏆 Best partnership' +
+        (bestMatch && bestMatch.innIdx !== curIdx
+          ? " of the match: <b>" + bestMatch.runs + "</b>" +
+            (bestMatch.balls != null ? " off " + bestMatch.balls + "b" : "") +
+            (bestMatch.players.length
+              ? " — " + esc(bestMatch.players.join(" & ")) : "") +
+            " (" + esc(bestMatch.team) + ")"
+          : " this innings: <b>" + bestInn.runs + "</b>" +
+            (bestInn.balls != null ? " off " + bestInn.balls + "b" : "") +
+            (bestInn.players.length
+              ? " — " + esc(bestInn.players.join(" & ")) : "") +
+            (bestInn === current && !finished ? " · building now" : "")) +
+        "</div>";
+    }
+    var maxStand = Math.max.apply(null, stands.map(function (s) { return s.runs; }).concat([1]));
+    var listHtml = stands.length > 1
+      ? '<div class="stand-list"><h3>Partnerships · ' + esc(batName) + "</h3>" +
+        stands.map(function (s, i) {
+          var wk = s.wicket || i + 1;
+          return '<div class="stand-row' + (s.current && !finished ? " current" : "") + '">' +
+            '<span class="stand-who"><span class="wk">' + ordinal(wk) + " wicket · </span>" +
+            esc(s.players.length ? s.players.join(" & ") : "—") +
+            (s.current
+              ? (finished ? ' <span class="wk">(unbroken)</span>'
+                : ' <span class="stand-live">● batting</span>')
+              : s.outName ? ' <span class="wk">(' + esc(s.outName) + " out)</span>" : "") +
+            "</span>" +
+            '<span class="stand-fig">' + s.runs +
+            (s.balls != null ? ' <span class="detail">(' + s.balls + "b)</span>" : "") +
+            "</span>" +
+            '<span class="stand-bar"><i style="width:' +
+            Math.round(s.runs / maxStand * 100) + '%"></i></span></div>';
+        }).join("") + "</div>"
+      : "";
+    return '<section class="tracker" aria-label="Partnership tracker">' +
+      '<div class="tracker-head"><h2>🤝 Partnership</h2>' +
+      '<span class="t-note">' + esc(batName) + " · " +
+      ordinal(num(cur.wickets) + 1) + " wicket</span></div>" +
+      '<div class="stand-big"><span class="stand-runs">' + current.runs + "</span>" +
+      '<span class="stand-meta">' +
+      (current.balls != null ? "off " + current.balls + " balls" : "") +
+      (standRR ? " · RR " + standRR : "") +
+      (finished ? " · unbroken" : "") + "</span></div>" +
+      (current.players.length
+        ? '<div class="stand-pair">' + esc(current.players.join(" & ")) + "</div>" : "") +
+      contribHtml + bestHtml + listHtml + "</section>";
+  }
+
+  /* Second-innings comparison: what the first-innings team had at
+     exactly the stage the chase has reached. Per-ball points come
+     from winProbHistory when the scorer publishes them, else from
+     overByOver; mid-over with only per-over data compares at the
+     last completed over instead. Hidden in innings 1, before a
+     ball is bowled, or when no matching stage is published. */
+  function inningsStagePoints(d, inn, idx) {
+    /* Per-ball history, parsed here so "9.6" means 60 balls bowled
+       (the graph's overs axis caps the ball digit at 5, which would
+       blur the last two balls of an over together). */
+    var histRaw = arr(d.winProbHistory).length
+      ? d.winProbHistory : arr(d.winProbabilityHistory);
+    var fromHist = [];
+    histRaw.forEach(function (raw) {
+      var e = obj(raw);
+      if (e.innings != null && num(e.innings) !== idx + 1) return;
+      if (e.innings == null && idx > 0) return;
+      var cum = firstNum(e, ["runs", "score", "total"]);
+      if (cum == null) return;
+      var b = null;
+      if (e.balls != null) b = num(e.balls);
+      else {
+        var om = String(e.over != null ? e.over : "").match(/^(\d+)\.(\d)$/);
+        if (om) b = Number(om[1]) * 6 + Number(om[2]);
+        else if (e.over != null && isFinite(Number(e.over))) {
+          b = Math.round(Number(e.over) * 6);
+        }
+      }
+      if (b == null || b < 1) return;
+      var pt = { x: b / 6, cum: cum, cumWk: num(e.wickets) };
+      if (fromHist.length &&
+          Math.abs(fromHist[fromHist.length - 1].x - pt.x) < 0.001) {
+        fromHist[fromHist.length - 1] = pt;
+      } else fromHist.push(pt);
+    });
+    if (idx === 0 && fromHist.length) {
+      // Untagged history may run into innings 2 (over labels reset):
+      // keep only the first, still-climbing stretch.
+      var cut = fromHist.length;
+      for (var i = 1; i < fromHist.length; i++) {
+        if (fromHist[i].x < fromHist[i - 1].x - 0.001) { cut = i; break; }
+      }
+      fromHist = fromHist.slice(0, cut);
+    }
+    var raw = overRawForInnings(d, inn, idx);
+    var fromOvers = raw ? pointsFromOverRaw(raw, inn) : [];
+    return { hist: fromHist, overs: fromOvers };
+  }
+  function pointAtStage(points, x) {
+    for (var i = 0; i < points.length; i++) {
+      if (Math.abs(points[i].x - x) < 0.001) return points[i];
+    }
+    return null;
+  }
+  function comparisonSection(d, match, innings, cur, curIdx, finished) {
+    if (curIdx < 1 || innings.length < 2) return "";
+    var first = innings[0];
+    var balls = num(cur.balls);
+    if (balls < 1 || num(first.balls) < 1) return "";
+    var chaseName = teamName(match, cur.battingTeam);
+    var firstName = teamName(match, first.battingTeam);
+    var stageBalls = balls, chaseRuns = num(cur.runs), chaseWk = num(cur.wickets);
+    var firstPt = null, firstEnded = false;
+    if (balls >= num(first.balls)) {
+      // First innings was already over by this stage (all out early
+      // or a shorter allocation): compare against its final total.
+      firstPt = { cum: num(first.runs), cumWk: num(first.wickets) };
+      firstEnded = balls > num(first.balls);
+    } else {
+      var src = inningsStagePoints(d, first, 0);
+      firstPt = pointAtStage(src.hist, balls / 6) ||
+        pointAtStage(src.overs, balls / 6);
+      if (!firstPt && balls % 6 !== 0) {
+        // Only per-over data: compare both sides at the last
+        // completed over, using the chase's own published points.
+        var doneOvers = Math.floor(balls / 6);
+        if (doneOvers >= 1) {
+          var fPt = pointAtStage(src.hist, doneOvers) ||
+            pointAtStage(src.overs, doneOvers);
+          var chaseSrc = inningsStagePoints(d, cur, curIdx);
+          var cPt = pointAtStage(chaseSrc.hist, doneOvers) ||
+            pointAtStage(chaseSrc.overs, doneOvers);
+          if (fPt && cPt) {
+            firstPt = fPt; stageBalls = doneOvers * 6;
+            chaseRuns = cPt.cum; chaseWk = cPt.cumWk;
+          }
+        }
+      }
+    }
+    if (!firstPt) return "";
+    var stageLabel = Math.floor(stageBalls / 6) + "." + (stageBalls % 6);
+    var runDiff = chaseRuns - firstPt.cum;
+    var wkDiff = firstPt.cumWk - chaseWk; // + = chase has lost fewer
+    var verdict;
+    if (runDiff > 0) {
+      verdict = chaseName + " ahead by " + runDiff +
+        (runDiff === 1 ? " run" : " runs");
+    } else if (runDiff < 0) {
+      verdict = chaseName + " behind by " + (-runDiff) +
+        (runDiff === -1 ? " run" : " runs");
+    } else {
+      verdict = "Level pegging";
+    }
+    var wkText = wkDiff > 0
+      ? wkDiff + (wkDiff === 1 ? " wicket" : " wickets") + " better off"
+      : wkDiff < 0
+        ? (-wkDiff) + (wkDiff === -1 ? " wicket" : " wickets") + " worse off"
+        : "same wickets down";
+    function row(name, runs, wk, note, lead) {
+      return '<div class="cmp-row' + (lead ? " lead" : "") + '">' +
+        '<span class="cmp-team">' + esc(name) +
+        (note ? ' <span class="cmp-note">' + esc(note) + "</span>" : "") +
+        '</span><span class="cmp-score">' + runs + "/" + wk + "</span></div>";
+    }
+    return '<section class="tracker" aria-label="Innings comparison">' +
+      '<div class="tracker-head"><h2>⚖️ Same-stage comparison</h2>' +
+      '<span class="t-note">After ' + stageLabel + " overs</span></div>" +
+      '<div class="mom-verdict">' + esc(verdict) +
+      '<span class="mom-sub">' + esc(wkText) + " than " + esc(firstName) +
+      " were at this stage.</span></div>" +
+      '<div class="cmp-rows">' +
+      row(chaseName, chaseRuns, chaseWk, finished ? "" : "chasing", runDiff > 0) +
+      row(firstName, firstPt.cum, firstPt.cumWk,
+        firstEnded ? "innings already over" : "at " + stageLabel + " ov",
+        runDiff < 0) +
+      "</div></section>";
+  }
+
+  /* Milestone watch: approaching 25/50/100, one wicket from a
+     3-/5-wicket haul, a stand closing on 50/100 — and a celebration
+     line for one just reached. */
+  function milestoneSection(cur, atCrease, bowlers, finished) {
+    if (finished) return "";
+    var lines = [];
+    var marks = [[25, "25"], [50, "fifty"], [100, "century"]];
+    atCrease.forEach(function (b) {
+      var runs = num(b.runs), name = String(b.name || "");
+      if (!name) return;
+      for (var i = 0; i < marks.length; i++) {
+        var need = marks[i][0] - runs;
+        if (need > 0 && need <= 15) {
+          lines.push("🏏 <b>" + esc(name) + "</b> needs <b>" + need +
+            "</b> for " + (marks[i][0] === 25 ? "25" : "a " + marks[i][1]) +
+            " (" + runs + (b.balls != null ? " off " + num(b.balls) + "b" : "") + ")");
+          break;
+        }
+        if (need <= 0 && need >= -6) {
+          lines.push("🎉 <b>" + esc(name) + "</b> has reached " +
+            (marks[i][0] === 25 ? "25" : "a " + marks[i][1]) + " — " +
+            runs + (b.balls != null ? " off " + num(b.balls) + "b" : "") + "!");
+          break;
+        }
+      }
+    });
+    bowlers.forEach(function (b) {
+      var wk = num(b.wickets), name = String(b.name || "");
+      if (!name || num(b.balls) === 0) return;
+      if (wk === 2 || wk === 4) {
+        lines.push("🎯 <b>" + esc(name) + "</b> needs <b>1</b> more wicket for a " +
+          (wk + 1) + "-wicket haul (" + wk + "/" + num(b.runs) + ")");
+      } else if (wk === 3 || wk === 5) {
+        lines.push("🎉 <b>" + esc(name) + "</b> has a " + wk +
+          "-wicket haul — " + wk + "/" + num(b.runs) + "!");
+      }
+    });
+    var stands = partnershipsFor(cur, atCrease.map(function (b) {
+      return String(b.name || "");
+    }));
+    var current = stands.filter(function (s) { return s.current; })[0];
+    if (current && current.runs > 0) {
+      [50, 100].forEach(function (mark) {
+        var need = mark - current.runs;
+        if (need > 0 && need <= 10) {
+          lines.push("🤝 This partnership needs <b>" + need +
+            "</b> for a " + mark + "-run stand (" + current.runs + ")");
+        } else if (need <= 0 && need >= -6) {
+          lines.push("🎉 <b>" + mark + "-run partnership</b> up — " +
+            current.runs + (current.balls != null
+              ? " off " + current.balls + "b" : "") + "!");
+        }
+      });
+    }
+    if (!lines.length) return "";
+    return '<section class="milestones" aria-label="Milestone watch">' +
+      "<h2>⭐ Milestone watch</h2><ul>" +
+      lines.map(function (l) { return "<li>" + l + "</li>"; }).join("") +
+      "</ul></section>";
+  }
+
   function renderMatch(d) {
     var match = obj(d.match);
     var innings = arr(d.innings).map(obj);
@@ -4207,7 +4864,11 @@
     // single-column screen the tabs show one pane at a time; unfolded
     // foldables and wide screens show both (CSS decides).
     var livePane = hero + result + motmSection(d, match) + winProbSection(d, match) +
-      now + matchTimingCard(d, match, innings, timing) +
+      now + momentumSection(d, match, cur, curIdx, finished) +
+      comparisonSection(d, match, innings, cur, curIdx, finished) +
+      partnershipSection(d, match, innings, cur, curIdx, atCrease, finished) +
+      milestoneSection(cur, atCrease, bowlers, finished) +
+      matchTimingCard(d, match, innings, timing) +
       overTimesCard(d, match, innings, timing) + commentary;
     var sidePane;
     if (activeTab === "teams") {
