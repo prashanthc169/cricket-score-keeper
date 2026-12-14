@@ -1333,7 +1333,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.23";
+var APP_VERSION = "v2.24";
 var APP_VERSION_DATE = "Dec 13, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -1407,11 +1407,14 @@ function privacySheetHtml() {
     'matches and career stats, so only enter names and scores ' +
     'you are happy for the group to see \u2014 never contact ' +
     'details or other sensitive information. Admin activities ' +
-    '(adding, editing, merging or removing players, deleting ' +
-    'a match, or altering a match after it has ended) are ' +
-    'locked behind one shared admin PIN, shared offline with ' +
+    '(adding, editing, merging or removing players on the ' +
+    'Players screen, deleting a match, or altering a match ' +
+    'after it has ended) are locked behind one shared admin ' +
+    'PIN, shared offline with ' +
     'the people who may do them; the PIN is stored only as a ' +
-    'salted hash in the shared sheet, never as plain text.</p>' +
+    'salted hash in the shared sheet, never as plain text. ' +
+    'Scoring needs no PIN: a new player name typed while ' +
+    'setting up or scoring a match is added automatically.</p>' +
     '<h3>What\u2019s stored where</h3>' +
     '<p>Player names (and optional nickname and playing ' +
     'styles), match scores and statistics are stored in a ' +
@@ -6994,9 +6997,13 @@ function registryFingerprint(players, aliases, idAliases,
 
 
 /* ------------------------------------------------------- admins
-   ONE shared admin PIN gates the admin activities: adding /
-   editing / merging / removing players, deleting a match, and
-   altering or reopening a match after it has ended. Whoever
+   ONE shared admin PIN gates the admin activities outside
+   scoring: adding / editing / merging / removing players on
+   the Players screen, deleting a match, and altering or
+   reopening a match after it has ended. A scorer adding a
+   new player during a match (openers, batsman, bowler,
+   fielder, replacements) never needs the PIN — that name
+   auto-registers via ensureRegisteredPlayers, by design. Whoever
    Prashanth shares the PIN with offline can unlock admin for
    the browser session; there are no per-person admins to add,
    remove or reset, and no owner-only restrictions. The PIN
@@ -7358,7 +7365,13 @@ function adminBlocksFinishedEdit() {
 
 /** Add any unknown names to the registry (case-insensitive
     dedupe). Returns the players actually added. A typed nickname
-    or old name resolves to the existing player, never a copy. */
+    or old name resolves to the existing player, never a copy.
+    Deliberately NO admin check here: this is the scorer's
+    in-match path (and match seeding), so a new name typed
+    while setting up or scoring a match joins the pool
+    without the admin PIN. The Players-screen add/edit/merge/
+    remove actions gate on isAdminUnlocked() before calling
+    their own helpers instead. */
 function ensureRegisteredPlayers(names, opts) {
   opts = opts || {};
   var added = [];
@@ -8866,9 +8879,11 @@ function adminGateHtml() {
     h += '<p class="small" style="margin:8px 0 0">' +
       "🔐 <strong>Admin unlocked</strong> on this phone for " +
       "this session — adding, editing, merging and removing " +
-      "players, deleting a match, and altering a match after " +
-      "it has ended are enabled. Anyone with the one shared " +
-      "admin PIN can unlock the same way.</p>" +
+      "players here, deleting a match, and altering a match " +
+      "after it has ended are enabled. Anyone with the one " +
+      "shared admin PIN can unlock the same way. A scorer " +
+      "never needs it: a new name typed during a match is " +
+      "added automatically.</p>" +
       '<div class="action-row">' +
       '<button type="button" class="btn btn-ghost" ' +
       'data-act="admin-lock">Lock admin</button>' +
@@ -8918,11 +8933,12 @@ function adminGateHtml() {
     h += '<p class="small dim">No admin PIN is set up yet. ' +
       "Set the one shared admin PIN (6–8 digits) to lock " +
       "admin activities — adding, editing, merging and " +
-      "removing players, deleting a match, and altering a " +
-      "match after it has ended — to whoever has the PIN. " +
-      "Share it offline only with the people who may do " +
-      "those things. Scoring and player registration stay " +
-      "open to everyone.</p>" +
+      "removing players on the Players screen, deleting a " +
+      "match, and altering a match after it has ended — to " +
+      "whoever has the PIN. Share it offline only with the " +
+      "people who may do those things. Scoring stays open " +
+      "to everyone, and a new player name typed while " +
+      "scoring is added automatically — no PIN needed.</p>" +
       adminPinField("admin-boot-pin", "Set the shared admin PIN",
         "admin.bootPin", a.bootPin) +
       adminPinField("admin-boot-confirm", "Confirm PIN",
@@ -8937,10 +8953,11 @@ function adminGateHtml() {
   }
   h += '<p class="small dim">Admin only — enter the shared ' +
     "admin PIN. Whoever has it can do admin activities " +
-    "(add, edit, merge or remove players, delete a match, " +
-    "alter a match after it has ended) for this session. " +
-    "Scoring and player registration stay open to " +
-    "everyone.</p>" +
+    "(add, edit, merge or remove players on the Players " +
+    "screen, delete a match, alter a match after it has " +
+    "ended) for this session. Scoring a match needs no " +
+    "PIN — a new player name typed while scoring is added " +
+    "automatically.</p>" +
     adminPinField("admin-pin", "Shared admin PIN",
       "admin.pin", a.pin, "Shared admin PIN") +
     '<button type="button" class="btn btn-accent btn-block" ' +
@@ -8984,15 +9001,17 @@ function playersHtml() {
   if (!isAdminUnlocked()) {
     h += '<section class="card" style="margin-top:14px;' +
       'padding-top:14px;padding-bottom:16px">' +
-      '<h2 style="font-size:17px">🔐 Admin — save players</h2>' +
+      '<h2 style="font-size:17px">🔐 Admin</h2>' +
       adminGateHtml() +
       '<div class="action-row">' +
       '<button type="button" class="btn btn-gold" ' +
       'data-act="share-register">🔗 Registration link</button>' +
       "</div>" +
-      '<p class="small dim">Anyone can still register ' +
-      "themselves with the registration link, and new names " +
-      "typed while scoring join the pool automatically.</p>" +
+      '<p class="small dim">Scoring a match? Just type a ' +
+      "new player's name while setting up or scoring — " +
+      "they are added automatically, no admin PIN needed. " +
+      "Anyone can also register themselves with the " +
+      "registration link.</p>" +
       "</section>";
   } else {
   h += '<section class="card" style="margin-top:14px;padding-top:14px;' +
@@ -11083,7 +11102,7 @@ function wizardHtml() {
       '<p class="small dim">' + esc(batName) +
       " bat first. Name the opening pair and the bowler who takes the new ball. " +
       "Type the first three letters of a name to see matching registered " +
-      "players, or type a new name and it joins the pool when the match starts.</p>" +
+      "players, or type a new name and it joins the pool when the match starts — no admin PIN needed.</p>" +
       regNameField({ label: "Striker (" + batName + ")", field: "wiz.striker", value: w.striker, suggestions: registeredNames(), exclude: [w.nonStriker, w.bowler], placeholder: "Registered player or new name" }) +
       regNameField({ label: "Non-striker / runner (" + batName + ")", field: "wiz.nonStriker", value: w.nonStriker, suggestions: registeredNames(), exclude: [w.striker, w.bowler], placeholder: "Registered player or new name" }) +
       regNameField({ label: "Opening bowler (" + bowlName + ")", field: "wiz.bowler", value: w.bowler, suggestions: registeredNames(), exclude: [w.striker, w.nonStriker], placeholder: "Registered player or new name" }) +
