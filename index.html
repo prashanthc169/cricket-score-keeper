@@ -1275,6 +1275,20 @@ html.kb-open .sheet-wicket.wk-roomy .pick-chips{
 .hero-head{display:flex;align-items:flex-start;gap:12px}
 .hero-head .hero-text{flex:1;min-width:0}
 .hero-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+/* Fun Cricket brand (top-left on every screen): always a button
+   home to Start a new match. Plain inside the hero/title heading
+   (inherits its type); a pill in the scoring/player topbars. */
+.brand-home{text-align:left;border-radius:10px;white-space:nowrap}
+.brand-home:active{opacity:.72}
+.hero .brand-home{font:inherit;color:inherit;
+  padding:6px 10px;margin:-6px -10px}
+.topbar h1 .brand-home{font:inherit;color:inherit;
+  padding:6px 8px 6px 0;margin:-6px 0}
+.brand-pill{flex-shrink:0;border:1px solid var(--border);
+  background:var(--surface);border-radius:999px;padding:8px 12px;
+  font-family:var(--font-display);font-weight:800;font-size:15px;
+  line-height:1.2}
+.brand-pill:active{opacity:1;filter:brightness(.94)}
 .menu-btn{flex-shrink:0;width:52px;height:52px;min-height:52px;
   border-radius:14px;background:var(--gold);color:#231a04;
   font-size:26px;font-weight:900;line-height:1}
@@ -1337,7 +1351,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.26";
+var APP_VERSION = "v2.27";
 var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -1380,6 +1394,19 @@ function ppeRibbonHtml() {
     'aria-label="TEST / PPE \u2014 testing sheet only; live players, ' +
     'matches and stats are not touched. Tap to switch to Live">' +
     '\uD83E\uDDEA PPE</a>';
+}
+/** Fun Cricket brand at the top-left of every screen (home,
+    scoring, setup, players, register): tapping it always goes
+    home to Start a new match (brand-home). A button, not a link,
+    so navigation stays in-app — the in-progress match and any
+    typed setup draft stay exactly as they are (autosaved and
+    resumable from home) and ?env=ppe is never dropped. */
+function brandHomeHtml(label, cls) {
+  return '<button type="button" class="brand-home' +
+    (cls ? " " + cls : "") + '" data-act="brand-home" ' +
+    'title="Fun Cricket \u2014 home (Start a new match)" ' +
+    'aria-label="Fun Cricket \u2014 go to home (Start a new match)">' +
+    (label || "🏏 Fun Cricket") + "</button>";
 }
 function appVersionFooterHtml() {
   /* Standard site footer on every screen: the witty line, a
@@ -9540,6 +9567,7 @@ function playerDetailHtml(c) {
   var h = '<div class="topbar">' +
     '<button type="button" class="icon-btn" data-act="player-back" ' +
     'aria-label="Back to all players">←</button>' +
+    brandHomeHtml(null, "brand-pill") +
     "<h1>" + esc(c.name) +
     (p && p.nickname && playerKey(p.nickname) !== playerKey(c.name)
       ? ' <span class="dim" style="font-size:15px">“' +
@@ -9867,7 +9895,8 @@ function playersHtml() {
   h += '<div class="topbar">' +
     '<button type="button" class="icon-btn" data-act="players-back" ' +
     'aria-label="Back">←</button>' +
-    "<h1>Fun Cricket players</h1>" + ppeRibbonHtml() +
+    "<h1>" + brandHomeHtml("Fun Cricket players") + "</h1>" +
+    ppeRibbonHtml() +
     '<button type="button" class="live-pill" ' +
     'data-act="players-refresh">↻ Refresh</button></div>' +
     '<section class="pitch hero" style="margin-top:12px">' +
@@ -10069,7 +10098,7 @@ function registerHtml() {
   var h = '<main class="wrap register-wrap">' +
     '<section class="pitch hero" style="margin-top:16px">' +
     '<div class="hero-head"><div class="hero-text">' +
-    "<h1>🏏 Fun Cricket</h1>" +
+    "<h1>" + brandHomeHtml() + "</h1>" +
     "<p>Register as a player and your stats — runs, wickets, " +
     "catches, Man of the Match — are tracked every game. " +
     "No fixed teams: we divide players into sides each match, " +
@@ -11941,7 +11970,7 @@ function homeHtml() {
      in the hamburger menu (menuDrawerHtml), still one tap away. */
   var h = '<main class="wrap home-wrap">';
   h += '<section class="pitch hero"><div class="hero-head">' +
-    '<div class="hero-text"><h1>🏏 Fun Cricket</h1>' +
+    '<div class="hero-text"><h1>' + brandHomeHtml() + "</h1>" +
     "<p>Score ball-by-ball · share live · track stats.</p></div>" +
     '<div class="hero-actions">' + ppeRibbonHtml() +
     '<button type="button" class="menu-btn" data-act="open-menu" ' +
@@ -12059,8 +12088,11 @@ function wizardHtml() {
   var h = '<main class="wrap wiz-wrap"><div class="topbar">' +
     '<button type="button" class="icon-btn" data-act="wiz-back" aria-label="' +
     (w.step === 0 ? "Cancel new match" : "Back a step") + '">←</button>' +
-    "<div><h1 style=\"font-size:20px\">New match — " + titles[w.step] + "</h1>" +
-    '<p class="small dim" style="margin:0">Step ' + (w.step + 1) + " of 4</p></div>" +
+    '<div style="flex:1;min-width:0">' +
+    '<h1 style="font-size:20px">' + brandHomeHtml() + "</h1>" +
+    '<p class="small dim" style="margin:0">New match — ' +
+    titles[w.step] + " · Step " + (w.step + 1) +
+    " of 4</p></div>" +
     (w.step === 2
       ? '<button type="button" class="live-pill" style="margin-left:auto" ' +
         'data-act="toggle-sound" aria-pressed="' + soundOn + '" ' +
@@ -14572,7 +14604,10 @@ function matchHtml() {
   var state = match;
   var d = derivedNow();
   var current = currentInn(d);
-  if (!current) return '<main class="wrap"><p style="padding:40px 0">This match hasn\'t started.</p></main>';
+  if (!current) return '<main class="wrap"><div class="topbar">' +
+    brandHomeHtml(null, "brand-pill") + "</div>" +
+    '<p style="padding:40px 0">This match hasn\'t started.</p>' +
+    appVersionFooterHtml() + "</main>";
   var needBowler = state.phase === "live" && !current.complete && state.currentBowler === null;
   var totalEvents = state.innings.reduce(function (n, i) { return n + i.events.length; }, 0);
 
@@ -14586,7 +14621,7 @@ function matchHtml() {
   var h = '<main class="wrap match-wrap" data-tab="' + ui.tab +
     '" data-phase="' + state.phase + '">' +
     '<div class="glance"><div class="pane pane-head"><div class="topbar">' +
-    '<button type="button" class="icon-btn" data-act="go-home" aria-label="Back to home">←</button>' +
+    brandHomeHtml(null, "brand-pill") +
     "<h1>" + esc(state.teamA) + " vs " + esc(state.teamB) + "</h1>" +
     ppeRibbonHtml() + liveIndicatorHtml() + "</div>";
 
@@ -16634,6 +16669,25 @@ document.addEventListener("click", function (e) {
     case "resume":
       ui.view = "match"; ui.tab = "score";
       maybeOpenBowlerSheet(); render(); break;
+    case "brand-home":
+      /* Fun Cricket brand (top-left, every screen) always lands
+         home on Start a new match. Only the view changes: the
+         in-progress match and any typed setup draft stay in
+         memory and autosaved, resumable from home (match tile /
+         Continue match setup). The URL is tidied to the plain
+         home address — dropping ?register=1 / ?match=… so a
+         refresh stays home — while ?env=ppe is kept, so PPE
+         never falls through to Live. */
+      ui.view = "home";
+      ui.sheet = { kind: "none" };
+      ui.playerDetailId = "";
+      try {
+        history.replaceState(null, "",
+          location.pathname + envQuerySuffix("?"));
+      } catch (e) { /* URL tidy-up only; already home in-app */ }
+      scrollTopPending = true; // Start a new match is at the top
+      saveLocal(); // flush match/draft + home view right away
+      render(); break;
     case "go-home":
       ui.view = "home"; ui.sheet = { kind: "none" }; render(); break;
     /* Fun Cricket players + registration */
