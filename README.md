@@ -51,7 +51,7 @@ Match JSON is split into 40,000-character chunks written down column A (A1, A2, 
 Friends are welcome to contribute:
 
 1. Fork this repository
-2. Make your change (the app is plain HTML/CSS/JS — open `index.html` in a browser to test; use the PPE link for data-safe testing)
+2. Make your change (the app is plain HTML/CSS/JS — test with `index.html?env=ppe` or the PPE link, and confirm the PPE ribbon is showing before scoring; never test-score on Live, a local copy without `?env=ppe` writes to Live data)
 3. Open a Pull Request for review
 
 Merges to `main` deploy automatically to redmondfuncricket.com via GitHub Pages, so please keep changes tested — game day depends on it.
