@@ -807,7 +807,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.9";
+  var APP_VERSION = "v1.10";
   var APP_VERSION_DATE = "Dec 13, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -815,8 +815,11 @@
     "Check out live cricket scoring — ball-by-ball score, commentary, scorecard and stats for this match.";
 
   // Per-match live URLs: ?m=<matchId> reads the Sheet tab named exactly
-  // <matchId> (cell A1 holds the match JSON). No m param = legacy Sheet1
-  // tab, so the original single live link keeps working. A malformed id
+  // <matchId> (column A holds the match JSON, split into 40,000-char
+  // chunks down A1, A2, A3, … so no single cell can hit Sheets'
+  // 50,000-char limit; older tabs with the whole JSON in A1 still work).
+  // No m param = legacy Sheet1 tab, so the original single live link
+  // keeps working. A malformed id
   // is treated as "no live match" without hitting the Sheet.
   function matchIdFromUrl() {
     var m = queryParam("m");
@@ -1431,15 +1434,28 @@
       if (resp && resp.status === "error") { finish(null, false); return; }
       var raw = null;
       try {
-        var rows = resp && resp.table && resp.table.rows;
-        var cell = rows && rows[0] && rows[0].c && rows[0].c[0];
-        if (cell) raw = cell.v != null ? cell.v : cell.f;
+        // The match JSON is split into 40,000-char chunks down column
+        // A (A1, A2, A3, …) so no cell can hit Sheets' 50,000-char
+        // limit. Join every cell in order back into one string.
+        // Older tabs holding the whole JSON in A1 alone join to
+        // themselves, so they keep working unchanged. Empty/null
+        // cells (gviz pads gaps) contribute nothing.
+        var rows = (resp && resp.table && resp.table.rows) || [];
+        var parts = [];
+        for (var i = 0; i < rows.length; i++) {
+          var cell = rows[i] && rows[i].c && rows[i].c[0];
+          if (!cell) continue;
+          var v = cell.v != null ? cell.v : cell.f;
+          if (v == null || v === "") continue;
+          parts.push(String(v));
+        }
+        raw = parts.join("");
       } catch (e) { raw = null; }
       if (raw == null || String(raw).trim() === "") { finish(null, false); return; }
       try {
-        finish(typeof raw === "string" ? JSON.parse(raw) : raw, false);
+        finish(JSON.parse(raw), false);
       } catch (e) {
-        finish(null, false); // unparseable cell = no live match to show
+        finish(null, false); // unparseable data = no live match to show
       }
     };
     script.onerror = function () { finish(null, true); };
@@ -1447,7 +1463,7 @@
       "https://docs.google.com/spreadsheets/d/" + SHEET_ID +
       "/gviz/tq?tqx=out:json;responseHandler:" + cb +
       "&headers=0&sheet=" + encodeURIComponent(SHEET_NAME) +
-      "&range=A1&_=" + Date.now();
+      "&range=A1:A200&_=" + Date.now();
     document.head.appendChild(script);
   }
 
