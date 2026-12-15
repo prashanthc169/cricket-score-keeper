@@ -14,11 +14,10 @@
 <meta property="og:image" content="https://redmondfuncricket.com/icon-512.png">
 <link rel="canonical" href="https://redmondfuncricket.com/">
 <meta name="twitter:card" content="summary">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#edf3fa">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#06182e">
+<meta name="theme-color" content="#eaf2fb">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Fun Cricket">
 <!-- PWA identity. On GitHub Pages (the app's home) manifest.json, sw.js
      and the icons sit beside this page; hosts that only serve an
@@ -73,7 +72,7 @@
     if (rootHost) return;
     var manifest = document.head.querySelector('link[rel="manifest"]');
     if (manifest && manifest.getAttribute("href") === "manifest.json") {
-      manifest.setAttribute("href", "data:application/octet-stream;base64,eyJiYWNrZ3JvdW5kX2NvbG9yIjoiIzBhMmE1MiIsImNhdGVnb3JpZXMiOlsic3BvcnRzIl0sImRlc2NyaXB0aW9uIjoiRnVuIENyaWNrZXQgXHUyMDE0IHJlZ2lzdGVyZWQgcGxheWVycywgY2FyZWVyIHN0YXRzIGV2ZXJ5IGdhbWUsIGJhbGwtYnktYmFsbCBzY29yaW5nIHdpdGggYSBsaXZlIGxpbmsgcGVyIG1hdGNoLiBXb3JrcyBvZmZsaW5lIGFmdGVyIHRoZSBmaXJzdCBsb2FkLiIsImRpciI6Imx0ciIsImRpc3BsYXkiOiJzdGFuZGFsb25lIiwiZGlzcGxheV9vdmVycmlkZSI6WyJzdGFuZGFsb25lIiwibWluaW1hbC11aSJdLCJpY29ucyI6W3sicHVycG9zZSI6ImFueSIsInNpemVzIjoiMTkyeDE5MiIsInNyYyI6Imljb24tMTkyLnBuZyIsInR5cGUiOiJpbWFnZS9wbmcifSx7InB1cnBvc2UiOiJhbnkiLCJzaXplcyI6IjUxMng1MTIiLCJzcmMiOiJpY29uLTUxMi5wbmciLCJ0eXBlIjoiaW1hZ2UvcG5nIn0seyJwdXJwb3NlIjoibWFza2FibGUiLCJzaXplcyI6IjUxMng1MTIiLCJzcmMiOiJtYXNrYWJsZS01MTIucG5nIiwidHlwZSI6ImltYWdlL3BuZyJ9XSwiaWQiOiIuLi8iLCJsYW5nIjoiZW4iLCJsYXVuY2hfaGFuZGxlciI6eyJjbGllbnRfbW9kZSI6ImZvY3VzLWV4aXN0aW5nIn0sIm5hbWUiOiJGdW4gQ3JpY2tldCIsIm9yaWVudGF0aW9uIjoiYW55Iiwic2NvcGUiOiIuLi8iLCJzaG9ydF9uYW1lIjoiRnVuIENyaWNrZXQiLCJzaG9ydGN1dHMiOlt7ImRlc2NyaXB0aW9uIjoiU2V0IHVwIGFuZCBzdGFydCBzY29yaW5nIGEgbmV3IG1hdGNoIiwiaWNvbnMiOlt7InB1cnBvc2UiOiJhbnkiLCJzaXplcyI6IjE5MngxOTIiLCJzcmMiOiJpY29uLTE5Mi5wbmciLCJ0eXBlIjoiaW1hZ2UvcG5nIn1dLCJuYW1lIjoiTmV3IG1hdGNoIiwic2hvcnRfbmFtZSI6Ik5ldyBtYXRjaCIsInVybCI6Ii4uLz9hY3Rpb249bmV3LW1hdGNoIn1dLCJzdGFydF91cmwiOiIuLi8iLCJ0aGVtZV9jb2xvciI6IiMwYTJhNTIifQ==");
+      manifest.setAttribute("href", "data:application/octet-stream;base64,eyJiYWNrZ3JvdW5kX2NvbG9yIjoiI2VhZjJmYiIsImNhdGVnb3JpZXMiOlsic3BvcnRzIl0sImRlc2NyaXB0aW9uIjoiRnVuIENyaWNrZXQgXHUyMDE0IHJlZ2lzdGVyZWQgcGxheWVycywgY2FyZWVyIHN0YXRzIGV2ZXJ5IGdhbWUsIGJhbGwtYnktYmFsbCBzY29yaW5nIHdpdGggYSBsaXZlIGxpbmsgcGVyIG1hdGNoLiBXb3JrcyBvZmZsaW5lIGFmdGVyIHRoZSBmaXJzdCBsb2FkLiIsImRpciI6Imx0ciIsImRpc3BsYXkiOiJzdGFuZGFsb25lIiwiZGlzcGxheV9vdmVycmlkZSI6WyJzdGFuZGFsb25lIiwibWluaW1hbC11aSJdLCJpY29ucyI6W3sicHVycG9zZSI6ImFueSIsInNpemVzIjoiMTkyeDE5MiIsInNyYyI6Imljb24tMTkyLnBuZyIsInR5cGUiOiJpbWFnZS9wbmcifSx7InB1cnBvc2UiOiJhbnkiLCJzaXplcyI6IjUxMng1MTIiLCJzcmMiOiJpY29uLTUxMi5wbmciLCJ0eXBlIjoiaW1hZ2UvcG5nIn0seyJwdXJwb3NlIjoibWFza2FibGUiLCJzaXplcyI6IjUxMng1MTIiLCJzcmMiOiJtYXNrYWJsZS01MTIucG5nIiwidHlwZSI6ImltYWdlL3BuZyJ9XSwiaWQiOiIuLi8iLCJsYW5nIjoiZW4iLCJsYXVuY2hfaGFuZGxlciI6eyJjbGllbnRfbW9kZSI6ImZvY3VzLWV4aXN0aW5nIn0sIm5hbWUiOiJGdW4gQ3JpY2tldCIsIm9yaWVudGF0aW9uIjoiYW55Iiwic2NvcGUiOiIuLi8iLCJzaG9ydF9uYW1lIjoiRnVuIENyaWNrZXQiLCJzaG9ydGN1dHMiOlt7ImRlc2NyaXB0aW9uIjoiU2V0IHVwIGFuZCBzdGFydCBzY29yaW5nIGEgbmV3IG1hdGNoIiwiaWNvbnMiOlt7InB1cnBvc2UiOiJhbnkiLCJzaXplcyI6IjE5MngxOTIiLCJzcmMiOiJpY29uLTE5Mi5wbmciLCJ0eXBlIjoiaW1hZ2UvcG5nIn1dLCJuYW1lIjoiTmV3IG1hdGNoIiwic2hvcnRfbmFtZSI6Ik5ldyBtYXRjaCIsInVybCI6Ii4uLz9hY3Rpb249bmV3LW1hdGNoIn1dLCJzdGFydF91cmwiOiIuLi8iLCJ0aGVtZV9jb2xvciI6IiNlYWYyZmIifQ==");
     }
     Array.prototype.slice.call(
       document.head.querySelectorAll('link[rel="apple-touch-startup-image"]')
@@ -178,28 +177,20 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
 :root{
-  color-scheme:light dark;
-  --bg:#edf3fa; --surface:#ffffff; --surface-2:#dbe8f6; --text:#0a2540;
-  --dim:#445f7a; --border:#b7cde6; --accent:#0a56a8; --on-accent:#ffffff;
-  --pitch:#0a2a52; --pitch-2:#15406f; --chalk:#ffffff; --sky:#2b9bf0;
-  --wicket:#cf3f3f; --radius:14px;
-  --retire-bg:#fdecec; --retire-text:#8f1d1d; --retire-border:#c93a3a;
-  --penalty-bg:#dbe8f6; --penalty-text:#0a3d75; --penalty-border:#0a56a8;
-  /* Visible area above the on-screen keyboard, kept in sync from
-     JS via visualViewport (height + offsetTop). iOS Safari does
-     not shrink dvh / the layout viewport for the keyboard, so
-     popups sized from dvh alone slide underneath it. */
+  /* Friend's suggested theme (v2.35): light blue & white everywhere,
+     in both system modes — white cards on a very pale blue ground,
+     navy headings, bright blue actions. */
+  color-scheme:light;
+  --bg:#eaf2fb; --surface:#ffffff; --surface-2:#eef4fb; --text:#0a2a52;
+  --dim:#5b748f; --border:#d7e4f2; --accent:#0a5fd0; --on-accent:#ffffff;
+  --pitch:#ffffff; --pitch-2:#eef4fb; --chalk:#0a2a52; --sky:#0a5fd0;
+  --wicket:#d64545; --radius:18px;
+  --shadow:0 6px 24px rgba(10,62,120,.10),0 1px 4px rgba(10,62,120,.06);
+  --live-bg:#e3f6ea; --live-text:#0a7a3d;
+  --retire-bg:#fdecec; --retire-text:#8f1d1d; --retire-border:#e5a3a3;
+  --penalty-bg:#eef4fb; --penalty-text:#0a4a94; --penalty-border:#a9c8ec;
   --vv-height:100dvh; --vv-top:0px;
   --font-display:"Archivo",system-ui,-apple-system,sans-serif;
-}
-@media (prefers-color-scheme:dark){
-  :root{
-    --bg:#06182e; --surface:#0b2a4d; --surface-2:#123a66; --text:#f2f7fd;
-    --dim:#a9c3de; --border:#21497a; --accent:#4da3ff; --on-accent:#04182e;
-    --pitch:#0a3163; --pitch-2:#154a86;
-    --retire-bg:#4a1717; --retire-text:#ffd9d9; --retire-border:#ff8a80;
-    --penalty-bg:#12325e; --penalty-text:#cfe6ff; --penalty-border:#5db2f7;
-  }
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -232,7 +223,7 @@ a{color:var(--accent)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:999px;
   padding:12px 20px;font-family:var(--font-display);font-weight:800;font-size:16px;min-height:48px}
 .btn-accent{background:var(--accent);color:var(--on-accent)}
-.btn-sky{background:var(--sky);color:#06203f}
+.btn-sky{background:var(--sky);color:#ffffff}
 .btn-ghost{border:1px solid var(--border);background:var(--surface)}
 .btn-wicket{background:var(--wicket);color:#fff}
 .btn-block{width:100%}
@@ -274,7 +265,7 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
 .pitch .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .pitch .opt{border-radius:var(--radius);padding:12px;font-family:var(--font-display);font-weight:800;
   background:var(--pitch-2);color:var(--chalk);min-height:48px}
-.pitch .opt.on{background:var(--sky);color:#06203f}
+.pitch .opt.on{background:var(--sky);color:#ffffff}
 .coin-scene{perspective:900px;-webkit-perspective:900px;width:128px;height:128px;margin:24px auto}
 .coin{position:relative;width:100%;height:100%;transform-style:preserve-3d;
   -webkit-transform-style:preserve-3d;will-change:transform;
@@ -300,7 +291,7 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
 .scorebug .team{font-family:var(--font-display);font-size:18px;font-weight:800}
 .scorebug .score{font-family:var(--font-display);font-size:36px;font-weight:900;line-height:1.1}
 .scorebug .overs{font-size:18px;opacity:.85}
-.freehit{background:var(--sky);color:#06203f;border-radius:999px;padding:2px 10px;
+.freehit{background:var(--sky);color:#ffffff;border-radius:999px;padding:2px 10px;
   font-size:12px;font-weight:900;letter-spacing:.04em}
 .scorebug .sub{margin:4px 0 0;font-size:14px;opacity:.88}
 .scorebug .sky-note{color:var(--sky);font-weight:700;font-size:14px;margin:4px 0 0}
@@ -308,7 +299,7 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
 .scorebug .pair{margin-top:12px;font-size:15px}
 .scorebug .pair p{margin:2px 0}
 .swap-btn{margin-top:12px;display:inline-flex;align-items:center;gap:8px;border-radius:999px;
-  background:var(--sky);color:#06203f;padding:10px 20px;font-family:var(--font-display);font-weight:800;min-height:44px}
+  background:var(--sky);color:#ffffff;padding:10px 20px;font-family:var(--font-display);font-weight:800;min-height:44px}
 .swap-btn span{font-size:14px;font-weight:600;opacity:.75}
 .this-over{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}
 .this-over .cap{font-size:11px;font-weight:700;letter-spacing:.06em;opacity:.7;
@@ -316,14 +307,14 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
 .ball-pill{display:inline-flex;min-width:32px;flex-shrink:0;align-items:center;justify-content:center;border-radius:999px;
   padding:4px 6px;font-size:14px;font-weight:800;background:var(--pitch-2)}
 .ball-pill.w{background:var(--wicket);color:#fff}
-.ball-pill.b{background:var(--sky);color:#06203f}
+.ball-pill.b{background:var(--sky);color:#ffffff}
 .tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;border-radius:999px;background:var(--surface-2);
   padding:4px;margin-top:16px}
 .tabs button{border-radius:999px;padding:10px 2px;font-size:clamp(12.5px,3.6vw,14px);font-family:var(--font-display);font-weight:800;color:var(--dim);min-height:44px;
   min-width:0;white-space:nowrap}
 .tabs button.on{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .pad{margin-top:16px}
-.pad .freehit-note{background:var(--sky);color:#06203f;border-radius:var(--radius);padding:8px 12px;
+.pad .freehit-note{background:var(--sky);color:#ffffff;border-radius:var(--radius);padding:8px 12px;
   text-align:center;font-size:14px;font-weight:800;margin:0 0 8px}
 .pad .runs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 .run-btn{border-radius:var(--radius);background:var(--surface);border:1px solid var(--border);
@@ -449,7 +440,7 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
 .next-bowler{margin-top:16px;border:2px solid var(--sky);background:var(--surface);border-radius:var(--radius);padding:16px}
 .next-bowler h2{font-size:18px}
 .bowler-chip{text-align:left;border-radius:999px;padding:11px 14px;font-weight:600;background:var(--surface-2);min-height:44px}
-.bowler-chip.hl{background:var(--sky);color:#06203f;box-shadow:0 0 0 2px var(--sky)}
+.bowler-chip.hl{background:var(--sky);color:#ffffff;box-shadow:0 0 0 2px var(--sky)}
 .bowler-chip.sel{box-shadow:0 0 0 2px var(--accent)}
 .bowler-chip.retired{color:var(--dim);text-decoration:line-through}
 .bowler-chip .hl-cap{display:block;font-size:11px;font-weight:900;letter-spacing:.04em}
@@ -495,7 +486,7 @@ td .dismissal{display:block;font-size:12px;color:var(--dim)}
 .saved-head h3{font-family:var(--font-display);font-size:17px;font-weight:800;margin:0;flex:1;min-width:160px}
 .status-pill{border-radius:999px;padding:3px 10px;font-size:12px;font-weight:900;letter-spacing:.02em;background:var(--surface-2);color:var(--dim)}
 .status-pill.live{background:var(--accent);color:var(--on-accent)}
-.status-pill.break{background:var(--sky);color:#06203f}
+.status-pill.break{background:var(--sky);color:#ffffff}
 .saved-score{font-family:var(--font-display);font-size:18px;font-weight:900;margin:4px 0 0}
 .saved-meta{font-size:13px;color:var(--dim);margin:2px 0 0;overflow-wrap:anywhere}
 .saved-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
@@ -558,7 +549,7 @@ textarea.text-input{font-family:inherit;resize:vertical;min-height:76px}
 .install-section:first-of-type{margin-top:16px}
 .install-section h3{font-family:var(--font-display);font-size:18px;font-weight:800;
   margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.install-section .this-device{border-radius:999px;background:var(--sky);color:#06203f;
+.install-section .this-device{border-radius:999px;background:var(--sky);color:#ffffff;
   padding:3px 10px;font-size:12px;font-weight:900;letter-spacing:.02em}
 .install-section .install-intro{margin-top:6px}
 .install-section .install-steps{margin-top:12px}
@@ -579,7 +570,7 @@ textarea.text-input{font-family:inherit;resize:vertical;min-height:76px}
 .safari-cue .tool .cap{font-size:11px;font-weight:700;letter-spacing:.02em}
 .safari-cue .tool.hl{color:var(--accent)}
 .safari-cue .tool.hl .ring{display:flex;align-items:center;justify-content:center;
-  width:44px;height:44px;border-radius:999px;background:var(--sky);color:#06203f;
+  width:44px;height:44px;border-radius:999px;background:var(--sky);color:#ffffff;
   box-shadow:0 0 0 3px var(--sky)}
 .safari-cue .tool.hl .ring .share-glyph{color:#06203f;width:24px;height:24px;margin:0}
 .safari-cue .tool.hl .cap{color:var(--text)}
@@ -1062,7 +1053,7 @@ td,th{overflow-wrap:anywhere}
 .winbar{margin-top:10px}
 .winbar-track{display:flex;height:26px;border-radius:999px;overflow:hidden;
   background:var(--pitch-2);font-family:var(--font-display);font-weight:900;font-size:13px}
-.winbar-a{background:var(--sky);color:#06203f;display:flex;align-items:center;
+.winbar-a{background:var(--sky);color:#ffffff;display:flex;align-items:center;
   padding:0 10px;white-space:nowrap;overflow:hidden;min-width:0;transition:width .5s ease}
 .winbar-b{background:#6d6df2;color:#ffffff;display:flex;align-items:center;
   justify-content:flex-end;padding:0 10px;white-space:nowrap;overflow:hidden;
@@ -1332,7 +1323,7 @@ html.kb-open .sheet-wicket.wk-roomy .pick-chips{
   line-height:1.2}
 .brand-pill:active{opacity:1;filter:brightness(.94)}
 .menu-btn{flex-shrink:0;width:52px;height:52px;min-height:52px;
-  border-radius:14px;background:var(--sky);color:#06203f;
+  border-radius:14px;background:var(--sky);color:#ffffff;
   font-size:26px;font-weight:900;line-height:1}
 .menu-btn:active{filter:brightness(.94)}
 .match-tiles{list-style:none;margin:12px 0 0;padding:0;
@@ -1363,6 +1354,111 @@ html.kb-open .sheet-wicket.wk-roomy .pick-chips{
   border-radius:24px 0 0 24px}
 .menu-actions{display:flex;flex-direction:column;gap:8px;margin-top:16px}
 .menu-actions .btn{width:100%}
+
+/* ================================================================
+   Light blue & white theme (v2.35, friend's suggestion)
+   White rounded cards with soft shadows on a very pale blue
+   ground; navy headings and big score; bright blue primary
+   buttons, boundary balls and win bar; pale blue striker tiles;
+   grey-blue secondary text; navy selected tab; green LIVE pill.
+   Applies to every screen, popup and the keypad, light always.
+   ================================================================ */
+body{background:linear-gradient(180deg,#f4f8fd 0,var(--bg) 220px)}
+.card,.pitch,.next-bowler,.lock-banner,.handback-confirm,.cfg-preview{
+  background:var(--surface);color:var(--text);
+  border:1px solid var(--border);border-radius:22px;box-shadow:var(--shadow)}
+.card{border-radius:20px}
+.hero h1,.topbar h1,.sheet-head h2,.scorebug .team,.scorebug .score{color:var(--text)}
+.hero p,.scorebug .sub,.scorebug .overs{color:var(--dim);opacity:1}
+.scorebug .line1{align-items:flex-start}
+.scorebug .team{flex:1;min-width:0;padding-top:6px}
+.scorebug .score{letter-spacing:-.01em}
+.scorebug .overs{padding-top:14px;font-weight:600}
+.scorebug .sky-note,.scorebug .result,.scorebug .dls-line,
+.scorebug .time-line,.motm .cap{color:var(--accent)}
+.pitch .opt{background:var(--surface-2);color:var(--text)}
+.pitch .opt.on,.btn-sky,.swap-btn,.freehit,.pad .freehit-note,
+.bowler-chip.hl,.status-pill.break,.install-section .this-device,
+.safari-cue .tool.hl .ring,.menu-btn{background:var(--accent);color:#ffffff}
+.safari-cue .tool.hl .ring .share-glyph{color:#ffffff}
+.btn-accent,.chip.on,.preset.on,.opt-btn.on,.opt-wide.on,
+.filter-chip.on{background:var(--accent);color:#ffffff}
+.btn-ghost,.icon-btn,.brand-pill,.tile-menu-btn,.install-dismiss{
+  background:var(--surface);border-color:var(--border);box-shadow:0 2px 10px rgba(10,62,120,.07)}
+.chip,.preset,.bowler-chip,.filter-chip,.match-tile,.stat-tile,
+.timing-summary .stat,.notice,.end-preview,.link-box,.delete-confirm{
+  background:var(--surface-2);color:var(--text)}
+.match-tile{border-color:var(--border)}
+.text-input{background:var(--surface);border-color:var(--border)}
+.text-input:focus{border-color:var(--accent)}
+.winbar-track{background:#d3e5f8;height:22px}
+.winbar-a{background:var(--accent);color:#ffffff}
+.winbar-b{background:#d3e5f8;color:var(--text)}
+.winbar-cap{color:var(--dim);opacity:1;font-weight:600}
+.scorebug .bat-grid{gap:10px}
+.scorebug .bat{background:var(--surface-2);border-radius:16px;padding:9px 12px}
+.scorebug .bat .cap2{display:block;font-size:10.5px;font-weight:800;
+  letter-spacing:.07em;color:var(--dim)}
+.scorebug .bat .nm{font-family:var(--font-display);font-size:16px;font-weight:800;color:var(--text)}
+.scorebug .bat.on .nm{color:var(--text)}
+.scorebug .bat .fig{color:var(--dim);opacity:1;font-weight:600}
+.scorebug .bowl-line{color:var(--text);font-weight:600}
+.scorebug .bowl-line .cap2{font-size:10.5px;font-weight:800;
+  letter-spacing:.07em;color:var(--dim);margin-right:6px}
+.scorebug .bowl-line .pship{color:var(--text);opacity:1;font-weight:700}
+.this-over .cap{color:var(--dim);opacity:1}
+.ball-pill{background:#ffffff;border:1.5px solid #b9d2ee;color:var(--accent);
+  min-width:34px;min-height:34px;border-radius:999px}
+.ball-pill.b{background:var(--accent);border-color:var(--accent);color:#ffffff}
+.ball-pill.w{background:var(--wicket);border-color:var(--wicket);color:#ffffff}
+.swap-btn{border-radius:16px;padding:13px 20px;font-size:16px}
+.swap-btn span{opacity:.85}
+.tabs{background:var(--surface);border:1px solid var(--border);
+  box-shadow:var(--shadow);padding:5px}
+.tabs button{color:var(--dim)}
+.tabs button.on{background:var(--text);color:#ffffff;box-shadow:none}
+.live-pill{background:var(--surface);border-color:var(--border);color:var(--dim)}
+.live-pill.is-live{background:var(--live-bg);border-color:transparent;color:var(--live-text)}
+.live-pill.is-publishing{background:var(--surface-2);border-color:transparent;color:var(--accent)}
+.status-pill.live{background:var(--live-bg);color:var(--live-text)}
+.live-status.is-live{color:var(--live-text)}
+.ppe-ribbon{border-color:var(--text);color:var(--text);
+  background:repeating-linear-gradient(45deg,#bcd8f6 0 14px,#e3effb 14px 28px)}
+.run-btn{background:var(--surface);border:1px solid var(--border);
+  border-radius:18px;box-shadow:0 3px 12px rgba(10,62,120,.08);color:var(--text)}
+.run-btn:active{background:var(--surface-2)}
+.run-btn.boundary{background:var(--accent);border-color:var(--accent);color:#ffffff}
+.pad .extras button{background:var(--surface-2);border-color:var(--border);
+  border-radius:16px;color:var(--text)}
+.pad .plain-btn{background:var(--surface);border-color:var(--border);border-radius:16px}
+.pad .wicket-btn{border-radius:16px}
+.retire-btn,.penalty-btn{border-radius:16px;border-width:1.5px}
+.end-match-btn,.declare-btn,.settings-btn,.handback-btn{
+  background:var(--surface);border-radius:16px;box-shadow:0 2px 10px rgba(10,62,120,.06)}
+.settings-btn,.handback-btn{border-color:var(--border);color:var(--accent)}
+.sheet-back{background:rgba(10,42,82,.45)}
+.sheet{background:var(--surface);box-shadow:0 -8px 40px rgba(10,62,120,.22)}
+.sheet-head,.sheet-actions,.sheet .nb-actions{background:var(--surface)}
+.popup-stats{background:var(--surface-2);color:var(--text);border-radius:16px}
+.popup-stats .overs{color:var(--dim);opacity:1}
+.opt-btn,.opt-wide{background:var(--surface);border-color:var(--border);border-radius:16px}
+.opt-btn.on,.opt-wide.on{border-color:var(--accent)}
+.pin-box{background:var(--surface-2);border:1.5px solid #b9d2ee;border-radius:18px}
+.restored-toast{background:var(--text);color:#ffffff;border-color:var(--text)}
+.coin-face{background:var(--accent);color:#ffffff;border-color:var(--text)}
+.coin-face.tails{background:#ffffff;border-color:#b9d2ee;color:var(--text)}
+.progress span{background:#d3e5f8}
+.progress span.on{background:var(--accent)}
+.stepper .ctl button{background:var(--surface);border-color:var(--border)}
+@media (max-width:699px) and (orientation:portrait){
+  .scorebug{padding:12px 14px}
+  .scorebug .team{max-width:none}
+  .scorebug .bat{padding:7px 10px;border-radius:14px}
+  .scorebug .bat .nm{font-size:15px}
+  .ball-pill{min-width:30px;min-height:30px}
+  .scorebug-foot .swap-btn{min-height:44px;padding:10px 12px;font-size:15px}
+  .winbar-track{height:20px}
+}
 </style>
 </head>
 <body>
@@ -1393,7 +1489,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.34";
+var APP_VERSION = "v2.35";
 var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -3064,9 +3160,9 @@ function shotOutcomeColor(entry) {
   if (entry.runs === 4) return "#2b9bf0";
   if (entry.runs === 3) return "#9b59d0";
   if (entry.runs === 2) return "#1fb6a6";
-  if (entry.runs === 1) return "#bfe3ff";
+  if (entry.runs === 1) return "#6fb1ec";
   if (entry.extraType) return "#b07fe8";
-  return "#93a8bd";
+  return "#8499ae";
 }
 
 /* Win probability: a transparent resource model, recomputed from the
@@ -3276,7 +3372,7 @@ function winProbHistory(state) {
          dismissal }] }
    Wicket falls carry the exact score/over/batsman so graph
    markers can be labelled without replaying the event log. */
-var TEAM_COLORS = { A: "#1b8fe0", B: "#6d6df2" };
+var TEAM_COLORS = { A: "#0a5fd0", B: "#7aa7d9" };
 function teamColor(team) {
   return TEAM_COLORS[team] || "#93a8bd";
 }
@@ -9920,19 +10016,19 @@ function buildPlayerCardCanvas(c) {
   canvas.width = W;
   canvas.height = H;
   var ctx = canvas.getContext("2d");
-  var SKY = "#35a7f5", WHITE = "#ffffff";
-  var DIM = "rgba(255,255,255,0.72)";
+  var SKY = "#0a5fd0", WHITE = "#0a2a52";
+  var DIM = "rgba(10,42,82,0.66)";
   var FONT = '"Archivo",system-ui,-apple-system,' +
     '"Segoe UI",Roboto,sans-serif';
   /* Deep-navy background with a boundary ring. */
   var grad = ctx.createLinearGradient(0, 0, W, H);
-  grad.addColorStop(0, "#082544");
-  grad.addColorStop(0.55, "#15406f");
-  grad.addColorStop(1, "#0a2a52");
+  grad.addColorStop(0, "#f4f8fd");
+  grad.addColorStop(0.55, "#eaf2fb");
+  grad.addColorStop(1, "#dcebf9");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
   ctx.save();
-  ctx.strokeStyle = "rgba(255,255,255,0.16)";
+  ctx.strokeStyle = "rgba(10,95,208,0.14)";
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.arc(W - 90, 120, 330, 0, Math.PI * 2);
@@ -9946,7 +10042,7 @@ function buildPlayerCardCanvas(c) {
   ctx.lineWidth = 4;
   canvasRoundRect(ctx, 28, 28, W - 56, H - 56, 36);
   ctx.stroke();
-  ctx.strokeStyle = "rgba(255,255,255,0.25)";
+  ctx.strokeStyle = "rgba(10,95,208,0.25)";
   ctx.lineWidth = 1.5;
   canvasRoundRect(ctx, 42, 42, W - 84, H - 84, 28);
   ctx.stroke();
@@ -10003,7 +10099,7 @@ function buildPlayerCardCanvas(c) {
   /* Stat tiles. */
   var stats = playerCardStats(c);
   function tile(x, tileY, w, h, label, value, valueSize) {
-    ctx.fillStyle = "rgba(255,255,255,0.10)";
+    ctx.fillStyle = "#ffffff";
     canvasRoundRect(ctx, x, tileY, w, h, 22);
     ctx.fill();
     ctx.fillStyle = SKY;
@@ -13228,6 +13324,7 @@ function scorebugHtml(d, current) {
   function batCell(name, fig, onStrike) {
     var sr = fig && fig.balls > 0 ? Math.round(fig.runs / fig.balls * 100) : 0;
     return '<span class="bat' + (onStrike ? " on" : "") + '">' +
+      '<span class="cap2">' + (onStrike ? "STRIKER" : "NON-STRIKER") + "</span>" +
       '<span class="nm">' + esc(name) + (onStrike ? " *" : "") + "</span>" +
       '<span class="fig">' + (fig ? fig.runs + " (" + fig.balls + "b) SR" + sr +
         creaseTimeHtml(fig) : "") +
@@ -13237,13 +13334,13 @@ function scorebugHtml(d, current) {
   h += '<div class="pair tnum"><div class="bat-grid">' +
     batCell(current.striker, strikerFig, true) +
     batCell(current.nonStriker, nonFig, false) + "</div>" +
-    '<p class="bowl-line"><span>' +
+    '<p class="bowl-line"><span><span class="cap2">BOWLER</span>' +
     (state.currentBowler
       ? esc(state.currentBowler) + " " + (bowlerFig
         ? bowlerFig.oversText + "-" + bowlerFig.maidens + "-" + bowlerFig.runs + "-" + bowlerFig.wickets
         : "")
       : "Next bowler to be chosen") + "</span>" +
-    (pship ? '<span class="pship">P\'ship ' + pship.runs + " (" + pship.balls +
+    (pship ? '<span class="pship"><span class="cap2">PARTNERSHIP</span>' + pship.runs + " (" + pship.balls +
       "b" + partnershipTimeHtml(pship) + ")</span>" : "") +
     "</p>" + overTimeLineHtml(d, current) + "</div>";
   /* This-over pills (one horizontal line) with swap below them
@@ -14602,9 +14699,9 @@ function wagonSvg(entries, selected, interactive) {
       : "Wagon wheel, batsman at top, off side left and leg side " +
         "right for a right-handed batsman") + '"' +
     (interactive ? ' data-act="shot-wagon" tabindex="0"' : "") + ">";
-  h += '<circle cx="160" cy="160" r="152" fill="#15406f"/>' +
-    '<circle cx="160" cy="160" r="146" fill="none" stroke="#ffffff" stroke-width="2.5"/>' +
-    '<circle cx="160" cy="160" r="82" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.55"/>';
+  h += '<circle cx="160" cy="160" r="152" fill="#e8f1fb"/>' +
+    '<circle cx="160" cy="160" r="146" fill="none" stroke="#b9d2ee" stroke-width="2.5"/>' +
+    '<circle cx="160" cy="160" r="82" fill="none" stroke="#b9d2ee" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.55"/>';
   /* Zone spokes + labels (batsman top, bowler bottom, off side
      left, leg side right — right-handed batsman). */
   var labels = ["Straight", "Cover", "Point", "Third man",
@@ -14612,21 +14709,21 @@ function wagonSvg(entries, selected, interactive) {
   for (var i = 0; i < 8; i++) {
     var p = wagonPoint(i * 45, 1, cx, cy, r);
     h += '<line x1="160" y1="116" x2="' + p[0].toFixed(1) + '" y2="' +
-      p[1].toFixed(1) + '" stroke="#ffffff" stroke-width="0.7" opacity="0.28"/>';
+      p[1].toFixed(1) + '" stroke="#c9ddef" stroke-width="0.7" opacity="0.28"/>';
     var lp = wagonPoint(i * 45, 0.79, cx, cy, r);
     h += '<text x="' + lp[0].toFixed(1) + '" y="' + lp[1].toFixed(1) +
-      '" fill="#ffffff" opacity="0.75" font-size="10.5" font-weight="700" ' +
+      '" fill="#5b748f" opacity="0.9" font-size="10.5" font-weight="700" ' +
       'text-anchor="middle" dominant-baseline="middle">' + labels[i] +
       "</text>";
   }
-  h += '<text x="40" y="42" fill="#7cc4f8" font-size="10" font-weight="900">OFF</text>' +
-    '<text x="252" y="42" fill="#7cc4f8" font-size="10" font-weight="900">LEG</text>' +
-    '<text x="160" y="94" fill="#7cc4f8" font-size="10" font-weight="900" ' +
+  h += '<text x="40" y="42" fill="#0a5fd0" font-size="10" font-weight="900">OFF</text>' +
+    '<text x="252" y="42" fill="#0a5fd0" font-size="10" font-weight="900">LEG</text>' +
+    '<text x="160" y="94" fill="#0a5fd0" font-size="10" font-weight="900" ' +
     'text-anchor="middle">BATSMAN</text>' +
-    '<text x="160" y="234" fill="#7cc4f8" font-size="10" font-weight="900" ' +
+    '<text x="160" y="234" fill="#0a5fd0" font-size="10" font-weight="900" ' +
     'text-anchor="middle">BOWLER</text>';
   /* Pitch strip + stumps; batsman (dot) at the TOP end. */
-  h += '<rect x="150" y="102" width="20" height="116" rx="3" fill="#dbe8f6"/>' +
+  h += '<rect x="150" y="102" width="20" height="116" rx="3" fill="#ffffff"/>' +
     '<line x1="152" y1="106" x2="168" y2="106" stroke="#06203f" stroke-width="2.5"/>' +
     '<line x1="152" y1="214" x2="168" y2="214" stroke="#06203f" stroke-width="2.5"/>' +
     '<circle cx="160" cy="116" r="4.5" fill="#06203f"/>';
@@ -14639,23 +14736,23 @@ function wagonSvg(entries, selected, interactive) {
       width + '" stroke-linecap="round" opacity="0.92"/>' +
       '<circle cx="' + end[0].toFixed(1) + '" cy="' + end[1].toFixed(1) +
       '" r="' + (e.runs >= 4 ? 5 : 3.5) + '" fill="' + color +
-      '" stroke="#0a2a52" stroke-width="1"/>';
+      '" stroke="#ffffff" stroke-width="1"/>';
     if (e.wicket) {
       h += '<text x="' + end[0].toFixed(1) + '" y="' +
-        (end[1] - 8).toFixed(1) + '" fill="#ff8a8a" font-size="13" ' +
+        (end[1] - 8).toFixed(1) + '" fill="#d64545" font-size="13" ' +
         'font-weight="900" text-anchor="middle">✕</text>';
     }
   });
   if (selected) {
     var sp = wagonPoint(selected.angle, Math.max(0.08, selected.dist), cx, cy, r);
     h += '<line x1="160" y1="116" x2="' + sp[0].toFixed(1) + '" y2="' +
-      sp[1].toFixed(1) + '" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round"/>' +
+      sp[1].toFixed(1) + '" stroke="#0a2a52" stroke-width="3.5" stroke-linecap="round"/>' +
       '<circle cx="' + sp[0].toFixed(1) + '" cy="' + sp[1].toFixed(1) +
-      '" r="8" fill="#7cc4f8" stroke="#06203f" stroke-width="2.5"/>';
+      '" r="8" fill="#0a5fd0" stroke="#06203f" stroke-width="2.5"/>';
   }
   /* Batsman dot back on top: it is where every line starts. */
   h += '<circle cx="160" cy="116" r="4.5" fill="#06203f" ' +
-    'stroke="#ffffff" stroke-width="1.2"/>';
+    'stroke="#b9d2ee" stroke-width="1.2"/>';
   h += "</svg>";
   return h;
 }
@@ -14671,8 +14768,8 @@ function pitchSvg(entries, selected, interactive) {
       : "Pitch map, batsman at top, off side left and leg side " +
         "right for a right-handed batsman") + '"' +
     (interactive ? ' data-act="shot-pitch" tabindex="0"' : "") + ">";
-  h += '<rect x="0" y="0" width="220" height="320" fill="#15406f"/>' +
-    '<rect x="35" y="15" width="150" height="290" fill="#dbe8f6"/>';
+  h += '<rect x="0" y="0" width="220" height="320" fill="#e8f1fb"/>' +
+    '<rect x="35" y="15" width="150" height="290" fill="#ffffff"/>';
   var bands = [
     [0.8, 1, "Short", "#a9c8e8"], [0.55, 0.8, "Short of length", "#c3d9f2"],
     [0.3, 0.55, "Good length", "#e8f1fa"], [0.12, 0.3, "Full", "#c3d9f2"],
@@ -14690,14 +14787,14 @@ function pitchSvg(entries, selected, interactive) {
       '" y2="305" stroke="#5b84b3" stroke-width="' +
       (gx === 0 ? 1.4 : 0.8) + '" stroke-dasharray="4 4" opacity="0.7"/>';
   });
-  h += '<text x="4" y="11" fill="#7cc4f8" font-size="10" font-weight="900">OFF</text>' +
-    '<text x="192" y="11" fill="#7cc4f8" font-size="10" font-weight="900">LEG</text>' +
-    '<text x="110" y="11" fill="#ffffff" font-size="10" font-weight="800" text-anchor="middle">BATSMAN</text>' +
-    '<text x="110" y="317" fill="#ffffff" font-size="10" font-weight="800" text-anchor="middle">BOWLER</text>';
+  h += '<text x="4" y="11" fill="#0a5fd0" font-size="10" font-weight="900">OFF</text>' +
+    '<text x="192" y="11" fill="#0a5fd0" font-size="10" font-weight="900">LEG</text>' +
+    '<text x="110" y="11" fill="#0a2a52" font-size="10" font-weight="800" text-anchor="middle">BATSMAN</text>' +
+    '<text x="110" y="317" fill="#0a2a52" font-size="10" font-weight="800" text-anchor="middle">BOWLER</text>';
   /* Creases (batsman's near the top, bowler's near the bottom)
      + stumps at both ends. */
-  h += '<line x1="35" y1="282" x2="185" y2="282" stroke="#ffffff" stroke-width="2"/>' +
-    '<line x1="35" y1="38" x2="185" y2="38" stroke="#ffffff" stroke-width="2"/>';
+  h += '<line x1="35" y1="282" x2="185" y2="282" stroke="#b9d2ee" stroke-width="2"/>' +
+    '<line x1="35" y1="38" x2="185" y2="38" stroke="#b9d2ee" stroke-width="2"/>';
   bands.forEach(function (b) {
     var yTop = 15 + b[0] * 290, yBot = 15 + b[1] * 290;
     h += '<text x="40" y="' + ((yTop + yBot) / 2).toFixed(1) +
@@ -14731,8 +14828,8 @@ function pitchSvg(entries, selected, interactive) {
 }
 function shotLegendHtml() {
   var items = [
-    ["#93a8bd", "Dot"], ["#bfe3ff", "1"], ["#1fb6a6", "2"],
-    ["#9b59d0", "3"], ["#2b9bf0", "Four"], ["#ff6a1a", "Six"],
+    ["#8499ae", "Dot"], ["#6fb1ec", "1"], ["#1fb6a6", "2"],
+    ["#9b59d0", "3"], ["#0a5fd0", "Four"], ["#ff6a1a", "Six"],
     ["#d64545", "Wicket ✕"],
   ];
   return '<div class="legend">' + items.map(function (i) {
@@ -15696,7 +15793,7 @@ function wicketSheetHtml() {
      clear of the home bar (see .sheet-wicket in the CSS). */
   var body = '<div class="wk-scroll">' + popupScoreHtml(current);
   if (freeHit) {
-    body += '<p class="freehit-note wk-note" style="background:var(--sky);color:#06203f;border-radius:var(--radius);font-weight:800">Free hit — only a run out (or retired out) can dismiss the batsman.</p>';
+    body += '<p class="freehit-note wk-note" style="background:var(--sky);color:#ffffff;border-radius:var(--radius);font-weight:800">Free hit — only a run out (or retired out) can dismiss the batsman.</p>';
   }
   if (wk.extraType === "wide") {
     body += '<p class="small dim wk-note">Off a wide, a batsman can be stumped or run out. The wide run still counts.</p>';
@@ -15880,7 +15977,7 @@ function retireSheetHtml() {
     body += '<div style="margin-top:16px"><div class="opt-grid" style="margin-top:0">' +
       '<button type="button" class="opt-btn" data-act="ret-mode" data-mode="hurt" aria-pressed="' +
       (ret.mode === "hurt") + '"' +
-      (ret.mode === "hurt" ? ' style="background:var(--sky);color:#06203f;border-color:var(--sky)"' : "") +
+      (ret.mode === "hurt" ? ' style="background:var(--sky);color:#ffffff;border-color:var(--sky)"' : "") +
       '>Retired hurt<span class="sub">Not out — may resume later</span></button>' +
       '<button type="button" class="opt-btn' + (ret.mode === "out" ? " on-wicket" : "") +
       '" data-act="ret-mode" data-mode="out" aria-pressed="' + (ret.mode === "out") +
