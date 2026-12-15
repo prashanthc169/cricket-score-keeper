@@ -1017,6 +1017,7 @@
     color:var(--green);font-weight:850;letter-spacing:.04em;
   }
   .pill.live .dot{background:#12a150}
+  .pill.views{color:var(--ink);font-weight:750;font-variant-numeric:tabular-nums}
   .pill.test{background:#fef3c7;border-color:#f2cf7e;color:#92400e;font-weight:800}
   .pill.test .dot{background:#d97706}
   .pill.finished{background:var(--tile);color:var(--ink);font-weight:750}
@@ -1329,7 +1330,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.25";
+  var APP_VERSION = "v1.26";
   var APP_VERSION_DATE = "Dec 14, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -1413,6 +1414,12 @@
             "scores are kept separate from live data."
           : "") +
         "</p>" +
+        "<p>Views are counted anonymously, once per device per " +
+        "match: a random device id stored in this browser (not " +
+        "your IP address, name or account) is kept with the " +
+        "match's view total in the sheet, so refreshing or " +
+        "reopening the page doesn't count again. A different " +
+        "browser or device counts as another view.</p>" +
         "<p>This page sets no advertising or analytics cookies. " +
         "Hosting and Google Sheets may process standard technical " +
         "data such as IP address and browser type under their own " +
@@ -1947,6 +1954,7 @@
         state.data = payload;
         state.phase = "live";
       }
+      if (state.phase === "live") noteMatchView(payload);
       render();
       maybeTriggerFx(payload);
     }
@@ -1997,6 +2005,246 @@
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden) { load(); schedule(); }
   });
+
+  /* ---------- view counter (👁 N views) ----------
+     Counted per match, once per device/browser, ever: a random
+     anonymous device id in localStorage (no IP tracking — shared
+     IPs would merge different viewers, and it isn't needed) is
+     added to that match's device set in a "views" tab of the
+     same sheet (PPE counts in the PPE sheet, live in the live one),
+     written through the same Apps Script bridge the scorer
+     publishes through. The bridge sanitizes tab names, so the
+     "_views" payload lands in the "views" tab; reads ask gviz for
+     "views" and only trust a payload whose matchId is "_views"
+     (gviz silently falls back to the first tab for a missing one).
+     The bridge has no atomic increment — it overwrites a whole tab —
+     so counting is read-merge-write of the device set, then a
+     read-back check a few seconds later: if a simultaneous viewer's
+     write clobbered ours, we re-merge (same device id, so still
+     counted once). Two viewers in the same instant can therefore
+     briefly undercount, but the total self-heals on the retry.
+     The displayed total refreshes from the sheet every ~30s. */
+  var BRIDGE_URL = "https://script.google.com/macros/s/AKfycbxG1QeI6sw69eLm04jjSxDtegXehLS1u346MT68Z1L-eGq0OT1ZPw8gvV5JXlKdVafx/exec";
+  var BRIDGE_TOKEN = "cricket-bridge-9x4k7m2p";
+  var viewsCount = null;      // displayed total for viewsKey (null = loading)
+  var viewsKey = null;        // match the count belongs to
+  var viewsInFlight = false;
+  var viewsLastFetchAt = 0;
+  var viewsWriteAttempts = 0;
+  var viewsDeviceIdCache = null;
+
+  /* Persistent anonymous device id: minted once, kept in
+     localStorage, so refresh/reopen in this browser is the same
+     device forever. A different browser/device mints its own and
+     counts again; clearing site data does too. If localStorage is
+     unavailable the id is in-memory only and a refresh may recount. */
+  function viewsDeviceId() {
+    if (viewsDeviceIdCache) return viewsDeviceIdCache;
+    var id = null;
+    try { id = window.localStorage.getItem("fc-views-device"); } catch (e) { id = null; }
+    if (!id) {
+      id = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : Date.now().toString(36) + "-" +
+          Math.floor(Math.random() * 1e12).toString(36) + "-" +
+          Math.floor(Math.random() * 1e12).toString(36);
+      try { window.localStorage.setItem("fc-views-device", id); } catch (e) { /* in-memory only */ }
+    }
+    viewsDeviceIdCache = id;
+    return id;
+  }
+  function viewsGuardKey(key) { return "fc-views-counted:" + APP_ENV + ":" + key; }
+  /* Per-match counted flag (matchId + env), also in localStorage:
+     once this device has counted for a match it never counts for
+     that match again, however often the page is reopened. */
+  function viewsAlreadyCounted(key) {
+    try { return !!window.localStorage.getItem(viewsGuardKey(key)); }
+    catch (e) { return false; }
+  }
+  function markViewsCounted(key) {
+    try { window.localStorage.setItem(viewsGuardKey(key), "1"); } catch (e) { /* noop */ }
+  }
+  function viewsPillHtml() {
+    var label = viewsCount == null ? "👁 … views"
+      : "👁 " + viewsCount + (viewsCount === 1 ? " view" : " views");
+    return '<span class="pill views" title="Counted once per ' +
+      'device/browser per match — refreshing or reopening doesn\'t ' +
+      'count again" aria-label="' +
+      (viewsCount == null ? "Views loading" : viewsCount + " views") +
+      '">' + label + "</span>";
+  }
+  function setViewsCount(n) {
+    if (n === viewsCount) return;
+    viewsCount = n;
+    if (state.phase === "live" && state.data) render();
+  }
+  /* Read the views store via gviz JSONP (same read path as the
+     match). cb(store|null, failed): store null + not failed means
+     no views tab yet (or the gviz first-tab fallback, rejected by
+     the matchId check) — safe to start a fresh store. A failed
+     read must never lead to a blind write over other viewers. */
+  function fetchViewsStore(cb) {
+    var cbName = "__cricketViewsCb" + Date.now() + "_" +
+      Math.floor(Math.random() * 1e9);
+    var script = document.createElement("script");
+    var done = false;
+    var timer = setTimeout(function () { finish(null, true); }, TIMEOUT_MS);
+    function finish(store, failed) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+      if (script.parentNode) script.parentNode.removeChild(script);
+      cb(store, failed);
+    }
+    window[cbName] = function (resp) {
+      if (resp && resp.status === "error") { finish(null, false); return; }
+      var raw = null;
+      try {
+        var rows = (resp && resp.table && resp.table.rows) || [];
+        var parts = [];
+        for (var i = 0; i < rows.length; i++) {
+          var cell = rows[i] && rows[i].c && rows[i].c[0];
+          if (!cell) continue;
+          var v = cell.v != null ? cell.v : cell.f;
+          if (v == null || String(v) === "") continue;
+          parts.push(String(v));
+        }
+        raw = parts.join("");
+      } catch (e) { raw = null; }
+      if (!raw || String(raw).trim() === "") { finish(null, false); return; }
+      try {
+        var payload = JSON.parse(raw);
+        if (!payload || String(payload.matchId || "") !== "_views" ||
+            !payload.matches || typeof payload.matches !== "object") {
+          finish(null, false); return;
+        }
+        finish(payload, false);
+      } catch (e) { finish(null, false); }
+    };
+    script.onerror = function () { finish(null, true); };
+    script.src = "https://docs.google.com/spreadsheets/d/" + SHEET_ID +
+      "/gviz/tq?tqx=out:json;responseHandler:" + cbName +
+      "&headers=0&sheet=views&range=A1:A200&_=" + Date.now();
+    document.head.appendChild(script);
+  }
+  function viewsSessions(store, key) {
+    if (!store) return [];
+    var entry = obj(obj(store.matches)[key]);
+    return arr(entry.devices || entry.sessions).filter(function (s) {
+      return typeof s === "string" && s !== "";
+    });
+  }
+  function postViewsStore(store, cb) {
+    if (!window.fetch) { cb(false); return; }
+    fetch(BRIDGE_URL, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        token: BRIDGE_TOKEN, env: APP_ENV,
+        matchId: "_views", state: JSON.stringify(store)
+      }),
+      keepalive: true
+    }).then(function () { cb(true); }, function () { cb(false); });
+  }
+  /* Keep the store bounded: newest 40 matches (by last view), the
+     current match always kept. Older matches' totals are dropped. */
+  function pruneViewsStore(store, keepKey) {
+    var keys = Object.keys(store.matches);
+    if (keys.length <= 40) return;
+    keys.sort(function (a, b) {
+      return String(obj(store.matches[b]).updatedAt || "")
+        .localeCompare(String(obj(store.matches[a]).updatedAt || ""));
+    });
+    keys.slice(40).forEach(function (k) {
+      if (k !== keepKey) delete store.matches[k];
+    });
+  }
+  function ensureViewCounted(key) {
+    if (viewsInFlight) return;
+    viewsInFlight = true;
+    viewsLastFetchAt = Date.now();
+    var sid = viewsDeviceId();
+    fetchViewsStore(function (store, failed) {
+      if (failed) { viewsInFlight = false; return; } // retry on a later poll
+      if (!store) store = { matchId: "_views", kind: "views", matches: {} };
+      var sessions = viewsSessions(store, key);
+      if (sessions.indexOf(sid) >= 0) {
+        viewsInFlight = false;
+        markViewsCounted(key);
+        if (viewsKey === key) setViewsCount(sessions.length);
+        return;
+      }
+      if (navigator.webdriver) { // headless checks display, never count
+        viewsInFlight = false;
+        if (viewsKey === key) setViewsCount(sessions.length);
+        return;
+      }
+      sessions.push(sid);
+      store.matches[key] = {
+        devices: sessions, updatedAt: new Date().toISOString()
+      };
+      store.updatedAt = store.matches[key].updatedAt;
+      pruneViewsStore(store, key);
+      viewsWriteAttempts++;
+      postViewsStore(store, function (ok) {
+        viewsInFlight = false;
+        if (viewsKey === key) setViewsCount(sessions.length); // incl. this view
+        if (!ok) return; // a later poll retries with the same device id
+        /* Read back: a simultaneous viewer's overwrite may have
+           dropped our device id — re-merge if so (still one count). */
+        setTimeout(function () {
+          if (viewsKey !== key || viewsAlreadyCounted(key)) return;
+          fetchViewsStore(function (store2, failed2) {
+            if (failed2 || !store2 || viewsKey !== key) return;
+            var s2 = viewsSessions(store2, key);
+            if (s2.indexOf(sid) >= 0) {
+              markViewsCounted(key);
+              setViewsCount(Math.max(s2.length, viewsCount || 0));
+            } else if (viewsWriteAttempts < 4) {
+              ensureViewCounted(key);
+            }
+          });
+        }, 4000);
+      });
+    });
+  }
+  function refreshViewsCount(key) {
+    if (viewsInFlight) return;
+    viewsInFlight = true;
+    viewsLastFetchAt = Date.now();
+    fetchViewsStore(function (store, failed) {
+      viewsInFlight = false;
+      if (failed || viewsKey !== key) return;
+      // Totals only grow; never let a lagging read drop the display.
+      setViewsCount(Math.max(viewsSessions(store, key).length, viewsCount || 0));
+    });
+  }
+  /* Called on every score poll with the live payload; the guards
+     above make it count once per device per match and refresh the
+     total about every 30s, never on every poll. */
+  function noteMatchView(payload) {
+    var match = obj(payload && payload.match);
+    var key = String(MATCH_ID || (payload && payload.matchId) ||
+      match.matchId || "legacy").slice(0, 64);
+    if (key !== viewsKey) {
+      viewsKey = key;
+      viewsCount = null;
+      viewsWriteAttempts = 0;
+      viewsLastFetchAt = 0;
+    }
+    if (viewsInFlight) return;
+    if (!viewsAlreadyCounted(key)) {
+      // First attempt immediately; retries at most every 30s.
+      if (viewsLastFetchAt === 0 ||
+          Date.now() - viewsLastFetchAt >= 30000) {
+        ensureViewCounted(key);
+      }
+    } else if (Date.now() - viewsLastFetchAt >= 30000) {
+      refreshViewsCount(key);
+    }
+  }
 
   /* ---------- helpers ---------- */
   function teamName(match, key) {
@@ -5056,6 +5304,7 @@
       ? '<span class="pill finished"><span class="dot"></span>Match finished</span>'
       : '<span class="pill ' + (IS_PPE ? "test" : "live") + '"><span class="dot pulse"></span>' +
         (IS_PPE ? "TEST" : "LIVE") + " · updated " + esc(updatedAgo()) + "</span>";
+    pill += viewsPillHtml();
     if (MATCH_ID) {
       pill += '<span class="pill">Match ' + esc(MATCH_ID) + "</span>";
     }
