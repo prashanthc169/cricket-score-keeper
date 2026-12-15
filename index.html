@@ -1209,6 +1209,25 @@ td,th{overflow-wrap:anywhere}
 .lock-banner p{margin:8px 0 0;font-size:15px}
 .lock-banner .btn{margin-top:14px;padding:14px;font-size:17px}
 .lock-banner .lock-meta{font-size:13px;color:var(--dim);font-weight:700}
+/* Scorer PIN: Continue-scoring form (home + watching banner),
+   the ID + PIN box in Transfer scoring, and the new-match
+   PIN notice above the keypad. */
+.pin-form{margin-top:12px}
+.pin-form .name-field{margin-top:10px}
+.pin-modes{display:flex;gap:8px;margin-top:12px}
+.pin-modes .opt-btn{flex:1}
+.pin-box{margin-top:14px;border:2px solid var(--gold);background:var(--surface-2);
+  border-radius:var(--radius);padding:14px;text-align:center}
+.pin-box .pin-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:30px;font-weight:900;letter-spacing:.14em;overflow-wrap:anywhere}
+.pin-box .pin-cap{font-size:12px;font-weight:800;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--dim)}
+.pin-notice{margin-top:16px;border:2px solid var(--gold);background:var(--surface);
+  border-radius:var(--radius);padding:14px 16px}
+.pin-notice h2{font-size:18px;line-height:1.25}
+.pin-notice p{margin:6px 0 0;font-size:15px}
+.pin-notice .pin-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-weight:900;letter-spacing:.1em}
 .handback-btn{width:100%;margin-top:16px;border:1px solid var(--gold);border-radius:var(--radius);
   padding:14px;font-family:var(--font-display);font-weight:800;color:var(--text);
   background:var(--surface);min-height:52px}
@@ -1380,7 +1399,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.31";
+var APP_VERSION = "v2.32";
 var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -4560,6 +4579,10 @@ function liveStateJson(state) {
        viewer ignores these extra fields. */
     scorerLock: scorerLockForPublish(state),
     scorerState: scorerStatePayloadFor(state),
+    /* PIN verifier (salted hash only) at top level too, so
+       Continue scoring can check a PIN even if the full state
+       was trimmed out of an oversized payload. */
+    scorerPin: isPlainObject(state.scorerPin) ? state.scorerPin : null,
   };
   return trimLivePayload(payload, LIVE_PAYLOAD_BUDGET);
 }
@@ -4698,6 +4721,20 @@ function normalizeMatchState(value) {
   // else is dropped and a fresh ID is minted when the match loads.
   if (!/^[a-z0-9]{6}$/.test(value.matchId || ""))
     delete value.matchId;
+  /* Scorer PIN verifier {salt, hash} travels with the match (and
+     in the published state) so Continue scoring can check the
+     PIN on any phone. The PIN itself is never stored in the
+     match state — it lives only on the scorer's phone (and
+     inside a transfer link, which is itself the credential). */
+  if (isPlainObject(value.scorerPin) &&
+      typeof value.scorerPin.salt === "string" && value.scorerPin.salt &&
+      typeof value.scorerPin.hash === "string" && value.scorerPin.hash) {
+    value.scorerPin = { salt: value.scorerPin.salt.slice(0, 64),
+      hash: value.scorerPin.hash.slice(0, 128) };
+  } else {
+    delete value.scorerPin;
+  }
+  delete value.scorerPinPlain;
   return value;
 }
 function parseMatchState(json) {
@@ -4867,6 +4904,13 @@ function transferLinkFor(state) {
   var outgoing = cloneState(state);
   delete outgoing.scorerHandoff;
   outgoing.scorerHandoff = { from: scorerId(), at: Date.now() };
+  /* The transfer link/QR is itself the handover credential, so
+     it also carries the scorer PIN: the next scorer can then
+     show/share Match ID + PIN for a later Continue scoring.
+     Stripped on load and kept only on that phone. */
+  var pinPlain = localScorerPin(state.matchId);
+  if (pinPlain) outgoing.scorerPinPlain = pinPlain;
+  else delete outgoing.scorerPinPlain;
   return encodeTransferPayload(outgoing).then(function (payload) {
     /* Canonical scorer URL on the Fun Cricket domain, so the
        next scorer opens the same shared scorebook. */
@@ -4955,6 +4999,13 @@ var ui = {
     changeOpen: false, currentPin: "", newPin: "", confirmPin: "",
     busy: false,
   },
+  cont: { open: false, matchId: "", pin: "", mode: "match",
+    error: "", busy: false }, // home Continue scoring (PIN never saved)
+  lockPin: { pin: "", mode: "match", error: "", busy: false },
+                          // watching-banner PIN takeover (never saved)
+  pinNotice: null,        // {matchId, pin} just generated: show once
+  confirmPinReset: false, // transfer sheet: reset scorer PIN confirm
+  pinCopied: false,
   openingMatchId: "",     // shared match being fetched to open
   showAllMatches: false,  // home match list expanded past the last 2
   reg: null,              // public registration form fields
@@ -5447,6 +5498,10 @@ function update(next) {
     setLockMode(next.matchId, "owner", scorerId(), Date.now(), false);
   }
   match = next;
+  /* A match being scored here always has a scorer PIN: minted
+     at creation, and for matches started before PINs existed,
+     on the next scorer open/update. */
+  if (scorerLock.mode === "owner") ensureScorerPin(match);
   ensureLiveShortUrl(match); // fire-and-forget; cached after once
   upsertSavedMatch(match, true);
   saveLocal();
@@ -5979,9 +6034,13 @@ window.addEventListener("pagehide", function () {
    - "End scoring / Hand back" publishes the final state with
      released:true; the other phone then gets a Resume scoring
      button, and tapping it claims the lock from the latest state;
-   - a lock with no heartbeat for over 2 minutes is stale and can
-     be taken over (with an inline confirm), so a dead phone never
-     bricks the scorebook. */
+   - taking scoring from the current scorer is restricted: only
+     a transfer link/QR, Continue scoring with the match ID +
+     the match's random scorer PIN, or the shared admin PIN.
+     There is no stale-lock takeover — a silent lock still needs
+     the PIN (or an admin), so nobody takes over by accident.
+     The one exception is an explicit End scoring / Hand back:
+     that consent gives the other phone a Resume button. */
 
 /* Sheet ids: Live is the real scorebook; PPE is the testing
    scorebook. All reads (players, matches, archives, live
@@ -6005,7 +6064,6 @@ var scorerLock = {
   remoteSummary: "",   // score line when no full state was published
   handedBack: false,   // I released it (vs. they did)
   releaseQueued: false,
-  confirmTakeover: false,
   confirmHandback: false,
   lastAppliedPayload: "",
   pollInFlight: false,
@@ -6067,7 +6125,6 @@ function setLockMode(matchId, mode, holderId, heartbeat, handedBack) {
   scorerLock.handedBack = !!handedBack;
   if (mode === "owner") {
     scorerLock.releaseQueued = false;
-    scorerLock.confirmTakeover = false;
     scorerLock.confirmHandback = false;
   }
   persistLock();
@@ -6130,11 +6187,285 @@ function scorerLockForPublish(state) {
   return null;
 }
 
+/* ------------------------------------------------ scorer PIN
+   Every match gets a random 6-digit scorer PIN at creation.
+   Only its salted PBKDF2 hash (same KDF as the admin PIN)
+   travels with the match and in the published sheet state;
+   the PIN itself is kept only on phones that legitimately
+   hold it — the creator, anyone who opened a transfer
+   QR/link, or anyone who entered it in Continue scoring —
+   in an env-namespaced local map, so Live and PPE PINs
+   never mix. Matches started before PINs existed get one
+   generated on the next scorer open (ensureScorerPin). */
+var MATCH_PIN_KEY = envStorageKey("cricket-scorer-match-pins-v1");
+var PIN_ATTEMPTS_KEY = envStorageKey("cricket-scorer-pin-attempts-v1");
+var PIN_MAX_FAILS = 5;
+var PIN_LOCKOUT_MS = 5 * 60 * 1000;
+var pinGenerating = {}; // matchId -> true while its hash computes
+
+function loadMatchPins() {
+  try {
+    var parsed = JSON.parse(localStorage.getItem(MATCH_PIN_KEY) || "{}");
+    return isPlainObject(parsed) ? parsed : {};
+  } catch (e) { return {}; }
+}
+function localScorerPin(matchId) {
+  var pin = loadMatchPins()[matchId];
+  return typeof pin === "string" && /^[0-9]{4,6}$/.test(pin) ? pin : "";
+}
+function rememberScorerPin(matchId, pin) {
+  if (!matchId || !/^[0-9]{4,6}$/.test(pin || "")) return;
+  var all = loadMatchPins();
+  all[matchId] = pin;
+  try { localStorage.setItem(MATCH_PIN_KEY, JSON.stringify(all)); }
+  catch (e) { /* PIN still shown this session via pinNotice */ }
+}
+function randomScorerPin() {
+  var n = 0;
+  try {
+    var buf = new Uint32Array(1);
+    (window.crypto || {}).getRandomValues
+      ? window.crypto.getRandomValues(buf)
+      : buf[0] = Math.floor(Math.random() * 4294967296);
+    n = buf[0] % 1000000;
+  } catch (e) { n = Math.floor(Math.random() * 1000000); }
+  return ("000000" + n).slice(-6);
+}
+function validScorerPinRecord(rec) {
+  return isPlainObject(rec) && typeof rec.salt === "string" &&
+    !!rec.salt && typeof rec.hash === "string" && !!rec.hash;
+}
+/** Mint this match's scorer PIN if it has none (creation, or an
+ *  older match on its next scorer open). The PIN is known and
+ *  shown at once; its hash attaches a moment later (PBKDF2 is
+ *  deliberately slow) and is then published, so Continue
+ *  scoring with Match ID + PIN works from then on. Returns the
+ *  new PIN, or "" when one already exists / is generating. */
+function ensureScorerPin(state, opts) {
+  if (!state) return "";
+  ensureMatchId(state);
+  if (validScorerPinRecord(state.scorerPin) ||
+      pinGenerating[state.matchId]) return "";
+  var pin = randomScorerPin();
+  var salt = randomSalt();
+  var matchId = state.matchId;
+  pinGenerating[matchId] = true;
+  rememberScorerPin(matchId, pin);
+  if (!opts || opts.notice !== false) {
+    ui.pinNotice = { matchId: matchId, pin: pin };
+  }
+  hashAdminPin(pin, salt).then(function (hash) {
+    delete pinGenerating[matchId];
+    var target = findSavedMatch(matchId) ||
+      (match && match.matchId === matchId ? match : state);
+    target.scorerPin = { salt: salt, hash: hash };
+    saveLocal();
+    if (match && match.matchId === matchId &&
+        scorerLock.mode === "owner") {
+      schedulePublish(true); // PIN verifier reaches the sheet now
+    }
+    if (ui.sheet.kind === "transfer") render();
+  }).catch(function () { delete pinGenerating[matchId]; });
+  return pin;
+}
+/** Owner-only: replace the scorer PIN (leaked, forgotten, or
+ *  this phone took over as admin and never knew it). The old
+ *  PIN stops working once the new hash publishes. */
+function resetScorerPin() {
+  if (!match || isLockedOut() || scorerLock.mode === "checking") return;
+  if (pinGenerating[match.matchId]) return;
+  delete match.scorerPin;
+  ui.confirmPinReset = false;
+  var pin = ensureScorerPin(match, { notice: false });
+  ui.pinNotice = null; // the transfer sheet shows the new PIN
+  saveLocal();
+  schedulePublish(true);
+  showToast(pin
+    ? "🔐 New scorer PIN " + pin + " — the old PIN no longer works."
+    : "🔐 Scorer PIN is being set — try again in a moment.");
+  render();
+}
+
+/* Wrong-PIN rate limit, kept on this phone: after
+   PIN_MAX_FAILS wrong PINs (match or admin), PIN takeover
+   pauses for PIN_LOCKOUT_MS. */
+function pinAttempts() {
+  try {
+    var parsed = JSON.parse(
+      localStorage.getItem(PIN_ATTEMPTS_KEY) || "{}");
+    return isPlainObject(parsed) ? parsed : {};
+  } catch (e) { return {}; }
+}
+function pinLockoutLeftMs() {
+  var until = Number(pinAttempts().until) || 0;
+  return Math.max(0, until - Date.now());
+}
+function pinLockoutText() {
+  var mins = Math.ceil(pinLockoutLeftMs() / 60000);
+  return "Too many wrong PINs — try again in " + mins +
+    (mins === 1 ? " minute." : " minutes.");
+}
+function notePinFailure() {
+  var a = pinAttempts();
+  var fails = (Number(a.fails) || 0) + 1;
+  var until = 0;
+  if (fails >= PIN_MAX_FAILS) {
+    until = Date.now() + PIN_LOCKOUT_MS;
+    fails = 0;
+  }
+  try {
+    localStorage.setItem(PIN_ATTEMPTS_KEY,
+      JSON.stringify({ fails: fails, until: until }));
+  } catch (e) { /* rate limit is best-effort in private mode */ }
+  return until
+    ? pinLockoutText()
+    : "That PIN doesn't match — " +
+      (PIN_MAX_FAILS - fails) + " attempt" +
+      (PIN_MAX_FAILS - fails === 1 ? "" : "s") +
+      " left before a pause.";
+}
+function clearPinFailures() {
+  try { localStorage.removeItem(PIN_ATTEMPTS_KEY); }
+  catch (e) { /* nothing to clear */ }
+}
+
+/** Continue scoring / take over with a PIN: fetch the match's
+ *  latest published state from the sheet, verify the match PIN
+ *  against its published hash (or the shared admin PIN), then
+ *  claim the lock and publish at once — the previous scorer's
+ *  phone polls, sees the new lock, and goes view-only.
+ *  cb(errorText|null). */
+function attemptPinTakeover(matchId, pin, mode, cb) {
+  matchId = String(matchId || "").trim().toLowerCase();
+  pin = String(pin || "").trim();
+  if (!/^[a-z0-9]{6}$/.test(matchId)) {
+    cb("Enter the 6-character Match ID (shown in Transfer " +
+      "scoring on the scorer's phone).");
+    return;
+  }
+  if (mode === "admin" ? !validAdminPin(pin)
+      : !/^[0-9]{4,6}$/.test(pin)) {
+    cb(mode === "admin"
+      ? "Admin PIN is 6–8 digits."
+      : "Scorer PIN is 6 digits.");
+    return;
+  }
+  if (pinLockoutLeftMs() > 0) { cb(pinLockoutText()); return; }
+  fetchLivePayload(matchId, function (payload, failed) {
+    if (failed) {
+      cb("Couldn't reach the shared scorebook — check your " +
+        "connection and try again.");
+      return;
+    }
+    if (!payload) {
+      cb("No match found with ID " + matchId + " in the " +
+        (IS_PPE ? "TEST/PPE" : "Live") + " scorebook. Check " +
+        "the ID, or ask the scorer to open the match once so " +
+        "it publishes.");
+      return;
+    }
+    if (payload.deleted) {
+      cb("That match was deleted by an admin.");
+      return;
+    }
+    var encoded = typeof payload.scorerState === "string"
+      ? payload.scorerState : "";
+    var decode = encoded
+      ? decodeTransferPayload(encoded).catch(function () { return null; })
+      : Promise.resolve(null);
+    decode.then(function (state) {
+      if (state && state.matchId !== matchId) state = null;
+      var verify;
+      if (mode === "admin") {
+        verify = loadAdmins().then(function () {
+          if (!sharedAdminRecord()) {
+            return "no-admin-pin";
+          }
+          return new Promise(function (resolve) {
+            verifySharedAdminPin(pin, function (ok) {
+              resolve(ok ? true : false);
+            });
+          });
+        });
+      } else {
+        var record = validScorerPinRecord(payload.scorerPin)
+          ? payload.scorerPin
+          : (state && validScorerPinRecord(state.scorerPin)
+            ? state.scorerPin : null);
+        if (!record) {
+          cb("This match has no scorer PIN yet — it was " +
+            "started before PINs existed. Ask the scorer to " +
+            "open it once (a PIN is set automatically), scan " +
+            "their transfer QR, or take over with the admin PIN.");
+          return;
+        }
+        verify = hashAdminPin(pin, record.salt).then(function (hash) {
+          return hash === record.hash;
+        }).catch(function () { return false; });
+      }
+      verify.then(function (result) {
+        if (result === "no-admin-pin") {
+          cb("No shared admin PIN is set up yet — set one in " +
+            "☰ Menu → Players & career stats → Admin first.");
+          return;
+        }
+        if (!result) { cb(notePinFailure()); return; }
+        clearPinFailures();
+        if (!state) {
+          cb("PIN accepted, but this match hasn't published " +
+            "its full score yet — ask the scorer to open it " +
+            "once, then try again.");
+          return;
+        }
+        if (state.phase === "finished" && mode !== "admin") {
+          cb("This match has ended — reopening or altering it " +
+            "needs the admin PIN. Choose Admin PIN above.");
+          return;
+        }
+        delete state.scorerHandoff;
+        delete state.scorerPinPlain;
+        var existing = findSavedMatch(matchId);
+        if (existing && totalEvents(existing) > totalEvents(state)) {
+          /* This phone has newer unpublished balls (e.g. the
+             previous scorer reclaiming): keep them, adopt the
+             published PIN verifier, and republish. */
+          if (validScorerPinRecord(state.scorerPin)) {
+            existing.scorerPin = state.scorerPin;
+          }
+          match = existing;
+        } else {
+          match = upsertSavedMatch(state, true);
+        }
+        if (mode === "admin") {
+          setAdminSession(sharedAdminRecord());
+        } else {
+          rememberScorerPin(matchId, pin);
+        }
+        ui.view = "match";
+        ui.tab = "score";
+        ui.sheet = { kind: "none" };
+        ui.notice = "";
+        ensureRegisteredPlayers(collectMatchNames(match),
+          { silent: true });
+        noteDirectoryMatch(match, true);
+        saveLocal();
+        claimScoring(mode === "admin"
+          ? "🔐 Admin takeover — you're scoring now; every " +
+            "other phone is view-only."
+          : "🏏 You're scoring now — the previous scorer's " +
+            "phone is view-only.");
+        cb(null);
+      });
+    });
+  });
+}
+
 /** Claim scoring on this phone and publish the claim at once, so
  *  the previous scorer's phone locks itself within one poll. */
 function claimScoring(message) {
   if (!match) return;
   ensureMatchId(match);
+  ensureScorerPin(match); // older match: PIN minted on takeover
   setLockMode(match.matchId, "owner", scorerId(), Date.now(), false);
   if (livePub.stopped && livePub.stoppedFor === match.matchId) {
     livePub.stopped = false; livePub.stoppedFor = "";
@@ -6158,8 +6489,11 @@ function handBackScoring() {
   showToast("✋ Scoring handed back — the other phone can resume now.");
   render();
 }
-/** Resume after a hand-back (or take over a stale lock): fetch the
- *  very latest published state first so no ball is overwritten. */
+/** Resume after an explicit hand-back (the scorer's consent —
+ *  the only no-PIN route, besides a transfer QR/link): fetch the
+ *  very latest published state first so no ball is overwritten.
+ *  If another scorer has since claimed it, this refuses and
+ *  stays view-only; taking it back then needs the PIN. */
 function resumeScoring(takeover) {
   if (!match) return;
   /* Resuming scoring on an ended match (to undo / resume /
@@ -6334,6 +6668,7 @@ function pollScorerLock() {
          scoring must work with no signal); a watcher stays locked. */
       if (prevMode === "checking") {
         setLockMode(matchId, "owner", scorerId(), Date.now(), false);
+        ensureScorerPin(match);
         schedulePublish(true);
         render();
       }
@@ -6359,6 +6694,7 @@ function pollScorerLock() {
          syncs); a checking phone takes scoring. */
       if (prevMode === "checking") {
         setLockMode(matchId, "owner", scorerId(), Date.now(), false);
+        ensureScorerPin(match);
         schedulePublish(true);
         render();
       } else if (prevMode === "spectator" || prevMode === "released") {
@@ -6389,6 +6725,7 @@ function pollScorerLock() {
       if (prevMode !== "owner") {
         applyRemotePayload(payload, function () {
           setLockMode(matchId, "owner", scorerId(), Date.now(), false);
+          ensureScorerPin(match);
           render();
         });
       }
@@ -6414,7 +6751,6 @@ function beginLockCheck() {
   if (!match) return;
   ensureMatchId(match);
   var stored = storedLock(match.matchId);
-  scorerLock.confirmTakeover = false;
   scorerLock.confirmHandback = false;
   scorerLock.remoteSummary = "";
   if (stored && (stored.mode === "spectator" ||
@@ -6436,8 +6772,10 @@ function beginLockCheck() {
 setInterval(pollScorerLock, LOCK_POLL_MS);
 setInterval(function () {
   /* Heartbeat: the active scorer republishes every 30s so the
-     watching phone knows the lock is alive (and can take over
-     after 2 silent minutes). */
+     watching phone knows the lock is alive and its score is
+     current. Silence never unlocks scoring by itself — taking
+     over still needs the scorer PIN, a transfer QR/link, or
+     the admin PIN. */
   if (match && scorerLock.matchId === match.matchId &&
       scorerLock.mode === "owner" && match.phase !== "finished") {
     schedulePublish(true);
@@ -6456,6 +6794,51 @@ function lockAgoText() {
   if (secs < 60) return "updated " + secs + "s ago";
   var mins = Math.floor(secs / 60);
   return "updated " + mins + " min ago";
+}
+/** Match-PIN / admin-PIN takeover form, shared by the home
+ *  Continue scoring card and the watching banner. `form` is
+ *  ui.cont or ui.lockPin; `prefix` namespaces the actions. */
+function pinTakeoverFormHtml(form, prefix, submitLabel) {
+  var admin = form.mode === "admin";
+  var h = '<div class="pin-modes" role="group" ' +
+    'aria-label="Which PIN">' +
+    '<button type="button" class="opt-btn' + (!admin ? " on" : "") +
+    '" data-act="' + prefix + '-mode" data-mode="match" ' +
+    'aria-pressed="' + !admin + '">🔐 Match PIN</button>' +
+    '<button type="button" class="opt-btn' + (admin ? " on" : "") +
+    '" data-act="' + prefix + '-mode" data-mode="admin" ' +
+    'aria-pressed="' + admin + '">🛡️ Admin PIN</button></div>';
+  if (prefix === "cont") {
+    h += '<div class="name-field"><label for="cont-match-id">' +
+      "Match ID</label>" +
+      '<input type="text" class="text-input" id="cont-match-id" ' +
+      'name="csk-match-x" data-field="cont.matchId" value="' +
+      esc(form.matchId) + '" placeholder="e.g. x7k2p9" ' +
+      'autocomplete="off" autocorrect="off" ' +
+      'autocapitalize="none" spellcheck="false" maxlength="6" ' +
+      'enterkeyhint="next" data-lpignore="true" ' +
+      'data-1p-ignore="true" data-form-type="other"></div>';
+  }
+  h += '<div class="name-field"><label for="' + prefix + '-pin">' +
+    (admin ? "Shared admin PIN" : "Scorer PIN for this match") +
+    "</label>" +
+    '<input type="password" class="text-input" id="' + prefix +
+    '-pin" name="csk-pin-x-' + prefix + '" data-field="' +
+    (prefix === "cont" ? "cont.pin" : "lockPin.pin") +
+    '" value="' + esc(form.pin) + '" inputmode="numeric" ' +
+    'pattern="[0-9]*" maxlength="' + (admin ? "8" : "6") + '" ' +
+    'autocomplete="off" placeholder="' +
+    (admin ? "6–8 digit admin PIN" : "6-digit scorer PIN") +
+    '" enterkeyhint="done" data-lpignore="true" ' +
+    'data-1p-ignore="true"></div>';
+  if (form.error) {
+    h += '<p class="err" role="alert">' + esc(form.error) + "</p>";
+  }
+  h += '<button type="button" class="btn btn-accent btn-block" ' +
+    'data-act="' + prefix + '-submit"' +
+    (form.busy ? " disabled" : "") + ">" +
+    (form.busy ? "Checking PIN…" : submitLabel) + "</button>";
+  return h;
 }
 function lockBannerHtml() {
   if (scorerLock.mode === "checking") {
@@ -6495,41 +6878,36 @@ function lockBannerHtml() {
   }
   var stale = lockIsStale();
   var h = '<section class="lock-banner" role="status">' +
-    "<h2>👀 Other scorer is scoring — you're watching live</h2>" +
+    "<h2>👀 Other scorer is scoring — you're view-only</h2>" +
     "<p>The score updates here automatically as they score. Scoring " +
-    "is locked on this phone so the scorebooks can't split. When " +
-    "they tap <strong>End scoring / Hand back</strong>, a " +
-    "<strong>Resume scoring</strong> button appears here.</p>";
+    "is locked on this phone so nobody takes over by accident. " +
+    "To continue scoring here, scan their transfer QR code, or " +
+    "enter this match's scorer PIN below (Match ID <strong>" +
+    esc(match ? match.matchId : "") + "</strong> — the PIN is in " +
+    "Transfer scoring on their phone). Admins can take over " +
+    "with the shared admin PIN. When they tap <strong>End " +
+    "scoring / Hand back</strong>, a <strong>Resume " +
+    "scoring</strong> button appears here instead.</p>";
   if (scorerLock.remoteSummary || lockAgoText()) {
     h += '<p class="lock-meta tnum">' +
       esc(scorerLock.remoteSummary) +
       (scorerLock.remoteSummary && lockAgoText() ? " · " : "") +
       lockAgoText() + "</p>";
   }
+  if (stale) {
+    h += "<p><strong>No update for over 2 minutes</strong> — their " +
+      "phone may be off or out of signal. Scoring still needs " +
+      "the scorer PIN or the admin PIN, so a silent phone is " +
+      "never taken over by accident.</p>";
+  }
   var finishedWatch = match && match.phase === "finished";
   if (finishedWatch && !isAdminUnlocked()) {
     h += "<p>Altering or reopening this ended match is " +
-      "admin-only — unlock with the shared admin PIN in the " +
-      "Admin section below first.</p>";
+      "admin-only — take over with the shared admin PIN below.</p>";
   }
-  if (stale && !scorerLock.confirmTakeover &&
-      (!finishedWatch || isAdminUnlocked())) {
-    h += "<p><strong>No update for over 2 minutes</strong> — their " +
-      "phone may be off or out of signal.</p>" +
-      '<button type="button" class="btn btn-gold btn-block" ' +
-      'data-act="takeover">Take over scoring</button>';
-  }
-  if (stale && scorerLock.confirmTakeover &&
-      (!finishedWatch || isAdminUnlocked())) {
-    h += "<p><strong>Take over scoring?</strong> Only do this if " +
-      "they've stopped — if they're still scoring, the scorebooks " +
-      "will split.</p>" +
-      '<div class="action-row">' +
-      '<button type="button" class="btn btn-gold" ' +
-      'data-act="takeover-confirm">Yes, take over</button>' +
-      '<button type="button" class="btn btn-ghost" ' +
-      'data-act="takeover-cancel">Keep watching</button></div>';
-  }
+  h += '<div class="pin-form">' +
+    pinTakeoverFormHtml(ui.lockPin, "lockpin",
+      "🏏 Continue scoring on this phone") + "</div>";
   return h + "</section>";
 }
 function handbackHtml() {
@@ -6540,7 +6918,8 @@ function handbackHtml() {
       '<p class="small dim" style="font-weight:400;margin-top:4px">' +
       "The latest score is published, this phone switches to " +
       "watching live, and the other phone gets a Resume scoring " +
-      "button. You can resume again from here too.</p>" +
+      "button. You can resume again from here too — or later " +
+      "with the Match ID + scorer PIN from Transfer scoring.</p>" +
       '<div class="action-row">' +
       '<button type="button" class="btn btn-gold" ' +
       'data-act="handback-confirm">Yes, hand back</button>' +
@@ -11861,7 +12240,7 @@ function savedMatchesHtml() {
       ' · live link <strong>' + esc(liveShareUrl(state)) + '</strong></p>' +
       '<div class="saved-actions">' +
       '<button type="button" class="btn btn-accent" data-act="open-saved" data-id="' +
-      esc(state.matchId) + '">' + (finished ? "View result" : "Resume scoring") +
+      esc(state.matchId) + '">' + (finished ? "View result" : "Open match") +
       '</button>' +
       '<button type="button" class="btn btn-ghost" data-act="copy-live" data-id="' +
       esc(state.matchId) + '">' +
@@ -12271,7 +12650,8 @@ function importBackupText(text, sourceLabel) {
 
 function homeHtml() {
   /* Home is: header (Fun Cricket + one-line subtitle +
-     hamburger), Start a new match, All Fun Cricket matches, and
+     hamburger), Start a new match, Continue scoring (Match ID
+     + PIN takeover), All Fun Cricket matches, and
      the compact install details below the matches. Everything
      else — players & career stats, registration link,
      saved-on-device matches, transfer-link paste, backup,
@@ -12299,6 +12679,31 @@ function homeHtml() {
     '<button type="button" class="btn btn-accent btn-block" data-act="new-match" style="margin-top:8px">' +
     (ui.wiz && !wizIsPristine(ui.wiz) ? 'Continue match setup' : 'New match') +
     '</button></section>';
+
+  /* Continue scoring, right below Start a new match: taking
+     over a match someone else started needs its Match ID +
+     scorer PIN (or the admin PIN) — opening a match from the
+     list below only ever watches while another scorer holds
+     it. The previous scorer's phone then goes view-only. */
+  h += '<section class="card continue-card" style="margin-top:16px;padding-top:14px;padding-bottom:16px">' +
+    '<h2 style="font-size:18px">🔐 Continue scoring</h2>' +
+    '<p class="small dim">Taking over a match already being ' +
+    'scored? Enter its Match ID and scorer PIN — both are in ' +
+    '<strong>Transfer scoring</strong> on the scorer\'s phone — ' +
+    'or scan their transfer QR code instead. Admins can take ' +
+    'over with the shared admin PIN. Once you continue here, ' +
+    'the previous scorer\'s phone switches to view-only.</p>' +
+    '<button type="button" class="btn btn-gold btn-block" ' +
+    'data-act="cont-toggle" aria-expanded="' + !!ui.cont.open +
+    '" style="margin-top:8px">' +
+    (ui.cont.open ? "Hide Continue scoring"
+      : "Continue scoring with Match ID + PIN") + "</button>" +
+    (ui.cont.open
+      ? '<div class="pin-form">' +
+        pinTakeoverFormHtml(ui.cont, "cont",
+          "🏏 Continue scoring") + "</div>"
+      : "") +
+    "</section>";
 
   if (ui.notice) h += '<p class="notice" role="status">' + esc(ui.notice) + "</p>";
 
@@ -14948,6 +15353,24 @@ function matchHtml() {
     }).join("") + "</div>" + finishBarHtml() + "</div>";
 
   h += '<div class="pane pane-controls">';
+  if (ui.pinNotice && match &&
+      ui.pinNotice.matchId === match.matchId &&
+      !isLockedOut()) {
+    h += '<section class="pin-notice" role="status">' +
+      "<h2>🔐 Your scorer PIN</h2>" +
+      '<p>Match ID <span class="pin-id">' +
+      esc(ui.pinNotice.matchId) + '</span> · Scorer PIN ' +
+      '<span class="pin-id">' + esc(ui.pinNotice.pin) +
+      "</span></p>" +
+      '<p class="small dim">Only you can score this match. ' +
+      "To hand over, share the transfer QR/link or this Match " +
+      "ID + PIN (also in Transfer scoring below) — the other " +
+      "person continues from Home → Continue scoring, and " +
+      "this phone goes view-only.</p>" +
+      '<button type="button" class="btn btn-ghost btn-block" ' +
+      'data-act="pin-notice-close" style="margin-top:10px">' +
+      "Got it</button></section>";
+  }
   var locked = isLockedOut() || scorerLock.mode === "checking";
   if (locked && state.phase !== "finished") {
     h += lockBannerHtml(); // keypad replaced while watching
@@ -15671,18 +16094,63 @@ function qrFullHtml() {
     "Turn brightness up if it struggles. Tap anywhere to close.</p></div>";
 }
 
+function scorerPinBoxHtml() {
+  var pin = match ? localScorerPin(match.matchId) : "";
+  var h = '<div class="pin-box">' +
+    '<p class="pin-cap">Or continue scoring with Match ID + PIN</p>' +
+    '<p class="pin-id" style="margin-top:6px">' +
+    esc(match ? match.matchId : "") + "</p>" +
+    '<p class="pin-cap" style="margin-top:8px">Match ID</p>' +
+    (pin
+      ? '<p class="pin-id" style="margin-top:10px">' + esc(pin) +
+        "</p>" +
+        '<p class="pin-cap" style="margin-top:8px">Scorer PIN</p>'
+      : '<p class="small dim" style="margin-top:10px">' +
+        "The scorer PIN isn't on this phone (for example, you " +
+        "took over as admin). The QR/link above still hands " +
+        "over, an admin can always take over, or reset the PIN " +
+        "below to get a new one to share.</p>") +
+    '<p class="small dim" style="margin-top:10px">The next ' +
+    "scorer enters these on Home → <strong>Continue " +
+    "scoring</strong>. As soon as they do, this phone goes " +
+    "view-only. Share the PIN only with whoever should score.</p>" +
+    (pin
+      ? '<button type="button" class="btn btn-ghost btn-block" ' +
+        'data-act="copy-pin" style="margin-top:10px">' +
+        (ui.pinCopied ? "Copied!" : "Copy Match ID + PIN") +
+        "</button>"
+      : "") +
+    (ui.confirmPinReset
+      ? '<p class="small" style="font-weight:700;margin-top:12px">' +
+        "Reset the scorer PIN? The old PIN stops working as " +
+        "soon as the new one publishes.</p>" +
+        '<div class="action-row">' +
+        '<button type="button" class="btn btn-gold" ' +
+        'data-act="pin-reset-confirm">Yes, new PIN</button>' +
+        '<button type="button" class="btn btn-ghost" ' +
+        'data-act="pin-reset-cancel">Keep PIN</button></div>'
+      : '<button type="button" class="btn btn-ghost btn-block" ' +
+        'data-act="pin-reset" style="margin-top:8px">' +
+        "Reset scorer PIN</button>") +
+    "</div>";
+  return h;
+}
 function transferSheetHtml() {
   if (isLockedOut()) {
     return sheetShell("Transfer scoring",
       '<p class="notice" style="margin-top:10px"><strong>Other scorer ' +
-      "is scoring — you're watching live.</strong> The score updates " +
-      "here automatically. When they hand scoring back, tap " +
-      "<strong>Resume scoring</strong> to take over.</p>");
+      "is scoring — you're view-only.</strong> The score updates " +
+      "here automatically. To score here, enter the match's " +
+      "scorer PIN (or the admin PIN) in the banner on the " +
+      "scoring screen, or scan their transfer QR code.</p>");
   }
   var body = '<p class="small dim">Hand scoring to the next scorer: they scan ' +
     "the QR code below, or open the transfer link — no app, no sign-in — and " +
     "continue from exactly where you left off: score, players, overs, " +
-    "everything. The match keeps its identity, so their scoring publishes " +
+    "everything. Or give them the Match ID + scorer PIN below — " +
+    "they enter it on Home → Continue scoring. Nobody can take " +
+    "scoring without the QR/link, that PIN, or the admin PIN. " +
+    "The match keeps its identity, so their scoring publishes " +
     "to the same live link your watchers already have.</p>" +
     '<p class="notice" style="margin-top:10px"><strong>One scorer at a time.</strong> ' +
     "As soon as they open it, this phone switches to watching live — " +
@@ -15704,6 +16172,7 @@ function transferSheetHtml() {
   } else {
     body += '<p class="small dim" style="margin-top:12px">Preparing your QR code and transfer link…</p>';
   }
+  body += scorerPinBoxHtml();
   body += '<div class="link-box"><span class="url">' + esc(liveShareUrl(match)) + "</span>" +
     '<button type="button" class="btn btn-ghost" data-act="copy-live">' +
     (ui.liveCopied ? "Copied!" : "Copy live link") + "</button></div>" +
@@ -16170,6 +16639,9 @@ function openTransfer() {
   ui.transferShortLink = "";
   ui.transferCopied = false;
   ui.qrFull = false;
+  ui.confirmPinReset = false;
+  ui.pinCopied = false;
+  if (match) ensureScorerPin(match); // older match: PIN minted here
   render();
   ensureLiveShortUrl(match).then(function (short) {
     if (short && ui.sheet.kind === "transfer") render();
@@ -16741,6 +17213,8 @@ document.addEventListener("keydown", function (e) {
       "admin.pin": "admin-unlock",
       "admin.bootConfirm": "admin-bootstrap",
       "admin.confirmPin": "admin-change-save",
+      "cont.pin": "cont-submit",
+      "lockPin.pin": "lockpin-submit",
     }[e.target.getAttribute("data-field") || ""];
     if (pinAct) {
       e.preventDefault();
@@ -17870,14 +18344,80 @@ document.addEventListener("click", function (e) {
       scorerLock.confirmHandback = false; render(); break;
     case "handback-confirm": handBackScoring(); break;
     case "resume-scoring": resumeScoring(false); break;
-    case "takeover":
-      scorerLock.confirmTakeover = true; render(); break;
-    case "takeover-cancel":
-      scorerLock.confirmTakeover = false; render(); break;
-    case "takeover-confirm":
-      scorerLock.confirmTakeover = false;
-      resumeScoring(true);
+    /* Continue scoring with Match ID + PIN (home) and the
+       watching-banner PIN takeover. No stale-lock takeover:
+       these, a transfer QR/link, and an explicit hand-back
+       are the only ways scoring changes phone. */
+    case "cont-toggle":
+      ui.cont.open = !ui.cont.open;
+      ui.cont.error = "";
+      render(); break;
+    case "cont-mode":
+      ui.cont.mode = el.getAttribute("data-mode") === "admin"
+        ? "admin" : "match";
+      ui.cont.pin = ""; ui.cont.error = "";
+      render(); break;
+    case "cont-submit": {
+      if (ui.cont.busy) break;
+      fieldDomValue("cont.matchId", ui.cont.matchId);
+      fieldDomValue("cont.pin", ui.cont.pin);
+      ui.cont.busy = true; ui.cont.error = "";
+      render();
+      attemptPinTakeover(ui.cont.matchId, ui.cont.pin,
+        ui.cont.mode, function (err) {
+          ui.cont.busy = false;
+          if (err) { ui.cont.error = err; ui.cont.pin = ""; }
+          else {
+            ui.cont.open = false; ui.cont.pin = "";
+            ui.cont.matchId = ""; ui.cont.error = "";
+          }
+          render();
+        });
       break;
+    }
+    case "lockpin-mode":
+      ui.lockPin.mode = el.getAttribute("data-mode") === "admin"
+        ? "admin" : "match";
+      ui.lockPin.pin = ""; ui.lockPin.error = "";
+      render(); break;
+    case "lockpin-submit": {
+      if (ui.lockPin.busy || !match) break;
+      fieldDomValue("lockPin.pin", ui.lockPin.pin);
+      ui.lockPin.busy = true; ui.lockPin.error = "";
+      render();
+      attemptPinTakeover(match.matchId, ui.lockPin.pin,
+        ui.lockPin.mode, function (err) {
+          ui.lockPin.busy = false;
+          if (err) { ui.lockPin.error = err; ui.lockPin.pin = ""; }
+          else { ui.lockPin.pin = ""; ui.lockPin.error = ""; }
+          render();
+        });
+      break;
+    }
+    case "pin-notice-close":
+      ui.pinNotice = null; render(); break;
+    case "copy-pin": {
+      var pinNow = match ? localScorerPin(match.matchId) : "";
+      if (match && pinNow) {
+        copyText("Continue scoring " + match.teamA + " vs " +
+          match.teamB + " — Match ID " + match.matchId +
+          ", scorer PIN " + pinNow +
+          ". Open " + SCORER_SHORT_URL +
+          " and tap Continue scoring.").then(function () {
+          ui.pinCopied = true; render();
+          setTimeout(function () {
+            ui.pinCopied = false;
+            if (ui.sheet.kind === "transfer") render();
+          }, 2000);
+        });
+      }
+      break;
+    }
+    case "pin-reset":
+      ui.confirmPinReset = true; render(); break;
+    case "pin-reset-cancel":
+      ui.confirmPinReset = false; render(); break;
+    case "pin-reset-confirm": resetScorerPin(); break;
     /* transfer + live viewer link */
     case "open-transfer": openTransfer(); break;
     case "qr-enlarge": ui.qrFull = true; render(); break;
@@ -17975,6 +18515,13 @@ function loadTransferred(payload, fromPaste) {
     var handoff = isPlainObject(state.scorerHandoff)
       ? state.scorerHandoff : null;
     delete state.scorerHandoff;
+    /* Transfer QR/link carries the scorer PIN so this phone
+       can show/share Match ID + PIN onwards. Kept only in the
+       on-device PIN map, never in the match state. */
+    if (typeof state.scorerPinPlain === "string") {
+      rememberScorerPin(state.matchId, state.scorerPinPlain);
+    }
+    delete state.scorerPinPlain;
     var existing = findSavedMatch(state.matchId);
     var keptNewer = false;
     if (existing && totalEvents(existing) > totalEvents(state)) {
