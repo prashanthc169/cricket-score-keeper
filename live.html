@@ -558,9 +558,15 @@
     letter-spacing:-.01em;white-space:nowrap;
     padding:9px 2px;border-radius:999px;cursor:pointer;min-height:44px;min-width:0;
   }
-  .tab-btn:hover{color:var(--ink)}
+  .tab-btn:not([aria-selected="true"]):hover{color:var(--ink)}
   .tab-btn:focus-visible,.sort-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-  .tab-btn[aria-selected="true"]{background:#0a2a5e;border-color:#0a2a5e;color:#ffffff}
+  .tab-btn[aria-selected="true"],
+  .tab-btn[aria-selected="true"]:hover,
+  .tab-btn[aria-selected="true"]:active,
+  .tab-btn[aria-selected="true"]:focus{
+    background:#0a2a5e;border-color:#0a2a5e;
+    color:#ffffff;-webkit-text-fill-color:#ffffff;
+  }
   @media(max-width:420px){.tabs{padding:5px}.tabs-inner{gap:3px}.tab-btn{padding:8px 1px}}
   .tab-panel{animation:tab-in .25s ease both}
   @keyframes tab-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
@@ -1046,19 +1052,52 @@
   .hero-over-pills .chip:last-child{
     box-shadow:0 0 0 2px #ffffff,0 0 0 4px var(--accent);
   }
-  /* Tabs and filter buttons: white pills, navy when selected. */
+  /* Tabs and filter buttons: white pills, navy when selected.
+     Selected text stays white in EVERY state: a tap on a touch
+     screen leaves :hover stuck on the tapped tab, and the plain
+     :hover rule (navy text for unselected tabs) must never win
+     over the navy selected pill — that made the selected tab's
+     label invisible (navy on navy). Hover darkening therefore
+     applies only to unselected pills, and the selected rules
+     below re-assert white on hover/active/focus too. */
   .tabs{box-shadow:var(--shadow)}
-  .tab-btn:hover{color:var(--ink)}
+  .tab-btn:not([aria-selected="true"]):hover{color:var(--ink)}
+  .tab-btn[aria-selected="true"],
+  .tab-btn[aria-selected="true"]:hover,
+  .tab-btn[aria-selected="true"]:active,
+  .tab-btn[aria-selected="true"]:focus{
+    background:#0a2a5e;border-color:#0a2a5e;
+    color:#ffffff;-webkit-text-fill-color:#ffffff;
+  }
   .sort-btn,.sel-btn{background:#ffffff}
-  .sort-btn:hover,.sel-btn:hover{border-color:var(--accent);color:var(--ink)}
-  .sort-btn[aria-pressed="true"]:hover,.sel-btn[aria-pressed="true"]:hover{color:#ffffff}
+  .sort-btn:not([aria-pressed="true"]):hover,
+  .sel-btn:not([aria-pressed="true"]):hover{border-color:var(--accent);color:var(--ink)}
+  .sort-btn[aria-pressed="true"],.sel-btn[aria-pressed="true"],
+  .sort-btn[aria-pressed="true"]:hover,.sel-btn[aria-pressed="true"]:hover,
+  .sort-btn[aria-pressed="true"]:active,.sel-btn[aria-pressed="true"]:active,
+  .sort-btn[aria-pressed="true"]:focus,.sel-btn[aria-pressed="true"]:focus{
+    background:#0a2a5e;border-color:#0a2a5e;
+    color:#ffffff;-webkit-text-fill-color:#ffffff;
+  }
   .sound-toggle{background:#ffffff;color:var(--ink)}
-  .sound-toggle:hover{background:var(--tile)}
-  .sound-toggle[aria-pressed="true"]:hover{background:#0a56c4}
+  .sound-toggle:not([aria-pressed="true"]):hover{background:var(--tile);color:var(--ink)}
+  .sound-toggle[aria-pressed="true"]{
+    background:var(--accent);border-color:var(--accent);
+    color:#ffffff;-webkit-text-fill-color:#ffffff;
+  }
+  .sound-toggle[aria-pressed="true"]:hover,
+  .sound-toggle[aria-pressed="true"]:active,
+  .sound-toggle[aria-pressed="true"]:focus{
+    background:#0a56c4;border-color:#0a56c4;
+    color:#ffffff;-webkit-text-fill-color:#ffffff;
+  }
+  .privacy-done,.privacy-done:hover,.privacy-done:active{
+    color:#ffffff;-webkit-text-fill-color:#ffffff;
+  }
   .domain-links a{background:#ffffff}
   .domain-links a:hover{background:var(--tile2)}
-  .badge{background:#0a2a5e}
-  .badge.blue{background:var(--accent)}
+  .badge{background:#0a2a5e;color:#ffffff}
+  .badge.blue{background:var(--accent);color:#ffffff}
   /* Commentary kinds stay distinct on white. */
   .comm-over{background:var(--tile)}
   .comm-item.k-four{background:#eef4fc}
@@ -1262,7 +1301,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.21";
+  var APP_VERSION = "v1.22";
   var APP_VERSION_DATE = "Dec 14, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
