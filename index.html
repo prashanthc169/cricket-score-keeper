@@ -1222,12 +1222,6 @@ td,th{overflow-wrap:anywhere}
   font-size:30px;font-weight:900;letter-spacing:.14em;overflow-wrap:anywhere}
 .pin-box .pin-cap{font-size:12px;font-weight:800;letter-spacing:.06em;
   text-transform:uppercase;color:var(--dim)}
-.pin-notice{margin-top:16px;border:2px solid var(--sky);background:var(--surface);
-  border-radius:var(--radius);padding:14px 16px}
-.pin-notice h2{font-size:18px;line-height:1.25}
-.pin-notice p{margin:6px 0 0;font-size:15px}
-.pin-notice .pin-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
-  font-weight:900;letter-spacing:.1em}
 .handback-btn{width:100%;margin-top:16px;border:1px solid var(--sky);border-radius:var(--radius);
   padding:14px;font-family:var(--font-display);font-weight:800;color:var(--text);
   background:var(--surface);min-height:52px}
@@ -1399,7 +1393,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.33";
+var APP_VERSION = "v2.34";
 var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -5003,7 +4997,6 @@ var ui = {
     error: "", busy: false }, // home Continue scoring (PIN never saved)
   lockPin: { pin: "", mode: "match", error: "", busy: false },
                           // watching-banner PIN takeover (never saved)
-  pinNotice: null,        // {matchId, pin} just generated: show once
   confirmPinReset: false, // transfer sheet: reset scorer PIN confirm
   pinCopied: false,
   openingMatchId: "",     // shared match being fetched to open
@@ -6218,7 +6211,7 @@ function rememberScorerPin(matchId, pin) {
   var all = loadMatchPins();
   all[matchId] = pin;
   try { localStorage.setItem(MATCH_PIN_KEY, JSON.stringify(all)); }
-  catch (e) { /* PIN still shown this session via pinNotice */ }
+  catch (e) { /* PIN still shown in Transfer scoring this session */ }
 }
 function randomScorerPin() {
   var n = 0;
@@ -6236,12 +6229,13 @@ function validScorerPinRecord(rec) {
     !!rec.salt && typeof rec.hash === "string" && !!rec.hash;
 }
 /** Mint this match's scorer PIN if it has none (creation, or an
- *  older match on its next scorer open). The PIN is known and
- *  shown at once; its hash attaches a moment later (PBKDF2 is
+ *  older match on its next scorer open). The PIN is known at
+ *  once (shown in Transfer scoring); its hash attaches a moment
+ *  later (PBKDF2 is
  *  deliberately slow) and is then published, so Continue
  *  scoring with Match ID + PIN works from then on. Returns the
  *  new PIN, or "" when one already exists / is generating. */
-function ensureScorerPin(state, opts) {
+function ensureScorerPin(state) {
   if (!state) return "";
   ensureMatchId(state);
   if (validScorerPinRecord(state.scorerPin) ||
@@ -6251,9 +6245,8 @@ function ensureScorerPin(state, opts) {
   var matchId = state.matchId;
   pinGenerating[matchId] = true;
   rememberScorerPin(matchId, pin);
-  if (!opts || opts.notice !== false) {
-    ui.pinNotice = { matchId: matchId, pin: pin };
-  }
+  /* No tile on the scoring screen: Match ID + PIN live only in
+     the Transfer scoring sheet (scorerPinBoxHtml). */
   hashAdminPin(pin, salt).then(function (hash) {
     delete pinGenerating[matchId];
     var target = findSavedMatch(matchId) ||
@@ -6276,8 +6269,7 @@ function resetScorerPin() {
   if (pinGenerating[match.matchId]) return;
   delete match.scorerPin;
   ui.confirmPinReset = false;
-  var pin = ensureScorerPin(match, { notice: false });
-  ui.pinNotice = null; // the transfer sheet shows the new PIN
+  var pin = ensureScorerPin(match);
   saveLocal();
   schedulePublish(true);
   showToast(pin
@@ -15353,24 +15345,6 @@ function matchHtml() {
     }).join("") + "</div>" + finishBarHtml() + "</div>";
 
   h += '<div class="pane pane-controls">';
-  if (ui.pinNotice && match &&
-      ui.pinNotice.matchId === match.matchId &&
-      !isLockedOut()) {
-    h += '<section class="pin-notice" role="status">' +
-      "<h2>🔐 Your scorer PIN</h2>" +
-      '<p>Match ID <span class="pin-id">' +
-      esc(ui.pinNotice.matchId) + '</span> · Scorer PIN ' +
-      '<span class="pin-id">' + esc(ui.pinNotice.pin) +
-      "</span></p>" +
-      '<p class="small dim">Only you can score this match. ' +
-      "To hand over, share the transfer QR/link or this Match " +
-      "ID + PIN (also in Transfer scoring below) — the other " +
-      "person continues from Home → Continue scoring, and " +
-      "this phone goes view-only.</p>" +
-      '<button type="button" class="btn btn-ghost btn-block" ' +
-      'data-act="pin-notice-close" style="margin-top:10px">' +
-      "Got it</button></section>";
-  }
   var locked = isLockedOut() || scorerLock.mode === "checking";
   if (locked && state.phase !== "finished") {
     h += lockBannerHtml(); // keypad replaced while watching
@@ -18394,8 +18368,6 @@ document.addEventListener("click", function (e) {
         });
       break;
     }
-    case "pin-notice-close":
-      ui.pinNotice = null; render(); break;
     case "copy-pin": {
       var pinNow = match ? localScorerPin(match.matchId) : "";
       if (match && pinNow) {
