@@ -16,13 +16,19 @@
 <meta name="twitter:card" content="summary" />
 <meta name="twitter:title" content="🏏 Check out live scoring · Cricket Live Scoreboard" />
 <meta name="twitter:description" content="Check out live cricket scoring — ball-by-ball score, commentary, scorecard and stats for this match." />
-<meta property="og:image" content="https://redmondfuncricket.com/icon-512.png?v=135" />
-<meta property="og:image:secure_url" content="https://redmondfuncricket.com/icon-512.png?v=135" />
+<!-- og:image uses the brand-new logo-v250.png filename (same approved
+     blue/white logo, 512x512, also in assets/) because WhatsApp and
+     other link-preview crawlers cache the preview image by URL:
+     the old icon-512.png URL kept serving the old logo in shared
+     messages even with a ?v= query. A never-before-seen absolute
+     URL forces a fresh fetch of the new logo. -->
+<meta property="og:image" content="https://redmondfuncricket.com/logo-v250.png" />
+<meta property="og:image:secure_url" content="https://redmondfuncricket.com/logo-v250.png" />
 <meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="512" />
 <meta property="og:image:height" content="512" />
 <meta property="og:image:alt" content="Fun Cricket logo" />
-<meta name="twitter:image" content="https://redmondfuncricket.com/icon-512.png?v=135" />
+<meta name="twitter:image" content="https://redmondfuncricket.com/logo-v250.png" />
 <meta name="twitter:image:alt" content="Fun Cricket logo" />
 <meta name="application-name" content="Fun Cricket Live" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -1566,7 +1572,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.36";
+  var APP_VERSION = "v1.37";
   var APP_VERSION_DATE = "Dec 15, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";

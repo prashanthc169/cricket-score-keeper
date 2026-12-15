@@ -11,8 +11,8 @@
 <meta property="og:title" content="Fun Cricket">
 <meta property="og:description" content="Register once, play every game: Fun Cricket tracks every player's career stats across matches, whichever side they play for.">
 <meta property="og:url" content="https://redmondfuncricket.com/">
-<meta property="og:image" content="https://redmondfuncricket.com/icon-512.png?v=250">
-<meta property="og:image:secure_url" content="https://redmondfuncricket.com/icon-512.png?v=250">
+<meta property="og:image" content="https://redmondfuncricket.com/logo-v250.png">
+<meta property="og:image:secure_url" content="https://redmondfuncricket.com/logo-v250.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="512">
 <meta property="og:image:height" content="512">
@@ -21,7 +21,7 @@
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="Fun Cricket">
 <meta name="twitter:description" content="Register once, play every game: Fun Cricket tracks every player's career stats across matches, whichever side they play for.">
-<meta name="twitter:image" content="https://redmondfuncricket.com/icon-512.png?v=250">
+<meta name="twitter:image" content="https://redmondfuncricket.com/logo-v250.png">
 <meta name="twitter:image:alt" content="Fun Cricket logo">
 <meta name="theme-color" content="#eaf2fb">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1173,6 +1173,10 @@ td,th{overflow-wrap:anywhere}
 .match-timing-list .dur{white-space:normal;text-align:right;font-weight:700}
 .claim-actions{display:flex;flex-direction:column;gap:10px;margin-top:16px}
 .claim-actions .btn{width:100%;padding:14px;font-size:16px}
+select.text-input{font:inherit;color:var(--text);min-height:48px;
+  width:100%;background:var(--surface)}
+.merge-grid{display:grid;grid-template-columns:1fr;gap:0 14px}
+@media (min-width:560px){.merge-grid{grid-template-columns:1fr 1fr}}
 .app-version{text-align:center;font-size:12px;color:var(--dim);
   margin:22px 0 0;font-weight:600}
 .site-footer{margin-top:26px;padding-top:16px;border-top:1px solid var(--border);
@@ -1629,7 +1633,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.50";
+var APP_VERSION = "v2.51";
 var APP_VERSION_DATE = "Dec 15, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -1778,8 +1782,9 @@ function ppeRibbonHtml() {
    scoring screen, v2.50). Inlined so it can never 404, show as a
    broken "?" image, or serve a stale cached old logo on the
    live domain; the icon-*.png files remain for the home-screen
-   / favicon / manifest identity and the og:image / twitter:image
-   share preview, cache-busted with ?v=250. */
+   / favicon / manifest identity; the og:image / twitter:image
+   share preview uses the unique logo-v250.png filename (same
+   artwork) so WhatsApp cannot serve its cached old logo. */
 var LOGO_DATA_URI = "data:image/webp;base64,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";
 function brandMarkHtml() {
   return '<img class="brand-mark" src="' + LOGO_DATA_URI +
@@ -5371,7 +5376,12 @@ var ui = {
   mergeConfirmId: "",
   deletePlayerConfirm: false,
   playersStatus: "",
-  playersClaim: null,     // admin add: {name,candidateIds} awaiting claim choice
+  playersClaim: null,     // admin add: {name,candidateIds} awaiting merge/change choice
+  playersDistinguish: null, // admin add after Change name: {name,candidateIds}
+  mergeSourceId: "",      // Players admin merge tool: player merged away
+  mergeTargetId: "",      // Players admin merge tool: surviving player
+  mergeToolConfirm: false,
+  mergeStatus: "",
   playerShareStatus: "",  // player-card share feedback
   claimQueue: [],         // scoring claim prompts [{name,nickname,
                           // battingStyle,bowlingStyle,candidateIds}]
@@ -5571,6 +5581,10 @@ function restoreUiSnapshot(snap) {
           ? item.candidateIds.filter(function (id) {
               return typeof id === "string";
             }) : [],
+        changeOpen: item.changeOpen === true,
+        changeName: typeof item.changeName === "string"
+          ? item.changeName : "",
+        error: typeof item.error === "string" ? item.error : "",
       };
     });
   ui.playersReturn = snap.playersReturn === "match" ? "match" : "home";
@@ -5965,7 +5979,9 @@ function liveShareText(state) {
    full link is used instead. Results are cached per URL in
    localStorage; failures fall back to the full link and are not
    retried for a minute, so scoring never waits on a shortener. */
-var SCORER_SHORT_URL = SITE_URL + envQuerySuffix("?");
+/* ?v=251 busts WhatsApp's cached link preview (old logo) so the
+   share preview refetches with the new og:image. */
+var SCORER_SHORT_URL = SITE_URL + "?v=251" + envQuerySuffix("&");
 function scorerShareText() {
   return "🏏 Fun Cricket — score the match ball by ball, stats tracked for every player: " +
     SCORER_SHORT_URL;
@@ -8284,10 +8300,13 @@ function registeredNames() {
    (Anil1, Nitin1, Pavan1, Prashanth1) created when a name was
    re-entered. Registering a full name must not create a second
    entry and split career stats:
-   - Claim: a full name whose first word (or nickname) matches an
-     existing single-name entry prompts "Is this you?" — claiming
-     upgrades that entry in place (same id, full name, first name
-     kept as nickname/alias), so past matches stay attached.
+   - Claim: any name that matches an existing player in any way
+     (see duplicateMatch) prompts Merge/claim OR Change name and
+     is never added as a second entry — claiming a single-name
+     entry under a full name upgrades it in place (same id, full
+     name, first name kept as nickname/alias), and claiming a
+     full-name entry keeps that name and aliases the typed
+     variant, so past matches stay attached either way.
    - Cleanup: a "1"-suffix entry whose base name is another
      player's name or nickname (Prashanth1 -> Prashanth Kumar
      Chippalaturti, nickname Prashanth) auto-merges into that
@@ -8339,27 +8358,258 @@ function oneSuffixTarget(name, excludeId) {
   }
   return list.length === 1 ? list[0] : null;
 }
-/** Existing single-name entries a full-name registration might be
-    claiming: first word or nickname matches the entry's name (or
-    its nickname, or its "1"-suffix base). */
-function claimCandidatesFor(name, nickname) {
-  var clean = normPlayerName(name);
-  if (clean.indexOf(" ") === -1) return [];
-  var keys = {};
-  keys[playerKey(firstWordOf(clean))] = true;
-  var nick = normPlayerName(nickname || "");
-  if (nick) keys[playerKey(nick)] = true;
-  return playerRegistry.filter(function (player) {
-    if (!isSingleNameEntry(player)) return false;
-    if (keys[playerKey(player.name)]) return true;
-    if (player.nickname && keys[playerKey(player.nickname)]) {
-      return true;
+/* Fuzzy duplicate guard (v2.51): a player can't register twice.
+   ANY match against an existing player blocks a new registration
+   and prompts Merge/claim that player OR Change name (a different
+   person edits the name to distinguish themselves) — a second
+   entry is never created for a matching name. Matches checked:
+   exact (normalised: case, spacing, punctuation, accents and a
+   trailing "1" ignored), first/last swapped, nickname = first
+   name (either way), first-name match, similar spelling (edit
+   distance, doubled letters, short forms), and initials with a
+   matching other name part. This only ever prompts on a NEW
+   registration / admin add / scoring auto-register: existing
+   similar-but-separate players (Chaithanya / Chaithnya,
+   Sashi / Shashi) are never auto-merged or touched on load. */
+function fuzzyNameKey(name) {
+  var text = normPlayerName(name).toLowerCase();
+  if (text.normalize) {
+    text = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  }
+  return text.replace(/[^a-z0-9]+/g, " ").trim()
+    .split(" ").filter(Boolean).map(function (token) {
+      /* "Anil1" is the old duplicate spelling of "Anil". */
+      return token.length > 2 && /1$/.test(token)
+        ? token.slice(0, -1) : token;
+    }).join(" ");
+}
+function fuzzyTokens(name) {
+  var key = fuzzyNameKey(name);
+  return key ? key.split(" ") : [];
+}
+function collapseDoubled(token) {
+  return String(token || "").replace(/(.)\1+/g, "$1");
+}
+/** Edit distance with adjacent transposition costing 1, so
+    "Ainl" is one step from "Anil" like a dropped letter is. */
+function nameEditDistance(a, b) {
+  var rows = [], i, j;
+  for (i = 0; i <= a.length; i++) {
+    rows.push([i]);
+    for (j = 1; j <= b.length; j++) {
+      rows[i].push(i === 0 ? j : 0);
     }
-    var base = oneSuffixBase(player.name);
-    return !!base && !!keys[playerKey(base)];
-  }).sort(function (a, b) {
-    return a.name.localeCompare(b.name);
+  }
+  for (i = 1; i <= a.length; i++) {
+    for (j = 1; j <= b.length; j++) {
+      var cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      rows[i][j] = Math.min(rows[i - 1][j] + 1,
+        rows[i][j - 1] + 1, rows[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] &&
+          a[i - 2] === b[j - 1]) {
+        rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return rows[a.length][b.length];
+}
+/** Similar spelling: doubled letters, a short form, or a small
+    edit distance. Initials are handled by the caller, in context
+    (an initial alone matches half the pool). */
+function similarNameToken(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 3) return false;
+  if (collapseDoubled(a) === collapseDoubled(b)) return true;
+  var shorter = a.length <= b.length ? a : b;
+  var longer = a.length <= b.length ? b : a;
+  if (longer.indexOf(shorter) === 0 &&
+      longer.length - shorter.length <= 4) return true;
+  var distance = nameEditDistance(a, b);
+  if (Math.min(a.length, b.length) >= 4 && distance <= 1) {
+    return true;
+  }
+  if (a[0] === b[0] && Math.min(a.length, b.length) >= 5 &&
+      distance <= 2) return true;
+  return Math.min(a.length, b.length) >= 8 && distance <= 2;
+}
+function initialOf(token, full) {
+  return !!token && !!full && token.length === 1 &&
+    full.length > 1 && full[0] === token;
+}
+function tokenLooseMatch(a, b) {
+  return a === b || initialOf(a, b) || initialOf(b, a) ||
+    similarNameToken(a, b);
+}
+/** How strongly a typed name (+ nickname) matches one existing
+    player: 0 = no match, higher = stronger. `hard` marks the
+    matches a distinguishing edit must fully clear (exact,
+    swapped, nickname taken, or the same name part-for-part with
+    initials / similar spelling). */
+function duplicateMatch(name, nickname, player) {
+  var clean = fuzzyNameKey(name);
+  if (!clean || !player) return { score: 0, hard: false };
+  var tokens = clean.split(" ");
+  var first = tokens[0];
+  var last = tokens.length > 1 ? tokens[tokens.length - 1] : "";
+  var nick = fuzzyNameKey(nickname || "");
+  var nickFirst = nick ? nick.split(" ")[0] : "";
+  var pKey = fuzzyNameKey(player.name);
+  var pTokens = pKey ? pKey.split(" ") : [];
+  var pFirst = fuzzyNameKey(player.firstName || "") ||
+    pTokens[0] || "";
+  pFirst = pFirst.split(" ")[0] || "";
+  var pLastFull = fuzzyNameKey(player.lastName || "");
+  var pLast = pLastFull
+    ? pLastFull.split(" ").pop()
+    : (pTokens.length > 1 ? pTokens[pTokens.length - 1] : "");
+  var pNick = fuzzyNameKey(player.nickname || "");
+  var pNickFirst = pNick ? pNick.split(" ")[0] : "";
+  var aliases = Object.keys(playerAliases).filter(function (k) {
+    return playerAliases[k] === player.id;
+  }).map(fuzzyNameKey).filter(Boolean);
+  var score = 0, hard = false;
+  function hit(value, isHard) {
+    if (value > score) score = value;
+    if (isHard) hard = true;
+  }
+  /* Exact, normalised — name, nickname or an old/merged name.
+     A nickname that is just their first name again is a
+     first-name match (below), not a hard match: a different
+     person with that first name can still distinguish
+     themselves with a fuller name. */
+  if (clean === pKey || aliases.indexOf(clean) !== -1 ||
+      (pNick && clean === pNick && pNickFirst !== pFirst)) {
+    hit(100, true);
+  }
+  /* First + last swapped (same parts, any order). */
+  if (tokens.length > 1 && pTokens.length > 1 &&
+      tokens.slice().sort().join(" ") ===
+        pTokens.slice().sort().join(" ")) hit(96, true);
+  /* Nickname = first name, either way round, or a nickname
+     that is already someone's name / nickname. */
+  if (nick && (nick === pKey || nick === pFirst ||
+      (pNick && nick === pNick))) hit(94, true);
+  if (pNick && pNickFirst !== pFirst &&
+      (clean === pNick || first === pNickFirst)) {
+    hit(94, true);
+  }
+  /* Same name part-for-part: initials or similar spelling in
+     every part ("A Kumar", "Chaithnya Reddy"). */
+  if (tokens.length === pTokens.length && tokens.length > 1 &&
+      tokens.every(function (token, i) {
+        return tokenLooseMatch(token, pTokens[i]);
+      })) hit(92, true);
+  /* One name is part of the other ("Anil Kumar" inside
+     "Anil Kumar Reddy", "Kumar Reddy" inside it too). */
+  function isSubset(small, big) {
+    /* An initial only counts beside a real matching part, so a
+       middle initial never "matches" every single-name player
+       starting with that letter. */
+    var realMatches = small.filter(function (token) {
+      return token.length > 1 && big.some(function (other) {
+        return token === other || similarNameToken(token, other);
+      });
+    }).length;
+    return small.length > 0 && realMatches > 0 &&
+      small.every(function (token) {
+        return big.some(function (other) {
+          return token === other ||
+            similarNameToken(token, other) ||
+            (small.length > 1 && tokenLooseMatch(token, other));
+        });
+      });
+  }
+  if (tokens.length !== pTokens.length &&
+      (isSubset(tokens, pTokens) || isSubset(pTokens, tokens))) {
+    hit(88, false);
+  }
+  /* First-name match, whichever side is the single name. */
+  if (first.length > 1 && first === pFirst) hit(86, false);
+  if (nickFirst.length > 1 && nickFirst === pFirst) hit(86, false);
+  /* A single typed name that is any part of theirs, or their
+     nickname ("Kumar", "Ani" for Anil). */
+  if (tokens.length === 1 &&
+      (pTokens.indexOf(first) !== -1 || first === pNickFirst)) {
+    hit(84, false);
+  }
+  /* Initial + matching other part ("P Kumar", "Prashanth K"). */
+  if ((initialOf(first, pFirst) || initialOf(pFirst, first)) &&
+      last && pLast && tokenLooseMatch(last, pLast)) hit(84, false);
+  if ((initialOf(last, pLast) || initialOf(pLast, last)) &&
+      tokenLooseMatch(first, pFirst)) hit(84, false);
+  /* Similar spelling of the first name / nickname. */
+  if (similarNameToken(first, pFirst) ||
+      (pNickFirst && similarNameToken(first, pNickFirst)) ||
+      (nickFirst && similarNameToken(nickFirst, pFirst)) ||
+      (nickFirst && pNickFirst &&
+        similarNameToken(nickFirst, pNickFirst))) hit(80, false);
+  if (tokens.length === 1 && pTokens.some(function (token) {
+    return similarNameToken(first, token);
+  })) hit(78, false);
+  /* Similar spelling of the whole name (a shared surname
+     alone, with a different first name, is not a match). */
+  var compactDistance = nameEditDistance(tokens.join(""),
+    pTokens.join(""));
+  if (compactDistance <= 1 ||
+      (compactDistance <= 2 &&
+        tokenLooseMatch(first, pFirst))) {
+    hit(78, false);
+  }
+  /* Similar first + similar/initial last together. */
+  if (last && pLast && tokenLooseMatch(first, pFirst) &&
+      tokenLooseMatch(last, pLast)) hit(82, false);
+  return { score: score, hard: hard };
+}
+/** A Change-name edit distinguishes a different person only when
+    it really changes the name: an added name part / initial /
+    last name, or a clearly different first or last name. A
+    spelling tweak of the same name does not. */
+function distinguishedEnough(original, edited) {
+  var before = fuzzyTokens(original);
+  var after = fuzzyTokens(edited);
+  if (!before.length || !after.length) return false;
+  if (before.join(" ") === after.join(" ")) return false;
+  if (after.length > before.length) return true;
+  var beforeFirst = before[0], afterFirst = after[0];
+  var beforeLast = before[before.length - 1];
+  var afterLast = after[after.length - 1];
+  if (afterFirst.length >= 3 &&
+      !tokenLooseMatch(afterFirst, beforeFirst)) return true;
+  if (after.length > 1 && afterLast.length >= 3 &&
+      !tokenLooseMatch(afterLast, beforeLast)) return true;
+  return false;
+}
+/** Existing players a new name might be a duplicate of, strongest
+    match first. opts.excludeId skips one player (rename);
+    opts.distinguishedFrom + opts.allowSimilarIds carry a
+    Change-name edit: candidates already prompted about are let
+    through only when the edited name truly distinguishes the
+    new person and is no longer a hard match for them. A hard
+    match (exact / swapped / nickname taken) always prompts. */
+function claimCandidatesFor(name, nickname, opts) {
+  opts = opts || {};
+  var allow = {};
+  (opts.allowSimilarIds || []).forEach(function (id) {
+    allow[id] = true;
   });
+  var distinguished = opts.distinguishedFrom &&
+    distinguishedEnough(opts.distinguishedFrom, name);
+  return playerRegistry.map(function (player) {
+    return { player: player,
+      match: duplicateMatch(name, nickname, player) };
+  }).filter(function (entry) {
+    if (!entry.match.score) return false;
+    if (opts.excludeId && entry.player.id === opts.excludeId) {
+      return false;
+    }
+    if (distinguished && allow[entry.player.id] &&
+        !entry.match.hard) return false;
+    return true;
+  }).sort(function (a, b) {
+    return b.match.score - a.match.score ||
+      a.player.name.localeCompare(b.player.name);
+  }).slice(0, 6).map(function (entry) { return entry.player; });
 }
 /** Merge source into target in place (no sync): aliases and
     id-aliases retarget, source tombstoned, missing styles filled.
@@ -9209,6 +9459,7 @@ function queueClaimPrompt(name, nickname, battingStyle,
       battingStyle: battingStyle || "",
       bowlingStyle: bowlingStyle || "",
       candidateIds: ids,
+      changeOpen: false, changeName: "", error: "",
     });
   }
 }
@@ -9216,12 +9467,14 @@ function queueClaimPrompt(name, nickname, battingStyle,
 /** Add any unknown names to the registry (case-insensitive
     dedupe). Returns the players actually added. A typed nickname
     or old name resolves to the existing player, never a copy.
-    A full name matching an existing single-name entry is NOT
-    added as a second entry: while scoring it queues an
-    "Is this you?" claim prompt instead, and silent seeding from
-    old matches simply leaves it unregistered until the player
-    claims (or registers as someone else) — either way career
-    stats never split into a duplicate. Deliberately NO admin
+    A name matching an existing player in any way (exact,
+    swapped, nickname, first name, similar spelling, initial —
+    see duplicateMatch) is NOT added as a second entry: while
+    scoring it queues a Merge/claim-or-Change-name prompt
+    instead, and silent seeding from old matches simply leaves
+    it unregistered until it is claimed/merged or registered
+    under a distinguished name — either way career stats never
+    split into a duplicate. Deliberately NO admin
     check here: this is the scorer's in-match path (and match
     seeding), so a new name typed while setting up or scoring a
     match joins the pool without the admin PIN. The
@@ -9233,8 +9486,7 @@ function ensureRegisteredPlayers(names, opts) {
   (names || []).forEach(function (raw) {
     var name = normPlayerName(raw);
     if (!name || findRegistered(name)) return;
-    var candidates = opts.skipClaim
-      ? [] : claimCandidatesFor(name, "");
+    var candidates = claimCandidatesFor(name, "");
     if (candidates.length) {
       if (!opts.silent) {
         queueClaimPrompt(name, "", "", "", candidates);
@@ -10293,10 +10545,15 @@ function shareRegisterLink() {
   }
 }
 
-/** Claim an existing single-name entry under a full name: same
-    player id (stats/history stay attached), name upgraded, first
-    name kept as nickname when no nickname is given and as an
-    alias either way, form styles saved when provided. */
+/** Merge/claim an existing player under a typed name: same
+    player id (stats/history/archives stay attached), never a
+    second entry. A single-name (or initial / shorter) entry
+    claimed under a fuller name is upgraded in place, first
+    name kept as nickname when no nickname is given; a
+    full-name entry keeps its registered name and the typed
+    variant (swapped, similar spelling, nickname, initial)
+    becomes an alias that still finds them. Form nickname and
+    playing styles are saved when provided. */
 function claimRegisteredPlayer(id, name, nickname, battingStyle,
     bowlingStyle, opts) {
   opts = opts || {};
@@ -10306,59 +10563,73 @@ function claimRegisteredPlayer(id, name, nickname, battingStyle,
   if (!player) {
     return { error: "That player is no longer registered." };
   }
-  if (clean.length < 2 || clean.indexOf(" ") === -1) {
+  if (clean.length < 2) {
     return { error: "Enter your full name." };
   }
   var clash = findRegistered(clean);
   if (clash && clash.id !== player.id) {
     return { duplicate: clash };
   }
-  if (!isSingleNameEntry(player) &&
-      playerKey(player.name) !== playerKey(clean)) {
-    return {
-      error: player.name + " is already registered under that " +
-        "full name — no need to claim it again.",
-    };
-  }
   if (nick && playerKey(nick) !== playerKey(clean)) {
     var nickOwner = findRegistered(nick);
     if (nickOwner && nickOwner.id !== player.id) {
       return {
         error: "The nickname \u201c" + nick + "\u201d is already " +
-          "used by " + nickOwner.name + " — pick another " +
-          "nickname, or leave it blank.",
+          "used by " + nickOwner.name + " — change the nickname " +
+          "to distinguish this player, or leave it blank.",
       };
     }
   }
   var previousName = player.name;
   var previousNickname = player.nickname || "";
-  player.name = clean;
-  player.firstName = normPlayerName(opts.firstName || "") ||
-    firstWordOf(clean);
-  player.lastName = normPlayerName(opts.lastName || "") ||
-    normPlayerName(clean.slice(firstWordOf(clean).length));
-  if (nick && playerKey(nick) !== playerKey(clean)) {
+  var oldTokens = fuzzyTokens(previousName);
+  var newTokens = fuzzyTokens(clean);
+  /* Upgrade only to a clearly fuller form of the same name:
+     single name -> full name, extra name parts, or an initial
+     spelled out. Anything else keeps the registered name. */
+  var expandsInitial = oldTokens.length === newTokens.length &&
+    oldTokens.some(function (token, i) {
+      return initialOf(token, newTokens[i]);
+    }) && oldTokens.every(function (token, i) {
+      return tokenLooseMatch(token, newTokens[i]);
+    });
+  var upgrade = clean.indexOf(" ") !== -1 &&
+    (isSingleNameEntry(player) ||
+      (newTokens.length > oldTokens.length &&
+        oldTokens.every(function (token) {
+          return newTokens.some(function (other) {
+            return tokenLooseMatch(token, other);
+          });
+        })) || expandsInitial);
+  if (upgrade) {
+    player.name = clean;
+    player.firstName = normPlayerName(opts.firstName || "") ||
+      firstWordOf(clean);
+    player.lastName = normPlayerName(opts.lastName || "") ||
+      normPlayerName(clean.slice(firstWordOf(clean).length));
+  }
+  if (nick && playerKey(nick) !== playerKey(player.name)) {
     player.nickname = nick;
-  } else if (!player.nickname &&
-      playerKey(previousName) !== playerKey(clean)) {
+  } else if (upgrade && !player.nickname &&
+      playerKey(previousName) !== playerKey(player.name)) {
     player.nickname = previousName;
   }
   if (battingStyle) player.battingStyle = battingStyle;
   if (bowlingStyle) player.bowlingStyle = bowlingStyle;
   player.updatedAt = new Date().toISOString();
-  if (playerKey(previousName) !== playerKey(clean)) {
-    playerAliases[playerKey(previousName)] = player.id;
-  }
-  if (previousNickname &&
-      playerKey(previousNickname) !== playerKey(clean)) {
-    playerAliases[playerKey(previousNickname)] = player.id;
-  }
-  if (player.nickname &&
-      playerKey(player.nickname) !== playerKey(clean)) {
-    playerAliases[playerKey(player.nickname)] = player.id;
-  }
-  if (playerAliases[playerKey(clean)] === player.id) {
-    delete playerAliases[playerKey(clean)];
+  [previousName, previousNickname, player.nickname, clean, nick]
+    .forEach(function (variant) {
+      var key = playerKey(variant || "");
+      if (key && key !== playerKey(player.name) &&
+          !playerRegistry.some(function (other) {
+            return other.id !== player.id &&
+              playerKey(other.name) === key;
+          })) {
+        playerAliases[key] = player.id;
+      }
+    });
+  if (playerAliases[playerKey(player.name)] === player.id) {
+    delete playerAliases[playerKey(player.name)];
   }
   playerRegistry.sort(function (a, b) {
     return a.name.localeCompare(b.name);
@@ -10366,17 +10637,22 @@ function claimRegisteredPlayer(id, name, nickname, battingStyle,
   queueSync("registry", "_players", null);
   saveLocal();
   flushSyncQueue();
-  return { player: player, claimed: true,
-    previousName: previousName };
+  return { player: player, claimed: true, merged: true,
+    previousName: previousName, enteredName: clean,
+    keptExistingName: player.name === previousName };
 }
 
-/** Register one player from the public form / admin add box.
-    Exact duplicate full name (or a nickname that is someone's
-    name) is reported, never silently duplicated. A full name
-    matching an existing single-name entry returns
-    {claimCandidates} for an "Is this you?" prompt unless
-    opts.skipClaim (the player said they're someone else) or
-    opts.claimId names the entry to claim. */
+/** Register one player from the public form / admin add box /
+    scoring prompt. A name matching an existing player in any
+    way (see duplicateMatch) is blocked and returned as
+    {claimCandidates} for a Merge/claim-or-Change-name prompt —
+    a second entry is never created for it, and there is no
+    "add anyway" path. opts.claimId merges/claims that entry;
+    opts.distinguishedFrom + opts.allowSimilarIds carry a
+    Change-name edit that distinguishes a different person;
+    opts.aliasFrom (scoring) aliases the name as typed in the
+    match to the distinguished registration, so that match's
+    stats land on the new player. */
 function addRegisteredPlayer(name, nickname, battingStyle,
     bowlingStyle, opts) {
   opts = opts || {};
@@ -10389,25 +10665,7 @@ function addRegisteredPlayer(name, nickname, battingStyle,
     return claimRegisteredPlayer(opts.claimId, clean, nick,
       battingStyle, bowlingStyle, opts);
   }
-  var existing = findRegistered(clean);
-  if (existing) {
-    return { duplicate: existing };
-  }
-  var candidates = opts.skipClaim
-    ? [] : claimCandidatesFor(clean, nick);
-  if (nick && playerKey(nick) !== playerKey(clean)) {
-    var nickOwner = findRegistered(nick);
-    var nickIsCandidate = candidates.some(function (player) {
-      return nickOwner && player.id === nickOwner.id;
-    });
-    if (nickOwner && !nickIsCandidate) {
-      return {
-        error: "The nickname \u201c" + nick + "\u201d is already " +
-          "used by " + nickOwner.name + " — pick another " +
-          "nickname, or leave it blank.",
-      };
-    }
-  }
+  var candidates = claimCandidatesFor(clean, nick, opts);
   if (candidates.length) {
     return { claimCandidates: candidates, name: clean,
       nickname: nick };
@@ -10431,6 +10689,11 @@ function addRegisteredPlayer(name, nickname, battingStyle,
   if (nick && playerKey(nick) !== playerKey(clean)) {
     playerAliases[playerKey(nick)] = player.id;
   }
+  var aliasFrom = normPlayerName(opts.aliasFrom || "");
+  if (aliasFrom && playerKey(aliasFrom) !== playerKey(clean) &&
+      !findRegistered(aliasFrom)) {
+    playerAliases[playerKey(aliasFrom)] = player.id;
+  }
   queueSync("registry", "_players", null);
   saveLocal();
   flushSyncQueue();
@@ -10441,12 +10704,17 @@ function renameRegisteredPlayer(id, newName) {
   var clean = normPlayerName(newName);
   if (!player) return "That player is no longer registered.";
   if (clean.length < 2) return "Enter the player's full name.";
-  var clash = findRegistered(clean);
-  if (clash && clash.id !== player.id) {
-    return clean + " is already registered — use Merge below to " +
-      "combine them into one player instead.";
-  }
   if (playerKey(clean) !== playerKey(player.name)) {
+    /* A rename may not turn one player into a look-alike of
+       another: suggest Merge, or a distinguishing name. */
+    var candidates = claimCandidatesFor(clean, "",
+      { excludeId: player.id });
+    if (candidates.length) {
+      return "That looks like existing " + candidates[0].name +
+        " — merge the two players below if they are the same " +
+        "person, or change the name to distinguish them. " +
+        "No duplicate was created.";
+    }
     playerAliases[playerKey(player.name)] = player.id;
   }
   player.name = clean;
@@ -11095,9 +11363,10 @@ function playerDetailHtml(c) {
         if (target) {
           h += '<div class="delete-confirm" role="alert"><p>' +
             "Merge " + esc(p.name) + " into " + esc(target.name) +
-            "? Their stats combine under " + esc(target.name) +
-            ", and “" + esc(p.name) +
-            "” will still find them.</p>" +
+            "? Their stats, match history and archives combine " +
+            "under " + esc(target.name) + ", and “" +
+            esc(p.name) + "” will still find them. " +
+            "This can't be undone.</p>" +
             '<div class="saved-actions">' +
             '<button type="button" class="btn btn-wicket" ' +
             'data-act="player-merge-confirm" data-id="' +
@@ -11360,6 +11629,7 @@ function playersHtml() {
     '<p class="small dim" style="margin:10px 0 0" ' +
     'role="status">' + esc(syncStatusText()) + "</p>" +
     "</section>";
+  h += mergePlayersHtml();
   h += '<section class="card" style="margin-top:14px;' +
     'padding-top:14px;padding-bottom:16px">' +
     '<h2 style="font-size:17px">🔐 Admin</h2>' +
@@ -11413,7 +11683,101 @@ function claimCandidateLabel(player) {
   if (styles) bits.push(styles);
   return bits.join(" \u00b7 ");
 }
-/** Admin add-box claim prompt (Players screen). */
+function duplicatePromptHeading(candidates) {
+  return candidates.length === 1
+    ? "This looks like existing " + candidates[0].name
+    : "This looks like an existing player";
+}
+function duplicatePromptBody(entered, candidates) {
+  return "You entered <strong>" + esc(entered) + "</strong>. " +
+    "We already have " + esc(candidates.map(function (player) {
+      return player.name;
+    }).join(" / ")) + ". A player can't register twice — " +
+    "merge/claim that player if it's the same person, or " +
+    "change the name to distinguish a different person. " +
+    "No duplicate will be added.";
+}
+/** Players-admin merge tool: merge ANY two registered players.
+    Select source + target, review, confirm. Stats, match
+    history and archives combine under the target (archive
+    entries resolve through the source's id-alias and name
+    alias), the source name/nickname stay as aliases that
+    still find the target, and the source record is removed
+    with a tombstone so no phone resurrects it. There is no
+    undo — the confirm step says so before anything changes. */
+function mergePlayersHtml() {
+  var options = function (selectedId, placeholder) {
+    return '<option value="">' + esc(placeholder) + "</option>" +
+      playerRegistry.map(function (player) {
+        return '<option value="' + esc(player.id) + '"' +
+          (player.id === selectedId ? " selected" : "") + ">" +
+          esc(claimCandidateLabel(player)) + "</option>";
+      }).join("");
+  };
+  var source = registeredById(ui.mergeSourceId);
+  var target = registeredById(ui.mergeTargetId);
+  var ready = source && target && source.id !== target.id;
+  var h = '<section class="card" style="margin-top:14px;' +
+    'padding-top:14px;padding-bottom:16px">' +
+    '<h2 style="font-size:17px">Merge players</h2>' +
+    '<p class="small dim">Same person registered twice? Merge ' +
+    "the duplicate (source) into the player to keep (target). " +
+    "Their stats, match history and archives combine under " +
+    "the target, and the source name still finds them.</p>";
+  if (playerRegistry.length < 2) {
+    h += '<p class="small dim">Register at least two players ' +
+      "to merge.</p></section>";
+    return h;
+  }
+  h += '<div class="merge-grid">' +
+    '<div class="name-field"><label for="merge-source">' +
+    "Merge this player (source)</label>" +
+    '<select class="text-input" id="merge-source" ' +
+    'data-field="mergeSourceId">' +
+    options(ui.mergeSourceId, "Choose source player") +
+    "</select></div>" +
+    '<div class="name-field"><label for="merge-target">' +
+    "Into this player (target, kept)</label>" +
+    '<select class="text-input" id="merge-target" ' +
+    'data-field="mergeTargetId">' +
+    options(ui.mergeTargetId, "Choose target player") +
+    "</select></div></div>";
+  if (source && target && source.id === target.id) {
+    h += '<p class="err" role="alert">Choose two different ' +
+      "players to merge.</p>";
+  }
+  if (ui.mergeToolConfirm && ready) {
+    h += '<div class="delete-confirm" role="alert"><p>' +
+      "Merge " + esc(source.name) + " into " +
+      esc(target.name) + "?</p>" +
+      '<p class="small dim" style="margin:6px 0 0;' +
+      'font-weight:400">All stats, match history and archives ' +
+      "combine under " + esc(target.name) + ". \u201c" +
+      esc(source.name) + "\u201d will still find them, and " +
+      esc(source.name) + " is removed as a separate player. " +
+      "This can't be undone.</p>" +
+      '<div class="saved-actions">' +
+      '<button type="button" class="btn btn-wicket" ' +
+      'data-act="merge-tool-confirm">Yes, merge ' +
+      esc(source.name) + " into " + esc(target.name) +
+      "</button>" +
+      '<button type="button" class="btn btn-ghost" ' +
+      'data-act="merge-tool-cancel">Keep separate</button>' +
+      "</div></div>";
+  } else {
+    h += '<button type="button" class="btn btn-accent ' +
+      'btn-block" style="margin-top:12px" ' +
+      'data-act="merge-tool-ask"' +
+      (ready ? "" : " disabled") + ">Review merge</button>";
+  }
+  if (ui.mergeStatus) {
+    h += '<p class="small" role="status" ' +
+      'style="margin:10px 0 0;font-weight:700">' +
+      esc(ui.mergeStatus) + "</p>";
+  }
+  return h + "</section>";
+}
+/** Admin add-box duplicate prompt (Players screen). */
 function playersClaimHtml() {
   if (!ui.playersClaim) return "";
   var candidates = resolveClaimCandidates(
@@ -11421,33 +11785,30 @@ function playersClaimHtml() {
   if (!candidates.length) return "";
   var fullName = ui.playersClaim.name;
   return '<div class="delete-confirm" role="alert"><p>' +
-    "Is this you? " +
-    esc(candidates.map(function (player) {
-      return player.name;
-    }).join(" / ")) + "</p>" +
+    esc(duplicatePromptHeading(candidates)) + "</p>" +
     '<p class="small dim" style="margin:6px 0 0;font-weight:400">' +
-    esc(fullName) + " matches an existing player from earlier " +
-    "matches. Claim that entry and those matches count toward " +
-    esc(fullName) + "'s career stats — same player, just the " +
-    "full name.</p>" +
+    duplicatePromptBody(fullName, candidates) + "</p>" +
     '<div class="claim-actions">' +
     candidates.map(function (player) {
       return '<button type="button" class="btn btn-accent" ' +
         'data-act="player-add-claim" data-id="' +
-        esc(player.id) + '">Claim ' +
-        esc(claimCandidateLabel(player)) + "</button>";
+        esc(player.id) + '">Merge / claim ' +
+        esc(claimCandidateLabel(player)) +
+        " — same player</button>";
     }).join("") +
     '<button type="button" class="btn btn-ghost" ' +
-    'data-act="player-add-new">I\'m someone else — add ' +
-    esc(fullName) + " as a new player</button>" +
+    'data-act="player-add-change-name">Change name — ' +
+    "different person, edit name to distinguish</button>" +
     '<button type="button" class="btn btn-ghost" ' +
     'data-act="player-add-claim-cancel">Cancel</button>' +
     "</div></div>";
 }
-/** Scoring claim prompt: a sheet over whatever is on screen. It
-    must be answered (Claim / I'm someone else) so a full name
-    never silently becomes a duplicate; the match behind it is
-    already saved and scoring resumes exactly where it was. */
+/** Scoring duplicate prompt: a sheet over whatever is on
+    screen. It must be answered (Merge/claim, or Change name
+    and register under a distinguished name) so a matching
+    name never silently becomes a duplicate; the match behind
+    it is already saved and scoring resumes exactly where it
+    was. */
 function claimPromptHtml() {
   while (ui.claimQueue.length &&
       findRegistered(ui.claimQueue[0].name)) {
@@ -11458,37 +11819,58 @@ function claimPromptHtml() {
   var item = ui.claimQueue[0];
   var candidates = resolveClaimCandidates(item.candidateIds);
   var body = '<p class="small dim" style="margin:0">' +
-    "You entered <strong>" + esc(item.name) + "</strong>. " +
     (candidates.length
-      ? "We already have " +
-        esc(candidates.map(function (player) {
-          return player.name;
-        }).join(" / ")) +
-        " from earlier matches. Claim that entry and those " +
-        "matches count toward " + esc(item.name) +
-        "'s career stats — same player, just the full name."
-      : "The earlier entry it matched is no longer there, so " +
-        "add it as a new player.") + "</p>" +
+      ? duplicatePromptBody(item.name, candidates)
+      : "You entered <strong>" + esc(item.name) + "</strong>. " +
+        "The earlier entry it matched is no longer there, so " +
+        "change the name below to register this player.") +
+    "</p>" +
+    (item.error
+      ? '<p class="err" role="alert">' + esc(item.error) + "</p>"
+      : "") +
     '<div class="claim-actions">' +
     candidates.map(function (player) {
       return '<button type="button" class="btn btn-accent" ' +
         'data-act="claim-player" data-id="' + esc(player.id) +
-        '">Claim ' + esc(claimCandidateLabel(player)) +
-        " — that's me</button>";
-    }).join("") +
-    '<button type="button" class="btn btn-ghost" ' +
-    'data-act="claim-new">I\'m someone else — add ' +
-    esc(item.name) + " as a new player</button></div>" +
+        '">Merge / claim ' + esc(claimCandidateLabel(player)) +
+        " — same player</button>";
+    }).join("");
+  if (item.changeOpen) {
+    body += '<div class="name-field"><label for="claim-change-name">' +
+      "Distinguished name for this different person</label>" +
+      '<input type="text" class="text-input" ' +
+      'id="claim-change-name" name="player-x-claim-change" ' +
+      'data-field="claimQueue.0.changeName" value="' +
+      esc(item.changeName || item.name) + '" ' +
+      'placeholder="e.g. add a middle initial or full last name" ' +
+      'autocomplete="off" autocorrect="off" ' +
+      'autocapitalize="words" spellcheck="false" ' +
+      'enterkeyhint="done" data-lpignore="true" ' +
+      'data-1p-ignore="true">' +
+      '<p class="small dim" style="margin:4px 0 0">Edit the name ' +
+      "to distinguish them — add a middle name/initial or the " +
+      "full last name. A spelling tweak alone won't do it.</p>" +
+      "</div>" +
+      '<button type="button" class="btn btn-accent" ' +
+      'data-act="claim-change-submit">Register with this ' +
+      "distinguished name</button>" +
+      '<button type="button" class="btn btn-ghost" ' +
+      'data-act="claim-change-back">Back</button>';
+  } else {
+    body += '<button type="button" class="btn btn-ghost" ' +
+      'data-act="claim-change-name">Change name — ' +
+      "different person, edit name to distinguish</button>";
+  }
+  body += "</div>" +
     (ui.claimQueue.length > 1
       ? '<p class="small dim" style="text-align:center;' +
         'margin:10px 0 0">' + ui.claimQueue.length +
         " names to check</p>" : "");
   return '<div class="sheet-back" data-act="claim-backdrop">' +
     '<div class="sheet" role="dialog" aria-modal="true" ' +
-    'aria-label="Is this you?"><div class="sheet-head"><h2>' +
-    "Is this you?" +
-    (candidates.length === 1
-      ? " " + esc(candidates[0].name) : "") +
+    'aria-label="' + esc(duplicatePromptHeading(candidates)) +
+    '"><div class="sheet-head"><h2>' +
+    esc(duplicatePromptHeading(candidates)) +
     "</h2></div>" + body + "</div></div>";
 }
 
@@ -11511,6 +11893,7 @@ function registerHtml() {
     reg.claimCandidateIds = [];
   }
   if (typeof reg.claimedFrom !== "string") reg.claimedFrom = "";
+  if (typeof reg.enteredName !== "string") reg.enteredName = "";
   /* A half-filled form restored from before v2.44 has only the
      single full name — split it into first / last. */
   if (typeof reg.firstName !== "string" ||
@@ -11545,6 +11928,11 @@ function registerHtml() {
           esc(reg.claimedFrom) + " — those matches now count " +
           "toward your career stats as " + esc(reg.doneName) +
           ", and every match you play adds to them."
+        : reg.doneName && reg.enteredName &&
+          playerKey(reg.enteredName) !== playerKey(reg.doneName)
+        ? "Merged with existing " + esc(reg.doneName) +
+          " — no duplicate was added, and your stats and " +
+          "match history stay under " + esc(reg.doneName) + "."
         : reg.doneName
         ? "Your name will appear in the scorer's player list " +
           "from the next game, and every match you play adds " +
@@ -11569,18 +11957,12 @@ function registerHtml() {
       reg.claimCandidateIds);
     h += '<section class="card" style="margin-top:16px;' +
       'padding-top:16px;padding-bottom:16px">' +
-      '<h2 style="font-size:22px;margin:0">Is this you?' +
-      (claimCandidates.length === 1
-        ? " " + esc(claimCandidates[0].name) : "") + "</h2>" +
-      '<p class="small dim">You registered as <strong>' +
-      esc(regFullName(reg)) + "</strong>. We already " +
-      "have " + esc(claimCandidates.map(function (player) {
-        return player.name;
-      }).join(" / ")) + " from earlier matches. Claim that " +
-      "entry and those matches count toward your career " +
-      "stats — same player, just your full name. Your " +
-      "nickname and playing styles from the form are saved " +
-      "either way.</p>" +
+      '<h2 style="font-size:22px;margin:0">' +
+      esc(duplicatePromptHeading(claimCandidates)) + "</h2>" +
+      '<p class="small dim">' +
+      duplicatePromptBody(regFullName(reg), claimCandidates) +
+      " Your nickname and playing styles from the form are " +
+      "saved when you merge/claim.</p>" +
       (reg.error
         ? '<p class="err" role="alert">' + esc(reg.error) +
           "</p>" : "") +
@@ -11589,17 +11971,16 @@ function registerHtml() {
         return '<button type="button" class="btn btn-accent" ' +
           'data-act="register-claim" data-id="' +
           esc(player.id) + '"' +
-          (reg.submitting ? " disabled" : "") + ">Claim " +
+          (reg.submitting ? " disabled" : "") +
+          ">Merge / claim " +
           esc(claimCandidateLabel(player)) +
-          " — that's me</button>";
+          " — same player</button>";
       }).join("") +
       '<button type="button" class="btn btn-ghost" ' +
-      'data-act="register-claim-new"' +
+      'data-act="register-change-name"' +
       (reg.submitting ? " disabled" : "") +
-      ">I'm someone else — register me as a new player</button>" +
-      '<button type="button" class="btn btn-ghost" ' +
-      'data-act="register-claim-cancel">Back — edit my ' +
-      "details</button></div>" +
+      ">Change name — different person, edit name to " +
+      "distinguish</button></div>" +
       '<p class="small dim" style="margin:10px 0 0" ' +
       'role="status">' + esc(syncStatusText()) + "</p></section>";
   } else {
@@ -11697,25 +12078,38 @@ function submitRegistration() {
     var result = addRegisteredPlayer(reg.name, reg.nickname,
       reg.battingStyle, reg.bowlingStyle,
       { firstName: normPlayerName(reg.firstName),
-        lastName: normPlayerName(reg.lastName) });
+        lastName: normPlayerName(reg.lastName),
+        distinguishedFrom: reg.distinguishFrom || "",
+        allowSimilarIds: reg.distinguishCandidateIds || [] });
     if (result.error) {
       reg.error = result.error;
     } else if (result.duplicate) {
-      reg.duplicateName = result.duplicate.name;
+      reg.claimCandidateIds = [result.duplicate.id];
     } else if (result.claimCandidates) {
       reg.claimCandidateIds = result.claimCandidates.map(
         function (player) { return player.id; });
+      if (reg.distinguishFrom) {
+        reg.error = "That name still looks like existing " +
+          result.claimCandidates[0].name + " — merge/claim " +
+          "that player, or change the name more to distinguish " +
+          "a different person (add a middle name/initial or " +
+          "full last name, and change a taken nickname).";
+      }
     } else {
       reg.doneName = result.player.name;
+      reg.distinguishFrom = "";
+      reg.distinguishCandidateIds = [];
       ensureRegisterShortUrl();
     }
     render();
   });
 }
-/** Answer the registration claim prompt: claimId claims that
-    entry; null means "I'm someone else" (register as new). The
-    registry is re-read first so a claim/registration from
-    another phone is honoured, not overwritten. */
+/** Answer the registration duplicate prompt with Merge/claim.
+    (Change name returns to the form instead — see the
+    register-change-name action; there is no register-as-new
+    path for a matching name.) The registry is re-read first
+    so a claim/registration from another phone is honoured,
+    not overwritten. */
 function resolveRegistrationClaim(claimId) {
   var reg = ui.reg;
   if (!reg || reg.submitting) return;
@@ -11727,23 +12121,27 @@ function resolveRegistrationClaim(claimId) {
     reg.name = regFullName(reg);
     var result = addRegisteredPlayer(reg.name, reg.nickname,
       reg.battingStyle, reg.bowlingStyle,
-      claimId
-        ? { claimId: claimId,
-            firstName: normPlayerName(reg.firstName || ""),
-            lastName: normPlayerName(reg.lastName || "") }
-        : { skipClaim: true,
-            firstName: normPlayerName(reg.firstName || ""),
-            lastName: normPlayerName(reg.lastName || "") });
+      { claimId: claimId,
+        firstName: normPlayerName(reg.firstName || ""),
+        lastName: normPlayerName(reg.lastName || "") });
     if (result.error) {
       reg.error = result.error;
       reg.claimCandidateIds = [];
     } else if (result.duplicate) {
-      reg.duplicateName = result.duplicate.name;
-      reg.claimCandidateIds = [];
+      reg.claimCandidateIds = [result.duplicate.id];
+      reg.error = "That name is already registered as " +
+        result.duplicate.name + " — merge/claim that player, " +
+        "or change the name to distinguish a different person.";
+    } else if (result.claimCandidates) {
+      reg.claimCandidateIds = result.claimCandidates.map(
+        function (player) { return player.id; });
     } else {
       reg.doneName = result.player.name;
       reg.claimedFrom = result.previousName || "";
+      reg.enteredName = result.enteredName || reg.name;
       reg.claimCandidateIds = [];
+      reg.distinguishFrom = "";
+      reg.distinguishCandidateIds = [];
       ensureRegisterShortUrl();
     }
     render();
@@ -17865,6 +18263,16 @@ document.addEventListener("change", function (e) {
     }
     return;
   }
+  var selectField = e.target.getAttribute &&
+    e.target.getAttribute("data-field");
+  if (selectField === "mergeSourceId" ||
+      selectField === "mergeTargetId") {
+    setField(selectField, e.target.value);
+    ui.mergeToolConfirm = false;
+    ui.mergeStatus = "";
+    render();
+    return;
+  }
   var check = e.target.getAttribute && e.target.getAttribute("data-check");
   if (check) {
     setField(check, e.target.checked);
@@ -18682,14 +19090,22 @@ document.addEventListener("click", function (e) {
       }
       var addResult = addRegisteredPlayer(
         newFirst + " " + newLast, newNick, "", "",
-        { firstName: newFirst, lastName: newLast });
+        { firstName: newFirst, lastName: newLast,
+          distinguishedFrom: ui.playersDistinguish
+            ? ui.playersDistinguish.name : "",
+          allowSimilarIds: ui.playersDistinguish
+            ? ui.playersDistinguish.candidateIds : [] });
       if (addResult.error) {
         ui.playersStatus = addResult.error;
         ui.playersClaim = null;
       } else if (addResult.duplicate) {
-        ui.playersStatus = addResult.duplicate.name +
-          " is already registered — no duplicate added.";
-        ui.playersClaim = null;
+        ui.playersClaim = {
+          name: newFirst + " " + newLast,
+          firstName: newFirst, lastName: newLast,
+          nickname: newNick,
+          candidateIds: [addResult.duplicate.id],
+        };
+        ui.playersStatus = "";
       } else if (addResult.claimCandidates) {
         ui.playersClaim = {
           name: addResult.name,
@@ -18698,7 +19114,12 @@ document.addEventListener("click", function (e) {
           candidateIds: addResult.claimCandidates.map(
             function (player) { return player.id; }),
         };
-        ui.playersStatus = "";
+        ui.playersStatus = ui.playersDistinguish
+          ? "That name still looks like existing " +
+            addResult.claimCandidates[0].name +
+            " — merge/claim that player, or change the name " +
+            "more to distinguish a different person."
+          : "";
       } else {
         ui.playersStatus = "\u2713 " + addResult.player.name +
           " registered for Fun Cricket.";
@@ -18706,11 +19127,11 @@ document.addEventListener("click", function (e) {
         ui.newPlayerFirst = ""; ui.newPlayerLast = "";
         ui.newPlayerNickname = "";
         ui.playersClaim = null;
+        ui.playersDistinguish = null;
       }
       render(); break;
     }
-    case "player-add-claim":
-    case "player-add-new": {
+    case "player-add-claim": {
       if (!isAdminUnlocked()) {
         ui.playersClaim = null;
         ui.playersStatus = "🔐 Unlock admin to save players.";
@@ -18720,70 +19141,151 @@ document.addEventListener("click", function (e) {
       var claimAddResult = addRegisteredPlayer(
         ui.playersClaim.name,
         ui.playersClaim.nickname || "", "", "",
-        act === "player-add-claim"
-          ? { claimId: el.getAttribute("data-id"),
-              firstName: ui.playersClaim.firstName || "",
-              lastName: ui.playersClaim.lastName || "" }
-          : { skipClaim: true,
-              firstName: ui.playersClaim.firstName || "",
-              lastName: ui.playersClaim.lastName || "" });
+        { claimId: el.getAttribute("data-id"),
+          firstName: ui.playersClaim.firstName || "",
+          lastName: ui.playersClaim.lastName || "" });
       if (claimAddResult.error) {
         ui.playersStatus = claimAddResult.error;
       } else if (claimAddResult.duplicate) {
-        ui.playersStatus = claimAddResult.duplicate.name +
-          " is already registered — no duplicate added.";
+        ui.playersClaim.candidateIds =
+          [claimAddResult.duplicate.id];
+        ui.playersStatus = "That name is already registered " +
+          "as " + claimAddResult.duplicate.name +
+          " — merge/claim that player, or change the name " +
+          "to distinguish a different person.";
+        render(); break;
       } else if (claimAddResult.claimed) {
-        ui.playersStatus = "\u2713 " +
-          claimAddResult.previousName + " claimed as " +
-          claimAddResult.player.name +
-          " — earlier matches now count under the full name.";
+        ui.playersStatus = claimAddResult.keptExistingName
+          ? "\u2713 Merged with existing " +
+            claimAddResult.player.name +
+            " — no duplicate added; stats and history stay " +
+            "under that name."
+          : "\u2713 " + claimAddResult.previousName +
+            " claimed as " + claimAddResult.player.name +
+            " — earlier matches now count under the full name.";
         ui.newPlayerName = "";
         ui.newPlayerFirst = ""; ui.newPlayerLast = "";
         ui.newPlayerNickname = "";
-      } else {
-        ui.playersStatus = "\u2713 " +
-          claimAddResult.player.name +
-          " registered for Fun Cricket.";
-        ui.newPlayerName = "";
-        ui.newPlayerFirst = ""; ui.newPlayerLast = "";
-        ui.newPlayerNickname = "";
+        ui.playersDistinguish = null;
+      } else if (claimAddResult.claimCandidates) {
+        ui.playersClaim.candidateIds =
+          claimAddResult.claimCandidates.map(
+            function (player) { return player.id; });
+        render(); break;
       }
       ui.playersClaim = null;
       render(); break;
     }
+    case "player-add-change-name":
+      if (ui.playersClaim) {
+        ui.playersDistinguish = {
+          name: ui.playersClaim.name,
+          candidateIds: ui.playersClaim.candidateIds.slice(),
+        };
+        ui.playersStatus = "Different person? Edit the name " +
+          "above to distinguish them — add a middle " +
+          "name/initial or full last name, and change a taken " +
+          "nickname — then tap Add player again. No duplicate " +
+          "was added.";
+      }
+      ui.playersClaim = null; render(); break;
     case "player-add-claim-cancel":
       ui.playersClaim = null; render(); break;
-    /* scoring claim prompt (sheet over the match) */
+    /* scoring duplicate prompt (sheet over the match) */
     case "claim-backdrop":
-      break; // must choose Claim / I'm someone else
-    case "claim-player":
-    case "claim-new": {
+      break; // must choose Merge/claim or Change name
+    case "claim-change-name": {
+      var changeItem = ui.claimQueue[0];
+      if (changeItem) {
+        changeItem.changeOpen = true;
+        changeItem.changeName = changeItem.name;
+        changeItem.error = "";
+      }
+      saveLocal(); render(); break;
+    }
+    case "claim-change-back": {
+      var backItem = ui.claimQueue[0];
+      if (backItem) {
+        backItem.changeOpen = false;
+        backItem.error = "";
+      }
+      saveLocal(); render(); break;
+    }
+    case "claim-change-submit": {
+      var submitItem = ui.claimQueue[0];
+      if (!submitItem) { render(); break; }
+      var distinguishedName = normPlayerName(fieldDomValue(
+        "claimQueue.0.changeName", submitItem.changeName || ""));
+      var changeResult = addRegisteredPlayer(
+        distinguishedName, "", submitItem.battingStyle,
+        submitItem.bowlingStyle,
+        { distinguishedFrom: submitItem.name,
+          allowSimilarIds: submitItem.candidateIds,
+          aliasFrom: submitItem.name });
+      if (changeResult.error) {
+        submitItem.error = changeResult.error;
+      } else if (changeResult.duplicate) {
+        submitItem.candidateIds = [changeResult.duplicate.id];
+        submitItem.error = "That name is already registered " +
+          "as " + changeResult.duplicate.name +
+          " — merge/claim that player, or change the name " +
+          "more to distinguish a different person.";
+      } else if (changeResult.claimCandidates) {
+        submitItem.candidateIds =
+          changeResult.claimCandidates.map(
+            function (player) { return player.id; });
+        submitItem.error = "That name still looks like " +
+          "existing " + changeResult.claimCandidates[0].name +
+          " — merge/claim that player, or change the name " +
+          "more to distinguish a different person (add a " +
+          "middle name/initial or full last name).";
+      } else {
+        ui.claimQueue.shift();
+        showToast("\u2713 Added " + changeResult.player.name +
+          " to Fun Cricket players");
+        if (ui.playerDetailId ===
+            "name:" + playerKey(submitItem.name)) {
+          ui.playerDetailId = changeResult.player.id;
+          ui.renamePlayerName = changeResult.player.name;
+        }
+      }
+      saveLocal();
+      render(); break;
+    }
+    case "claim-player": {
       var claimItem = ui.claimQueue[0];
       if (!claimItem) { render(); break; }
       var claimResult = addRegisteredPlayer(claimItem.name,
         claimItem.nickname, claimItem.battingStyle,
         claimItem.bowlingStyle,
-        act === "claim-player"
-          ? { claimId: el.getAttribute("data-id") }
-          : { skipClaim: true });
-      ui.claimQueue.shift();
+        { claimId: el.getAttribute("data-id") });
       if (claimResult.error) {
-        showToast(claimResult.error);
-      } else if (claimResult.duplicate) {
-        showToast(claimResult.duplicate.name +
-          " is already registered — no duplicate added.");
-      } else if (claimResult.claimed) {
-        showToast("\u2713 " + claimResult.previousName +
-          " claimed as " + claimResult.player.name +
-          " — earlier matches now count under the full name.");
-        if (ui.playerDetailId ===
-            "name:" + playerKey(claimItem.name)) {
-          ui.playerDetailId = claimResult.player.id;
-          ui.renamePlayerName = claimResult.player.name;
-        }
-      } else {
-        showToast("\u2713 Added " + claimResult.player.name +
-          " to Fun Cricket players");
+        claimItem.error = claimResult.error;
+        saveLocal(); render(); break;
+      }
+      if (claimResult.duplicate) {
+        claimItem.candidateIds = [claimResult.duplicate.id];
+        claimItem.error = "That name is already registered " +
+          "as " + claimResult.duplicate.name +
+          " — merge/claim that player, or change the name " +
+          "to distinguish a different person.";
+        saveLocal(); render(); break;
+      }
+      if (claimResult.claimCandidates) {
+        claimItem.candidateIds =
+          claimResult.claimCandidates.map(
+            function (player) { return player.id; });
+        saveLocal(); render(); break;
+      }
+      ui.claimQueue.shift();
+      if (claimResult.claimed) {
+        showToast(claimResult.keptExistingName
+          ? "\u2713 Merged with existing " +
+            claimResult.player.name +
+            " — no duplicate added."
+          : "\u2713 " + claimResult.previousName +
+            " claimed as " + claimResult.player.name +
+            " — earlier matches now count under the full name.");
         if (ui.playerDetailId ===
             "name:" + playerKey(claimItem.name)) {
           ui.playerDetailId = claimResult.player.id;
@@ -18881,6 +19383,45 @@ document.addEventListener("click", function (e) {
       ui.mergeConfirmId = "";
       render(); break;
     }
+    case "merge-tool-ask": {
+      if (!isAdminUnlocked()) { render(); break; }
+      ui.mergeSourceId = fieldDomValue("mergeSourceId",
+        ui.mergeSourceId || "");
+      ui.mergeTargetId = fieldDomValue("mergeTargetId",
+        ui.mergeTargetId || "");
+      var askSource = registeredById(ui.mergeSourceId);
+      var askTarget = registeredById(ui.mergeTargetId);
+      ui.mergeToolConfirm = !!(askSource && askTarget &&
+        askSource.id !== askTarget.id);
+      ui.mergeStatus = ui.mergeToolConfirm ? ""
+        : "Choose two different players to merge.";
+      render(); break;
+    }
+    case "merge-tool-cancel":
+      ui.mergeToolConfirm = false; render(); break;
+    case "merge-tool-confirm": {
+      if (!isAdminUnlocked()) {
+        ui.mergeToolConfirm = false; render(); break;
+      }
+      var toolSource = registeredById(ui.mergeSourceId);
+      var toolTarget = registeredById(ui.mergeTargetId);
+      if (toolSource && toolTarget &&
+          toolSource.id !== toolTarget.id &&
+          mergeRegisteredPlayers(toolSource.id, toolTarget.id)) {
+        ui.mergeStatus = "\u2713 " + toolSource.name +
+          " merged into " + toolTarget.name +
+          " — stats, match history and archives combined; " +
+          "\u201c" + toolSource.name +
+          "\u201d still finds them.";
+        ui.playersStatus = ui.mergeStatus;
+        ui.mergeSourceId = ""; ui.mergeTargetId = "";
+      } else {
+        ui.mergeStatus =
+          "Those players could not be merged — pick again.";
+      }
+      ui.mergeToolConfirm = false;
+      render(); break;
+    }
     case "player-delete-ask":
       if (!isAdminUnlocked()) { render(); break; }
       ui.deletePlayerConfirm = true; render(); break;
@@ -18914,12 +19455,16 @@ document.addEventListener("click", function (e) {
       submitRegistration(); break;
     case "register-claim":
       resolveRegistrationClaim(el.getAttribute("data-id")); break;
-    case "register-claim-new":
-      resolveRegistrationClaim(null); break;
-    case "register-claim-cancel":
+    case "register-change-name":
       if (ui.reg) {
+        ui.reg.distinguishFrom = regFullName(ui.reg);
+        ui.reg.distinguishCandidateIds =
+          (ui.reg.claimCandidateIds || []).slice();
         ui.reg.claimCandidateIds = [];
-        ui.reg.error = "";
+        ui.reg.error = "Different person? Edit your name to " +
+          "distinguish yourself — add a middle name/initial " +
+          "or full last name, and change a taken nickname — " +
+          "then tap Register again. No duplicate was added.";
       }
       render(); break;
     case "register-another":
