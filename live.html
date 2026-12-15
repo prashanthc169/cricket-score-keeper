@@ -1572,7 +1572,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.37";
+  var APP_VERSION = "v1.38";
   var APP_VERSION_DATE = "Dec 15, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -1745,7 +1745,14 @@
      banner is shown instead of reloading in a loop. Tapping it
      retries with a fresh cache-buster; "Later" hides it until a
      still-newer version appears or the page is reopened. Once the
-     new copy loads, _upd/_cb are stripped from the URL. Runs only
+     new copy loads, _upd/_cb are stripped from the URL. The reload
+     also carries _fresh plus _seen=<newest match updatedAt this
+     copy had already shown>, so the new copy force-fetches the
+     score and refuses any cached response older than what was on
+     screen before the update — updating must never roll the match
+     back to old data. Cache Storage is cleared on the way out;
+     localStorage is deliberately left alone, so the views device
+     id and per-match counted flags survive the update. Runs only
      when this page really is live.html (the deployed viewer), so
      the same file previewed under another name never fetches or
      redirects. Any fetch failure (offline, 404) is silent — the
@@ -1755,6 +1762,25 @@
   var updateLastCheckAt = 0;
   var updateTargetVersion = null;    // newer version waiting, if any
   var updateDismissedVersion = null; // "Later" tapped for this version
+  var updateNavigating = false;      // one update reload at a time
+  /* Fresh-data floor for the match score (see the data loader):
+     latestDataUpdatedAtMs is the newest payload updatedAt accepted
+     on this page; freshDataFloorMs is the _seen value handed over
+     by the pre-update copy, i.e. the newest score already shown
+     before "Update now" was tapped. A response older than either
+     is a stale cache copy and is never displayed. The _seen floor
+     expires after 90s so a sheet that legitimately went backwards
+     (tab cleared and recreated) can't lock the page on
+     "Connecting…" forever; the displayed-data floor never expires,
+     so the score on screen can never regress. */
+  var latestDataUpdatedAtMs = null;
+  var seenParamMs = parseInt(queryParam("_seen") || "", 10);
+  var freshDataFloorMs = isFinite(seenParamMs) && seenParamMs > 0
+    ? seenParamMs : null;
+  var freshFloorUntil = freshDataFloorMs ? Date.now() + 90000 : 0;
+  var freshDataRetries = 0;
+  var arrivedViaUpdate = queryParam("_fresh") != null ||
+    freshDataFloorMs != null;
   var updateBannerEl = document.getElementById("updateBanner");
   var updateBannerTextEl = document.getElementById("updateBannerText");
   var updateBannerSubEl = document.getElementById("updateBannerSub");
@@ -1785,8 +1811,9 @@
       return /(^|\/)live\.html$/i.test(window.location.pathname || "");
     } catch (e) { return false; }
   }
-  /* Current query pairs minus the update bookkeeping (_upd/_cb),
-     kept raw so m/env and anything else survive the reload. */
+  /* Current query pairs minus the update bookkeeping
+     (_upd/_cb/_fresh/_seen), kept raw so m/env and anything else
+     survive the reload. */
   function preservedQueryPairs() {
     var pairs = [], raw = [];
     try { raw = (window.location.search || "").replace(/^\?/, "").split("&"); }
@@ -1794,15 +1821,26 @@
     for (var i = 0; i < raw.length; i++) {
       if (!raw[i]) continue;
       var key = raw[i].split("=")[0];
-      if (key === "_upd" || key === "_cb") continue;
+      if (key === "_upd" || key === "_cb" ||
+          key === "_fresh" || key === "_seen") continue;
       pairs.push(raw[i]);
     }
     return pairs;
   }
   function updateReloadUrl(target) {
     var pairs = preservedQueryPairs();
+    var stamp = Date.now();
     pairs.push("_upd=" + encodeURIComponent(target));
-    pairs.push("_cb=" + Date.now());
+    pairs.push("_cb=" + stamp);
+    /* _fresh tells the new copy to force-fetch the score instead
+       of trusting any cache; _seen hands over the newest match
+       updatedAt already shown here, so the new copy can reject a
+       stale cached response and keep fetching until the latest
+       data arrives. */
+    pairs.push("_fresh=" + stamp);
+    if (latestDataUpdatedAtMs) {
+      pairs.push("_seen=" + latestDataUpdatedAtMs);
+    }
     var hash = "";
     try { hash = window.location.hash || ""; } catch (e) { hash = ""; }
     return window.location.pathname + "?" + pairs.join("&") + hash;
@@ -1816,9 +1854,9 @@
     }
     if (updateBannerSubEl) {
       updateBannerSubEl.textContent = updating
-        ? "Loading the latest live viewer."
+        ? "Loading the latest version and the latest score."
         : "You're viewing " + APP_VERSION +
-          " — tap Update now to load the latest.";
+          " — tap Update now to load the latest version and score.";
     }
     if (updateNowBtnEl) updateNowBtnEl.hidden = !!updating;
     if (updateLaterBtnEl) updateLaterBtnEl.hidden = !!updating;
@@ -1828,12 +1866,43 @@
     if (updateBannerEl) updateBannerEl.hidden = true;
   }
   function goToLatest(target) {
-    if (!target) return;
+    if (!target || updateNavigating) return;
+    updateNavigating = true;
     updateTargetVersion = target;
     showUpdateBanner(target, true);
     var url = updateReloadUrl(target);
-    try { window.location.replace(url); }
-    catch (e) { window.location.href = url; }
+    var navigated = false;
+    function navigate() {
+      if (navigated) return;
+      navigated = true;
+      try { window.location.replace(url); }
+      catch (e) { window.location.href = url; }
+    }
+    /* Drop Cache Storage copies (a service worker / PWA cache can
+       otherwise hand the new page the old viewer or an old match
+       response) — but never localStorage: the views device id and
+       counted flags live there and must survive the update, so a
+       viewer is still counted once per match. The clear is raced
+       against a short timeout so a stuck cache can never block
+       the update itself. */
+    try {
+      if (window.caches && typeof caches.keys === "function") {
+        var cacheTimer = setTimeout(navigate, 700);
+        caches.keys().then(function (keys) {
+          return Promise.all(keys.map(function (key) {
+            return caches.delete(key);
+          }));
+        }).then(function () {
+          clearTimeout(cacheTimer);
+          navigate();
+        }, function () {
+          clearTimeout(cacheTimer);
+          navigate();
+        });
+        return;
+      }
+    } catch (e) { /* Cache Storage unavailable: reload anyway */ }
+    navigate();
   }
   function handleDeployedVersion(deployed) {
     if (!deployed || !versionIsNewer(deployed, APP_VERSION)) {
@@ -1874,7 +1943,8 @@
       updateInFlight = false;
       if (abortTimer) clearTimeout(abortTimer);
     }
-    fetch("live.html?ts=" + now, opts)
+    fetch("live.html?ts=" + now + "&cb=" +
+      Math.floor(Math.random() * 1e9), opts)
       .then(function (resp) {
         if (!resp || !resp.ok) throw new Error("update check failed");
         return resp.text();
@@ -1905,11 +1975,14 @@
       updateTargetVersion = pendingUpd;
       showUpdateBanner(pendingUpd, false);
     }
-    if (queryParam("_cb") != null ||
+    if (queryParam("_cb") != null || queryParam("_fresh") != null ||
+        queryParam("_seen") != null ||
         (pendingUpd && !versionIsNewer(pendingUpd, APP_VERSION))) {
-      // Strip the cache-buster always, and _upd once this copy is
-      // that version or newer (keep it while an update is pending,
-      // it is the no-loop guard). Match/env params stay untouched.
+      // Strip the cache-buster and the fresh-data handover always
+      // (both are already read into memory above), and _upd once
+      // this copy is that version or newer (keep it while an update
+      // is pending, it is the no-loop guard). Match/env params stay
+      // untouched.
       var cleanPairs = preservedQueryPairs();
       if (pendingUpd && versionIsNewer(pendingUpd, APP_VERSION)) {
         cleanPairs.push("_upd=" + encodeURIComponent(pendingUpd));
@@ -2554,8 +2627,55 @@
     }).join(" &amp; ");
   }
 
-  /* ---------- data loading: JSONP (fetch is CORS-blocked in Safari) ---------- */
-  function load() {
+  /* ---------- data loading: JSONP (fetch is CORS-blocked in Safari) ----------
+     Every request carries a unique cache-buster, and every response
+     is checked against the newest data already shown (or handed
+     over from the pre-update copy via _seen): a response with an
+     older updatedAt is a stale cache copy, so it is thrown away
+     and the latest data is fetched again straight away instead of
+     rolling the score backwards. Requests carry a sequence number
+     so a slow earlier response can never overwrite a newer one,
+     and a forced load (update reload, resume from background /
+     back-forward cache, back online) supersedes any request still
+     hanging from before. */
+  var loadSeq = 0;
+  var freshRetryTimer = null;
+
+  function payloadUpdatedAtMs(payload) {
+    if (!payload) return null;
+    var candidates = [payload.updatedAt, obj(payload.match).updatedAt];
+    var best = null;
+    for (var i = 0; i < candidates.length; i++) {
+      var v = candidates[i];
+      if (v == null || v === "") continue;
+      var ms = typeof v === "number" ? v : Date.parse(String(v));
+      if (isFinite(ms) && ms > 0) {
+        if (ms < 1e11) ms = ms * 1000; // epoch seconds vs milliseconds
+        if (best == null || ms > best) best = ms;
+      }
+    }
+    return best;
+  }
+  function dataFloorMs() {
+    var floor = latestDataUpdatedAtMs || 0;
+    if (freshDataFloorMs && Date.now() < freshFloorUntil &&
+        freshDataFloorMs > floor) {
+      floor = freshDataFloorMs;
+    }
+    return floor;
+  }
+  /* A stale response was rejected: keep what is on screen (or the
+     connecting state after an update reload) and fetch the latest
+     again in ~1.5s, a few times, before falling back to the
+     normal 10s poll — which keeps applying the same floor. */
+  function retryFreshSoon() {
+    freshDataRetries += 1;
+    if (freshDataRetries > 10) return;
+    clearTimeout(freshRetryTimer);
+    freshRetryTimer = setTimeout(function () { load(true); }, 1500);
+  }
+
+  function load(forceFresh) {
     if (MATCH_ID === "") {
       // Malformed match id in the URL: no such match, don't poll.
       state.data = null;
@@ -2563,7 +2683,12 @@
       render();
       return;
     }
-    if (inFlight) return;
+    if (inFlight && !forceFresh) return;
+    /* A forced load supersedes a request still in flight (it may
+       be hanging from before the page was backgrounded or frozen
+       in the back/forward cache): bumping the sequence makes its
+       late response a no-op. */
+    var seq = ++loadSeq;
     inFlight = true;
     var cb = "__cricketCb" + Date.now() + "_" + Math.floor(Math.random() * 1e9);
     var script = document.createElement("script");
@@ -2577,7 +2702,7 @@
       if (script.parentNode) script.parentNode.removeChild(script);
     }
     function finish(payload, failed) {
-      if (done) return;
+      if (done || seq !== loadSeq) return; // superseded: never apply
       done = true;
       inFlight = false;
       cleanup();
@@ -2589,9 +2714,6 @@
         render();
         return;
       }
-      state.stale = false;
-      state.lastOkAt = Date.now();
-      state.everLoaded = true;
       if (MATCH_ID && payload && payload.match) {
         // Verified against the live Sheet: gviz silently falls back to
         // the first tab when the named tab doesn't exist, so a missing
@@ -2603,6 +2725,39 @@
           : pm.matchId != null ? pm.matchId
           : payload.id != null ? payload.id : pm.id;
         if (pid == null || String(pid) !== MATCH_ID) payload = null;
+      }
+      /* Never load old data: if this response is older than the
+         newest score already shown — or, right after an update
+         reload, older than the score shown before updating — it
+         came from a cache. Discard it untouched (no render, no
+         view count, no effects) and fetch the latest again. An
+         empty response in that same post-update window is treated
+         the same way a few times, since a cached "no match" must
+         not hide a match that was live seconds ago; after those
+         retries an empty/ended sheet is accepted as real. */
+      var incomingMs = payloadUpdatedAtMs(payload);
+      var floorMs = dataFloorMs();
+      var isStaleCopy = floorMs > 0 && (
+        (incomingMs != null && incomingMs < floorMs) ||
+        (!payload && !state.data && freshDataFloorMs &&
+          Date.now() < freshFloorUntil && freshDataRetries < 6));
+      if (isStaleCopy) {
+        retryFreshSoon();
+        return;
+      }
+      state.stale = false;
+      state.lastOkAt = Date.now();
+      state.everLoaded = true;
+      freshDataRetries = 0;
+      if (incomingMs != null &&
+          (latestDataUpdatedAtMs == null ||
+            incomingMs > latestDataUpdatedAtMs)) {
+        latestDataUpdatedAtMs = incomingMs;
+      }
+      if (freshDataFloorMs && incomingMs != null &&
+          incomingMs >= freshDataFloorMs) {
+        freshDataFloorMs = null; // latest data reached: floor served
+        freshFloorUntil = 0;
       }
       if (!payload || payload.status === "ended" || !payload.match) {
         state.data = null;
@@ -2647,11 +2802,15 @@
       }
     };
     script.onerror = function () { finish(null, true); };
+    /* Unique URL on every request — timestamp, sequence and random
+       — so no browser, proxy or sheet cache can answer with a
+       previous copy of the match. */
     script.src =
       "https://docs.google.com/spreadsheets/d/" + SHEET_ID +
       "/gviz/tq?tqx=out:json;responseHandler:" + cb +
       "&headers=0&sheet=" + encodeURIComponent(SHEET_NAME) +
-      "&range=A1:A200&_=" + Date.now();
+      "&range=A1:A200&_=" + Date.now() + "-" + seq + "-" +
+      Math.floor(Math.random() * 1e9);
     document.head.appendChild(script);
   }
 
@@ -2659,8 +2818,18 @@
     clearTimeout(pollTimer);
     pollTimer = setTimeout(function () { load(); schedule(); }, POLL_MS);
   }
+  /* Resume paths always fetch the latest data fresh, superseding
+     anything left hanging: back from background, restored from
+     the back/forward cache (which would otherwise show the score
+     exactly as it was when the page was left), or back online. */
   document.addEventListener("visibilitychange", function () {
-    if (!document.hidden) { load(); schedule(); }
+    if (!document.hidden) { load(true); schedule(); }
+  });
+  window.addEventListener("pageshow", function (event) {
+    if (event && event.persisted) { load(true); schedule(); }
+  });
+  window.addEventListener("online", function () {
+    load(true); schedule();
   });
 
   /* ---------- view counter (👁 N views) ----------
@@ -2786,7 +2955,8 @@
     script.onerror = function () { finish(null, true); };
     script.src = "https://docs.google.com/spreadsheets/d/" + SHEET_ID +
       "/gviz/tq?tqx=out:json;responseHandler:" + cbName +
-      "&headers=0&sheet=views&range=A1:A200&_=" + Date.now();
+      "&headers=0&sheet=views&range=A1:A200&_=" + Date.now() + "-" +
+      Math.floor(Math.random() * 1e9);
     document.head.appendChild(script);
   }
   function viewsSessions(store, key) {
@@ -6562,7 +6732,10 @@
   paintSoundBtn();
 
   render();
-  load();
+  /* Straight after an update reload, force-fetch the latest score
+     (the _seen floor in the loader rejects anything older than
+     what was shown before updating). */
+  load(arrivedViaUpdate);
   schedule();
 })();
 </script>
