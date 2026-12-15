@@ -1311,6 +1311,26 @@ html.kb-open .sheet-wicket.wk-roomy .pick-chips{
   font-size:19px;font-weight:900;overflow-wrap:anywhere}
 .stat-cap{display:block;font-size:11px;font-weight:700;
   letter-spacing:.03em;color:var(--dim);margin-top:1px}
+/* Player card head: the player's name big and centred at the
+   top of the stats tile, share icon beside it (not up in the
+   topbar next to the Fun Cricket pill). */
+.player-card-head{display:flex;align-items:center;
+  justify-content:center;gap:10px;text-align:center;
+  padding:4px 0 2px}
+.player-card-name{font-family:var(--font-display);
+  font-size:clamp(28px,7vw,38px);font-weight:900;
+  line-height:1.15;min-width:0;overflow-wrap:anywhere}
+.player-card-nick{display:block;font-size:16px;font-weight:700;
+  color:var(--dim);margin-top:2px}
+.player-share-icon{flex-shrink:0;width:44px;height:44px;
+  min-height:44px;border-radius:999px;background:var(--sky);
+  color:#ffffff;display:flex;align-items:center;
+  justify-content:center}
+.player-share-icon:active{filter:brightness(.94)}
+.player-share-icon svg{width:22px;height:22px;display:block}
+.player-card-meta{text-align:center;margin:4px 0 0}
+.player-card-status{text-align:center;margin:8px 0 0;
+  font-weight:700}
 .players-wrap .action-row .btn,.register-wrap .action-row .btn,
 .players-card .action-row .btn{border-radius:var(--radius);
   padding-top:12px;padding-bottom:12px}
@@ -1549,7 +1569,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.41";
+var APP_VERSION = "v2.42";
 var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -10629,10 +10649,6 @@ function playerDetailHtml(c) {
     '<button type="button" class="icon-btn" data-act="player-back" ' +
     'aria-label="Back to all players">←</button>' +
     brandHomeHtml(null, "brand-pill") +
-    "<h1>" + esc(c.name) +
-    (p && p.nickname && playerKey(p.nickname) !== playerKey(c.name)
-      ? ' <span class="dim" style="font-size:15px">“' +
-        esc(p.nickname) + "”</span>" : "") + "</h1>" +
     ppeRibbonHtml() + "</div>";
   var meta = [];
   if (p && p.battingStyle) meta.push(p.battingStyle);
@@ -10644,17 +10660,27 @@ function playerDetailHtml(c) {
       }));
   }
   if (!p) meta.push("in match archives, not yet registered");
-  h += '<p class="small dim" style="margin:4px 0 0">' +
-    esc(meta.join(" · ")) + "</p>" +
-    '<div class="action-row">' +
-    '<button type="button" class="btn btn-sky" ' +
+  /* Name big and centred inside the stats tile below, with
+     the share player card icon beside it. */
+  var playerHead = '<div class="player-card-head">' +
+    '<h1 class="player-card-name">' + esc(c.name) +
+    (p && p.nickname && playerKey(p.nickname) !== playerKey(c.name)
+      ? '<span class="player-card-nick">“' +
+        esc(p.nickname) + "”</span>" : "") + "</h1>" +
+    '<button type="button" class="player-share-icon" ' +
     'data-act="player-share-card" data-id="' + esc(c.key) +
     '" aria-label="Share ' + esc(c.name) +
-    ' player card as an image">📤 Share player card</button>' +
-    "</div>" +
+    ' player card as an image" title="Share player card">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="2.2" stroke-linecap="round" ' +
+    'stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M12 15V4"/><path d="M7.5 8 12 3.5 16.5 8"/>' +
+    '<path d="M5 12.5V19a1.5 1.5 0 0 0 1.5 1.5h11' +
+    'A1.5 1.5 0 0 0 19 19v-6.5"/></svg></button></div>' +
+    '<p class="small dim player-card-meta">' +
+    esc(meta.join(" · ")) + "</p>" +
     (ui.playerShareStatus
-      ? '<p class="small" role="status" ' +
-        'style="margin:8px 0 0;font-weight:700">' +
+      ? '<p class="small player-card-status" role="status">' +
         esc(ui.playerShareStatus) + "</p>" : "");
   var tiles = [
     ["Matches", c.matches], ["Won", c.wins],
@@ -10670,8 +10696,9 @@ function playerDetailHtml(c) {
     ["Catches", c.catches + c.stumpings],
     ["Run-outs", c.runOuts],
   ];
-  h += '<section class="card" style="margin-top:14px;padding-top:14px;' +
-    'padding-bottom:14px"><div class="stat-tiles">' +
+  h += '<section class="card" style="margin-top:14px;padding-top:16px;' +
+    'padding-bottom:14px">' + playerHead +
+    '<div class="stat-tiles" style="margin-top:14px">' +
     tiles.map(function (t) {
       return '<div class="stat-tile"><span class="stat-val tnum">' +
         esc(String(t[1])) + '</span><span class="stat-cap">' +
