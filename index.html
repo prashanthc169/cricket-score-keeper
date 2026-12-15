@@ -1569,7 +1569,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.42";
+var APP_VERSION = "v2.43";
 var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -10275,10 +10275,11 @@ function careerLine(c) {
 }
 /* -------------------------------------- player card share image
    Canvas-generated PNG (1080x1350, 4:5 — fills a WhatsApp
-   message nicely), no external libraries. Native share sheet
-   with the image file where supported (iPhone Safari, Android,
-   desktop Chrome); otherwise the PNG downloads and the stats
-   text is copied ready to paste alongside it. The blob is built
+   message nicely), no external libraries, drawn in the app's
+   light blue & white theme: pale blue ground, white card,
+   navy type, pale blue stat tiles. Shared as the image only —
+   no text or title alongside it; where file sharing isn't
+   supported the PNG simply downloads. The blob is built
    synchronously from a data URL so navigator.share stays inside
    the tap's user activation on iOS. */
 
@@ -10303,18 +10304,6 @@ function playerCardStats(c) {
       ["4s / 6s", c.fours + " / " + c.sixes],
     ],
   };
-}
-function playerCardText(c) {
-  var avg = careerAverages(c);
-  return "🏏 " + c.name + " — Fun Cricket career stats: " +
-    c.matches + " matches, " + c.runs + " runs (avg " +
-    fmtStat(avg.average, 1) + ", SR " +
-    fmtStat(avg.strikeRate, 0) + ", HS " + avg.hsText + "), " +
-    c.wickets + " wickets (econ " + fmtStat(avg.economy, 2) +
-    ", best " + avg.best + "), " +
-    (c.catches + c.stumpings) + " catches, " + c.motm +
-    "× Man of the Match, " + c.wins + " wins. " +
-    "redmondfuncricket.com";
 }
 function canvasRoundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -10341,103 +10330,110 @@ function canvasWrapText(ctx, text, maxWidth) {
   return lines.length ? lines : [String(text)];
 }
 function buildPlayerCardCanvas(c) {
-  var W = 1080, H = 1350, M = 64, CW = W - M * 2;
+  var W = 1080, H = 1350;
   var canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   var ctx = canvas.getContext("2d");
-  var SKY = "#0a5fd0", WHITE = "#0a2a52";
-  var DIM = "rgba(10,42,82,0.66)";
+  /* App theme (v2.35 light blue & white), same values as :root. */
+  var BG = "#eaf2fb", SURFACE = "#ffffff", SURFACE2 = "#eef4fb";
+  var NAVY = "#0a2a52", DIM = "#5b748f", BORDER = "#d7e4f2";
   var FONT = '"Archivo",system-ui,-apple-system,' +
     '"Segoe UI",Roboto,sans-serif';
-  /* Deep-navy background with a boundary ring. */
-  var grad = ctx.createLinearGradient(0, 0, W, H);
+  /* Body ground: the app's pale blue gradient. */
+  var grad = ctx.createLinearGradient(0, 0, 0, H);
   grad.addColorStop(0, "#f4f8fd");
-  grad.addColorStop(0.55, "#eaf2fb");
-  grad.addColorStop(1, "#dcebf9");
+  grad.addColorStop(0.45, BG);
+  grad.addColorStop(1, BG);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
-  ctx.save();
-  ctx.strokeStyle = "rgba(10,95,208,0.14)";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(W - 90, 120, 330, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(W - 90, 120, 235, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-  /* Sky frame. */
-  ctx.strokeStyle = SKY;
-  ctx.lineWidth = 4;
-  canvasRoundRect(ctx, 28, 28, W - 56, H - 56, 36);
-  ctx.stroke();
-  ctx.strokeStyle = "rgba(10,95,208,0.25)";
-  ctx.lineWidth = 1.5;
-  canvasRoundRect(ctx, 42, 42, W - 84, H - 84, 28);
-  ctx.stroke();
   ctx.textBaseline = "alphabetic";
-  /* Header. */
-  ctx.fillStyle = WHITE;
-  ctx.font = "900 46px " + FONT;
+  /* Brand pill, like the player screen's topbar. */
+  ctx.font = "800 40px " + FONT;
+  var brand = "🏏 Fun Cricket";
+  var pillW = ctx.measureText(brand).width + 60;
+  ctx.save();
+  ctx.shadowColor = "rgba(10,62,120,0.10)";
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 6;
+  ctx.fillStyle = SURFACE;
+  canvasRoundRect(ctx, 48, 52, pillW, 76, 38);
+  ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = BORDER;
+  ctx.lineWidth = 3;
+  canvasRoundRect(ctx, 48, 52, pillW, 76, 38);
+  ctx.stroke();
+  ctx.fillStyle = NAVY;
   ctx.textAlign = "left";
-  ctx.fillText("🏏 FUN CRICKET", M, 112);
-  ctx.fillStyle = SKY;
-  ctx.font = "700 30px " + FONT;
+  ctx.fillText(brand, 78, 104);
+  ctx.fillStyle = DIM;
+  ctx.font = "600 30px " + FONT;
   ctx.textAlign = "right";
-  ctx.fillText("redmondfuncricket.com", W - M, 112);
-  ctx.fillStyle = SKY;
-  ctx.fillRect(M, 138, CW, 4);
-  /* Player identity. */
-  ctx.textAlign = "left";
-  ctx.fillStyle = SKY;
-  ctx.font = "800 30px " + FONT;
-  ctx.fillText("P L A Y E R   C A R D", M, 196);
+  ctx.fillText("redmondfuncricket.com", W - 48, 102);
+  /* White card, like the player screen's stats tile. */
+  var cardX = 48, cardY = 160, cardW = W - 96, cardH = 1050;
+  ctx.save();
+  ctx.shadowColor = "rgba(10,62,120,0.12)";
+  ctx.shadowBlur = 64;
+  ctx.shadowOffsetY = 16;
+  ctx.fillStyle = SURFACE;
+  canvasRoundRect(ctx, cardX, cardY, cardW, cardH, 54);
+  ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = BORDER;
+  ctx.lineWidth = 3;
+  canvasRoundRect(ctx, cardX, cardY, cardW, cardH, 54);
+  ctx.stroke();
+  var M = 104, CW = W - M * 2;
+  /* Player identity, centred like the on-screen card head. */
+  var player = c.player;
+  var nick = player && player.nickname &&
+    playerKey(player.nickname) !== playerKey(c.name)
+    ? player.nickname : "";
+  var styles = player
+    ? [player.battingStyle, player.bowlingStyle]
+        .filter(Boolean).join("  ·  ")
+    : "";
   var nameSize = 62, nameLines = [c.name];
-  [96, 84, 72, 62].forEach(function (size) {
+  [92, 80, 70, 62].forEach(function (size) {
     if (nameSize !== 62 && nameLines.length <= 2) return;
     ctx.font = "900 " + size + "px " + FONT;
     var lines = canvasWrapText(ctx, c.name, CW);
     if (lines.length <= 2 || size === 62) {
       nameSize = size;
-      nameLines = lines;
+      nameLines = lines.slice(0, 2);
     }
   });
+  var heroY = 580;
+  var blockH = nameLines.length * nameSize * 1.12 +
+    (nick ? 60 : 0) + 54;
+  var y = cardY + 44 +
+    Math.max(0, (heroY - 36 - cardY - 44 - blockH) / 2);
+  ctx.textAlign = "center";
   ctx.font = "900 " + nameSize + "px " + FONT;
-  ctx.fillStyle = WHITE;
-  var y = 196 + nameSize + 18;
-  nameLines.slice(0, 3).forEach(function (line) {
-    ctx.fillText(line, M, y);
-    y += nameSize * 1.08;
+  ctx.fillStyle = NAVY;
+  nameLines.forEach(function (line) {
+    y += nameSize * 1.12;
+    ctx.fillText(line, W / 2, y - nameSize * 0.2);
   });
-  y += 6;
-  var player = c.player;
-  if (player && player.nickname &&
-      playerKey(player.nickname) !== playerKey(c.name)) {
-    ctx.fillStyle = SKY;
-    ctx.font = "800 42px " + FONT;
-    ctx.fillText("\u201c" + player.nickname + "\u201d", M, y + 34);
-    y += 58;
+  if (nick) {
+    y += 60;
+    ctx.fillStyle = DIM;
+    ctx.font = "700 42px " + FONT;
+    ctx.fillText("“" + nick + "”", W / 2, y - 8);
   }
-  var styles = player
-    ? [player.battingStyle, player.bowlingStyle]
-        .filter(Boolean).join("  \u00b7  ")
-    : "";
+  y += 54;
   ctx.fillStyle = DIM;
   ctx.font = "600 34px " + FONT;
-  ctx.fillText(styles || "Fun Cricket player", M, y + 36);
-  /* Stat tiles. */
+  ctx.fillText(styles || "Fun Cricket player", W / 2, y - 8);
+  /* Stat tiles: pale blue, value over caption, as on screen. */
   var stats = playerCardStats(c);
   function tile(x, tileY, w, h, label, value, valueSize) {
-    ctx.fillStyle = "#ffffff";
-    canvasRoundRect(ctx, x, tileY, w, h, 22);
+    ctx.fillStyle = SURFACE2;
+    canvasRoundRect(ctx, x, tileY, w, h, 34);
     ctx.fill();
-    ctx.fillStyle = SKY;
-    ctx.fillRect(x + 22, tileY, w - 44, 5);
     ctx.textAlign = "center";
-    ctx.fillStyle = DIM;
-    ctx.font = "800 25px " + FONT;
-    ctx.fillText(label.toUpperCase(), x + w / 2, tileY + 52);
     var size = valueSize;
     ctx.font = "900 " + size + "px " + FONT;
     while (size > 30 &&
@@ -10445,40 +10441,43 @@ function buildPlayerCardCanvas(c) {
       size -= 4;
       ctx.font = "900 " + size + "px " + FONT;
     }
-    ctx.fillStyle = WHITE;
-    ctx.fillText(value, x + w / 2, tileY + h - 34);
+    var valueY = tileY + (h - size - 36) / 2 + size * 0.82;
+    ctx.fillStyle = NAVY;
+    ctx.fillText(value, x + w / 2, valueY);
+    ctx.fillStyle = DIM;
+    ctx.font = "700 26px " + FONT;
+    ctx.fillText(label, x + w / 2, valueY + 38);
     ctx.textAlign = "left";
   }
-  var heroY = 540, heroH = 156, gap = 20;
+  var heroH = 160, gap = 18;
   var heroW = (CW - gap * 3) / 4;
   stats.hero.forEach(function (stat, i) {
     tile(M + i * (heroW + gap), heroY, heroW, heroH,
-      stat[0], stat[1], 74);
+      stat[0], stat[1], 72);
   });
-  ctx.fillStyle = SKY;
-  ctx.font = "800 30px " + FONT;
-  ctx.fillText("C A R E E R   S T A T S", M, heroY + heroH + 58);
-  var gridY = heroY + heroH + 82, gridH = 128;
+  ctx.fillStyle = NAVY;
+  ctx.font = "800 34px " + FONT;
+  ctx.fillText("Career stats", M, heroY + heroH + 54);
+  var gridY = heroY + heroH + 78, gridH = 104;
   var gridW = (CW - gap * 2) / 3;
   stats.grid.forEach(function (stat, i) {
     var col = i % 3, row = Math.floor(i / 3);
     tile(M + col * (gridW + gap),
-      gridY + row * (gridH + 18), gridW, gridH,
-      stat[0], stat[1], 56);
+      gridY + row * (gridH + 16), gridW, gridH,
+      stat[0], stat[1], 48);
   });
-  /* Footer. */
-  var footY = gridY + 3 * gridH + 2 * 18 + 62;
+  /* Footer under the card, on the pale blue ground. */
   ctx.textAlign = "center";
-  ctx.fillStyle = WHITE;
-  ctx.font = "italic 700 31px " + FONT;
+  ctx.fillStyle = NAVY;
+  ctx.font = "italic 700 30px " + FONT;
   ctx.fillText("Created for the love of cricket — and the " +
-    "bragging rights that follow.", W / 2, footY);
+    "bragging rights that follow.", W / 2, cardY + cardH + 62);
   ctx.fillStyle = DIM;
   ctx.font = "600 27px " + FONT;
-  ctx.fillText("Fun Cricket \u00b7 " + appVersionText() +
-    " \u00b7 " + new Date().toLocaleDateString([], {
+  ctx.fillText("Fun Cricket · " + appVersionText() +
+    " · " + new Date().toLocaleDateString([], {
       day: "numeric", month: "short", year: "numeric",
-    }), W / 2, footY + 46);
+    }), W / 2, cardY + cardH + 106);
   ctx.textAlign = "left";
   return canvas;
 }
@@ -10515,20 +10514,15 @@ function sharePlayerCard(c) {
     return;
   }
   var filename = playerCardFilename(c);
-  var text = playerCardText(c);
   var file = null;
   try {
     file = new File([blob], filename, { type: "image/png" });
   } catch (e) { file = null; }
   function fallback() {
     downloadPlayerCard(blob, filename);
-    copyText(text).then(function () {
-      ui.playerShareStatus = "Player card image downloaded " +
-        "and stats copied — attach the image in WhatsApp and " +
-        "paste the stats.";
-      showToast("📤 Player card downloaded — stats copied.");
-      render();
-    });
+    ui.playerShareStatus = "Player card image downloaded.";
+    showToast("📤 Player card downloaded.");
+    render();
   }
   var canShareFile = false;
   try {
@@ -10537,11 +10531,8 @@ function sharePlayerCard(c) {
       navigator.canShare({ files: [file] }));
   } catch (e) { canShareFile = false; }
   if (canShareFile) {
-    navigator.share({
-      title: c.name + " — Fun Cricket player card",
-      text: text,
-      files: [file],
-    }).then(function () {
+    /* Image only — no text or title alongside it. */
+    navigator.share({ files: [file] }).then(function () {
       ui.playerShareStatus = "Player card shared.";
       render();
     }).catch(function (err) {
