@@ -552,6 +552,27 @@
   }
   .sound-toggle[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#ffffff}
   .sound-toggle:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  /* Update banner: shown only when a newer live viewer is deployed
+     but this copy (home-screen / browser cache) is still the old
+     one and the one automatic reload didn't pick it up. In normal
+     flow under the top bar, so it never covers the score. */
+  .update-banner{
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+    margin:10px 0 4px;padding:12px 14px;border-radius:14px;
+    background:#0a2a5e;color:#ffffff;box-shadow:var(--shadow);
+  }
+  .update-banner[hidden]{display:none}
+  .update-banner-text{flex:1 1 220px;min-width:0;font-weight:750;font-size:15px;line-height:1.4}
+  .update-banner-text .update-sub{display:block;font-weight:600;font-size:13px;color:#bcd9fb}
+  .update-now,.update-later{
+    flex:none;appearance:none;cursor:pointer;font:inherit;font-weight:850;font-size:14.5px;
+    min-height:44px;padding:10px 18px;border-radius:999px;
+  }
+  .update-now{background:#ffffff;border:1.5px solid #ffffff;color:#0a2a5e}
+  .update-now:hover{background:#dbeafe}
+  .update-later{background:transparent;border:1.5px solid rgba(255,255,255,.65);color:#ffffff}
+  .update-later:hover{background:rgba(255,255,255,.14)}
+  .update-now:focus-visible,.update-later:focus-visible{outline:3px solid #7db3f5;outline-offset:2px}
   .fx-toss .fx-flash,.fx-result .fx-flash{
     background:radial-gradient(circle at 50% 42%,rgba(11,99,229,.58),rgba(11,99,229,.16) 48%,transparent 70%);
   }
@@ -1301,6 +1322,12 @@
     <button type="button" class="sound-toggle" id="soundToggle" aria-pressed="false"
       aria-label="Enable loud crowd cheering and match event sounds: coin toss, boundaries, wickets and the result">🔊 Enable sound</button>
   </div>
+  <div id="updateBanner" class="update-banner" role="status" hidden>
+    <div class="update-banner-text"><span id="updateBannerText"></span>
+      <span class="update-sub" id="updateBannerSub"></span></div>
+    <button type="button" class="update-now" id="updateNowBtn">Update now</button>
+    <button type="button" class="update-later" id="updateLaterBtn">Later</button>
+  </div>
   <main id="app" aria-live="polite"></main>
   <footer id="siteFooter" class="site-footer"></footer>
 </div>
@@ -1353,7 +1380,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.28";
+  var APP_VERSION = "v1.29";
   var APP_VERSION_DATE = "Dec 14, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -1496,6 +1523,205 @@
     });
   }
   paintEnvChrome();
+
+  /* ---------- update check: never sit on a stale cached copy ----------
+     Home-screen icons and browsers can keep serving an old live.html
+     long after a new one is deployed, even across close/open. So on
+     every load/refresh and every resume (back from background or
+     the back/forward cache) fetch live.html fresh — cache-busting
+     ts plus no-store — and compare its version with this copy's.
+     A newer deployed version reloads ONCE to a cache-busted URL
+     (match/env params preserved). That reload carries
+     _upd=<new version>: if it still lands on the old copy, _upd
+     proves the automatic reload already ran, so an "Update now"
+     banner is shown instead of reloading in a loop. Tapping it
+     retries with a fresh cache-buster; "Later" hides it until a
+     still-newer version appears or the page is reopened. Once the
+     new copy loads, _upd/_cb are stripped from the URL. Runs only
+     when this page really is live.html (the deployed viewer), so
+     the same file previewed under another name never fetches or
+     redirects. Any fetch failure (offline, 404) is silent — the
+     match keeps showing and the next resume checks again. */
+  /* update-check:start */
+  var updateInFlight = false;
+  var updateLastCheckAt = 0;
+  var updateTargetVersion = null;    // newer version waiting, if any
+  var updateDismissedVersion = null; // "Later" tapped for this version
+  var updateBannerEl = document.getElementById("updateBanner");
+  var updateBannerTextEl = document.getElementById("updateBannerText");
+  var updateBannerSubEl = document.getElementById("updateBannerSub");
+  var updateNowBtnEl = document.getElementById("updateNowBtn");
+  var updateLaterBtnEl = document.getElementById("updateLaterBtn");
+
+  function versionParts(v) {
+    var bits = String(v || "").replace(/^v/i, "").split(".");
+    var parts = [];
+    for (var i = 0; i < bits.length; i++) {
+      var n = parseInt(bits[i], 10);
+      if (!isFinite(n)) return null;
+      parts.push(n);
+    }
+    return parts.length ? parts : null;
+  }
+  function versionIsNewer(candidate, current) {
+    var a = versionParts(candidate), b = versionParts(current);
+    if (!a || !b) return false;
+    for (var i = 0; i < Math.max(a.length, b.length); i++) {
+      var x = a[i] || 0, y = b[i] || 0;
+      if (x !== y) return x > y;
+    }
+    return false;
+  }
+  function isLiveViewerPage() {
+    try {
+      return /(^|\/)live\.html$/i.test(window.location.pathname || "");
+    } catch (e) { return false; }
+  }
+  /* Current query pairs minus the update bookkeeping (_upd/_cb),
+     kept raw so m/env and anything else survive the reload. */
+  function preservedQueryPairs() {
+    var pairs = [], raw = [];
+    try { raw = (window.location.search || "").replace(/^\?/, "").split("&"); }
+    catch (e) { raw = []; }
+    for (var i = 0; i < raw.length; i++) {
+      if (!raw[i]) continue;
+      var key = raw[i].split("=")[0];
+      if (key === "_upd" || key === "_cb") continue;
+      pairs.push(raw[i]);
+    }
+    return pairs;
+  }
+  function updateReloadUrl(target) {
+    var pairs = preservedQueryPairs();
+    pairs.push("_upd=" + encodeURIComponent(target));
+    pairs.push("_cb=" + Date.now());
+    var hash = "";
+    try { hash = window.location.hash || ""; } catch (e) { hash = ""; }
+    return window.location.pathname + "?" + pairs.join("&") + hash;
+  }
+  function showUpdateBanner(target, updating) {
+    if (!updateBannerEl) return;
+    if (updateBannerTextEl) {
+      updateBannerTextEl.textContent = updating
+        ? "Updating to " + target + "…"
+        : "A new version (" + target + ") is available.";
+    }
+    if (updateBannerSubEl) {
+      updateBannerSubEl.textContent = updating
+        ? "Loading the latest live viewer."
+        : "You're viewing " + APP_VERSION +
+          " — tap Update now to load the latest.";
+    }
+    if (updateNowBtnEl) updateNowBtnEl.hidden = !!updating;
+    if (updateLaterBtnEl) updateLaterBtnEl.hidden = !!updating;
+    updateBannerEl.hidden = false;
+  }
+  function hideUpdateBanner() {
+    if (updateBannerEl) updateBannerEl.hidden = true;
+  }
+  function goToLatest(target) {
+    if (!target) return;
+    updateTargetVersion = target;
+    showUpdateBanner(target, true);
+    var url = updateReloadUrl(target);
+    try { window.location.replace(url); }
+    catch (e) { window.location.href = url; }
+  }
+  function handleDeployedVersion(deployed) {
+    if (!deployed || !versionIsNewer(deployed, APP_VERSION)) {
+      // Up to date (or the fetch saw an older copy): nothing to do.
+      updateTargetVersion = null;
+      hideUpdateBanner();
+      return;
+    }
+    updateTargetVersion = deployed;
+    if (queryParam("_upd") !== deployed) {
+      goToLatest(deployed); // first sighting: reload once, automatically
+    } else if (updateDismissedVersion !== deployed) {
+      // The automatic reload already ran and the cache still served
+      // this old copy — offer the manual retry, never loop.
+      showUpdateBanner(deployed, false);
+    }
+  }
+  function checkForUpdate(force) {
+    if (!isLiveViewerPage() || typeof fetch !== "function") return;
+    var now = Date.now();
+    if (updateInFlight) return;
+    // One resume fires visibilitychange + pageshow + focus together;
+    // the short cooldown collapses those into a single fetch, while
+    // every separate load/refresh/resume still checks.
+    if (!force && now - updateLastCheckAt < 3000) return;
+    updateInFlight = true;
+    updateLastCheckAt = now;
+    var opts = { cache: "no-store", credentials: "same-origin" };
+    var abortTimer = null;
+    if (typeof AbortController === "function") {
+      var controller = new AbortController();
+      opts.signal = controller.signal;
+      abortTimer = setTimeout(function () {
+        try { controller.abort(); } catch (e) { /* noop */ }
+      }, 8000);
+    }
+    function settled() {
+      updateInFlight = false;
+      if (abortTimer) clearTimeout(abortTimer);
+    }
+    fetch("live.html?ts=" + now, opts)
+      .then(function (resp) {
+        if (!resp || !resp.ok) throw new Error("update check failed");
+        return resp.text();
+      })
+      .then(function (text) {
+        settled();
+        var m = /APP_VERSION\s*=\s*"(v[0-9]+(?:\.[0-9]+)*)"/.exec(text || "");
+        handleDeployedVersion(m ? m[1] : null);
+      })
+      .catch(function () { settled(); /* offline etc: retry next resume */ });
+  }
+  if (updateNowBtnEl) {
+    updateNowBtnEl.addEventListener("click", function () {
+      goToLatest(updateTargetVersion || queryParam("_upd"));
+    });
+  }
+  if (updateLaterBtnEl) {
+    updateLaterBtnEl.addEventListener("click", function () {
+      updateDismissedVersion = updateTargetVersion;
+      hideUpdateBanner();
+    });
+  }
+  if (isLiveViewerPage()) {
+    var pendingUpd = queryParam("_upd");
+    if (pendingUpd && versionIsNewer(pendingUpd, APP_VERSION)) {
+      // Landed here from the automatic reload but still on the old
+      // copy: show the banner straight away, fetch confirms below.
+      updateTargetVersion = pendingUpd;
+      showUpdateBanner(pendingUpd, false);
+    }
+    if (queryParam("_cb") != null ||
+        (pendingUpd && !versionIsNewer(pendingUpd, APP_VERSION))) {
+      // Strip the cache-buster always, and _upd once this copy is
+      // that version or newer (keep it while an update is pending,
+      // it is the no-loop guard). Match/env params stay untouched.
+      var cleanPairs = preservedQueryPairs();
+      if (pendingUpd && versionIsNewer(pendingUpd, APP_VERSION)) {
+        cleanPairs.push("_upd=" + encodeURIComponent(pendingUpd));
+      }
+      var cleanHash = "";
+      try { cleanHash = window.location.hash || ""; } catch (e) { cleanHash = ""; }
+      try {
+        history.replaceState(null, "",
+          window.location.pathname +
+          (cleanPairs.length ? "?" + cleanPairs.join("&") : "") + cleanHash);
+      } catch (e) { /* sandboxed preview: URL stays as-is */ }
+    }
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) checkForUpdate(false);
+    });
+    window.addEventListener("pageshow", function () { checkForUpdate(false); });
+    window.addEventListener("focus", function () { checkForUpdate(false); });
+    checkForUpdate(true); // every load / refresh / home-screen open
+  }
+  /* update-check:end */
   var POLL_MS = 10000;
   var TIMEOUT_MS = 8000;
 
