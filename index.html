@@ -450,9 +450,11 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
 .chip-wrap{display:inline-flex;align-items:center}
 .retire-x{padding:8px 6px;font-size:14px;color:var(--dim);min-height:44px;min-width:44px}
 table{width:100%;border-collapse:collapse;font-size:14px}
-th{text-align:left;color:var(--dim);font-weight:600;padding:4px 8px 4px 0}
-td{padding:6px 8px 6px 0;border-top:1px solid var(--border);vertical-align:top}
-th.r,td.r{text-align:right;padding-right:0}
+th{text-align:left;color:var(--dim);font-weight:600;padding:6px 10px}
+td{padding:8px 10px;border-top:1px solid var(--border);vertical-align:top}
+th:first-child,td:first-child{padding-left:0}
+th:last-child,td:last-child{padding-right:0}
+th.r,td.r{text-align:right;white-space:nowrap;min-width:30px}
 td .dismissal{display:block;font-size:12px;color:var(--dim)}
 .table-scroll{overflow-x:auto;margin-top:8px}
 .table-scroll table{min-width:320px}
@@ -667,7 +669,7 @@ td,th{overflow-wrap:anywhere}
   .opt-grid{gap:6px}
   .opt-btn{padding-left:6px;padding-right:6px;font-size:15px}
   table{font-size:13px}
-  th,td{padding-right:6px}
+  th,td{padding-left:6px;padding-right:6px}
   .coin-scene{width:112px;height:112px}
   .swap-btn{width:100%;justify-content:center}
   /* Inside the scorebug foot the button shares a row with the
@@ -1489,7 +1491,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.35";
+var APP_VERSION = "v2.36";
 var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -1930,16 +1932,6 @@ function matchTimingRowsHtml(state, d) {
       return '<li><span class="who">' + esc(r[0]) +
         '</span><span class="dur">' + r[1] + "</span></li>";
     }).join("") + "</ul>";
-}
-function matchTimingCardHtml(state, d) {
-  return '<section class="card" style="padding-top:12px;' +
-    'padding-bottom:12px"><h2 style="font-size:18px">' +
-    "\u23f1 Match timing</h2>" +
-    matchTimingRowsHtml(state, d) +
-    '<p class="small dim" style="margin:8px 0 0">Times come ' +
-    "from when the scorer tapped each ball, so they are " +
-    "approximate. Playing time excludes the innings break.</p>" +
-    "</section>";
 }
 
 /* ---------------------------------------------------------- DLS
@@ -2959,7 +2951,7 @@ function computeManOfTheMatch(state) {
         sixes: a.sixes,
         out: a.out,
         strikeRate: a.batBalls > 0
-          ? Math.round(a.batRuns / a.batBalls * 1000) / 10 : null,
+          ? Math.round(a.batRuns / a.batBalls * 100) : null,
         bowlBalls: a.bowlBalls,
         bowlOvers: oversText(a.bowlBalls),
         maidens: a.maidens,
@@ -4847,7 +4839,7 @@ function registerPlayer(state, team, name) {
   }
 }
 function strikeRate(runs, balls) {
-  return balls > 0 ? (runs / balls * 100).toFixed(1) : "—";
+  return balls > 0 ? String(Math.round(runs / balls * 100)) : "—";
 }
 function economy(runs, balls) {
   return balls > 0 ? (runs / balls * 6).toFixed(2) : "—";
@@ -13969,7 +13961,7 @@ function buildMatchPdfBlob() {
       : "Did not bat";
     var battingSub = ms.batted
       ? ms.fours + "x4, " + ms.sixes + "x6, SR " +
-        (ms.strikeRate == null ? "-" : ms.strikeRate.toFixed(1))
+        (ms.strikeRate == null ? "-" : String(Math.round(ms.strikeRate)))
       : "-";
     var bowlingValue = ms.bowlBalls > 0
       ? ms.bowlOvers + "-" + ms.maidens + "-" + ms.bowlRuns + "-" +
@@ -14008,21 +14000,18 @@ function buildMatchPdfBlob() {
       " (" + inn.oversText + " ov)");
     ensure(18);
     text(MARGIN, "Batter", 9, true, 0.45);
-    textRight(318, "R", 9, true, 0.45); textRight(348, "B", 9, true, 0.45);
-    textRight(378, "4s", 9, true, 0.45); textRight(408, "6s", 9, true, 0.45);
-    textRight(452, "SR", 9, true, 0.45);
-    textRight(RIGHT, "Time", 9, true, 0.45);
+    textRight(339, "R", 9, true, 0.45); textRight(391, "B", 9, true, 0.45);
+    textRight(443, "4s", 9, true, 0.45); textRight(495, "6s", 9, true, 0.45);
+    textRight(RIGHT, "SR", 9, true, 0.45);
     y -= 6; rule();
     inn.batsmen.forEach(function (b) {
       ensure(28);
       text(MARGIN, b.name + (b.onStrike ? " *" : ""), 10, true, 0.08);
-      textRight(318, String(b.runs), 10, true, 0.08);
-      textRight(348, String(b.balls), 10, false, 0.08);
-      textRight(378, String(b.fours), 10, false, 0.08);
-      textRight(408, String(b.sixes), 10, false, 0.08);
-      textRight(452, strikeRate(b.runs, b.balls), 10, false, 0.08);
-      textRight(RIGHT, b.creaseSeconds != null
-        ? fmtClock(b.creaseSeconds) : "-", 10, false, 0.08);
+      textRight(339, String(b.runs), 10, true, 0.08);
+      textRight(391, String(b.balls), 10, false, 0.08);
+      textRight(443, String(b.fours), 10, false, 0.08);
+      textRight(495, String(b.sixes), 10, false, 0.08);
+      textRight(RIGHT, strikeRate(b.runs, b.balls), 10, false, 0.08);
       y -= 12;
       if (b.dismissal) { text(MARGIN, b.dismissal, 8.5, false, 0.45); y -= 13; }
       else y -= 3;
@@ -14040,31 +14029,6 @@ function buildMatchPdfBlob() {
       wrapped("Fall of wickets: " + inn.fallOfWickets.map(function (f) {
         return f.wicket + "-" + f.score + " (" + f.name + ", " + f.over + " ov)";
       }).join(", "), 9.5, false, 0.35, 100, 13);
-    }
-    if (inn.overTimes && inn.overTimes.length) {
-      var it = inn.timing || {};
-      wrapped("Over times" +
-        (it.avgOverSec != null
-          ? " (avg " + fmtDuration(it.avgOverSec) + " per over" +
-            (it.fastest && it.slowest && it.completedOvers > 1
-              ? ", fastest Over " + it.fastest.over + " " +
-                fmtDuration(it.fastest.durationSec) +
-                ", slowest Over " + it.slowest.over + " " +
-                fmtDuration(it.slowest.durationSec)
-              : "") + ")"
-          : "") + ": " +
-        inn.overTimes.map(function (o) {
-          return "Ov " + o.over + " " +
-            (o.bowlers || [o.bowler]).join("+") + " " +
-            fmtDuration(o.durationSec) + " (" + o.runs + " runs" +
-            (o.wickets ? ", " + o.wickets + " wkt" : "") +
-            (o.inProgress ? ", in progress"
-              : !o.complete ? ", innings ended" : "") + ")";
-        }).join(", ") + ".", 9.5, false, 0.35, 100, 13);
-      wrapped("Time = time at the crease. Over time runs from the " +
-        "first ball to the last ball of the over; times come from " +
-        "when the scorer tapped each ball (approximate) and the " +
-        "innings break is excluded.", 9, false, 0.45, 100, 12);
     }
     ensure(34); y -= 6;
     text(MARGIN, "Bowling", 11, true, 0.08); y -= 16;
@@ -14532,7 +14496,6 @@ function scorecardHtml(d) {
       fmtAllocOvers(inn.allocOvers) + " ov)</span></h2>" +
       '<div class="table-scroll tnum"><table><thead><tr><th>Batter</th>' +
       '<th class="r">R</th><th class="r">B</th><th class="r">4s</th><th class="r">6s</th><th class="r">SR</th>' +
-      '<th class="r" title="Time at the crease">\u23f1 Time</th>' +
       "</tr></thead><tbody>" +
       inn.batsmen.map(function (b) {
         return "<tr><td><strong>" + esc(b.name) + (b.onStrike ? "*" : "") + "</strong>" +
@@ -14540,9 +14503,6 @@ function scorecardHtml(d) {
           '<td class="r"><strong>' + b.runs + "</strong></td>" +
           '<td class="r">' + b.balls + '</td><td class="r">' + b.fours + "</td>" +
           '<td class="r">' + b.sixes + '</td><td class="r">' + strikeRate(b.runs, b.balls) +
-          '</td><td class="r">' +
-          (b.creaseSeconds != null
-            ? liveTimerSpan(b.creaseSinceMs, b.creaseSeconds) : "\u2014") +
           "</td></tr>";
       }).join("") + "</tbody></table></div>" +
       '<p class="tnum small dim">Extras ' + inn.extras.total + " (wd " + inn.extras.wides +
@@ -14556,10 +14516,6 @@ function scorecardHtml(d) {
         inn.fallOfWickets.map(function (f) {
           return f.wicket + "-" + f.score + " (" + esc(f.name) + ", " + f.over + " ov)";
         }).join(", ") + "</p>";
-    }
-    if (inn.overTimes && inn.overTimes.length) {
-      h += '<h3 class="fd" style="margin:12px 0 0;font-size:16px">' +
-        "\u23f1 Over times</h3>" + overTimesListHtml(inn, true);
     }
     h += '<h3 class="fd" style="margin:12px 0 0;font-size:16px">Bowling</h3>' +
       '<div class="table-scroll tnum"><table><thead><tr><th>Bowler</th>' +
@@ -14587,7 +14543,6 @@ function scorecardHtml(d) {
       (d.dls.parScore !== null ? " · par score " + d.dls.parScore : "") +
       "</p>" + dlsInterruptionsHtml(state) + "</section>";
   }
-  h += matchTimingCardHtml(state, d);
   h += "</div>";
   return h;
 }
