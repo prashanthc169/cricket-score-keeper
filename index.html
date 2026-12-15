@@ -860,6 +860,33 @@ td,th{overflow-wrap:anywhere}
 .scorebug .bat{min-width:0}
 .scorebug .bat .nm{display:block;font-weight:700;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis}
+/* Player display names (v2.44): nameHtml() renders the full name
+   and the short name (nickname, else first name) side by side;
+   CSS picks per layout. Narrow / portrait phones show the short
+   name; wide, desktop and two-pane layouts (min-width:700px, the
+   same breakpoint as the two-pane match layout) show the full
+   name where it fits. The scorebug batsmen sit in half of the
+   scoring pane, which stays tight in two-pane until desktop
+   widths, so they keep the short name until 1024px and then
+   show the full name with the existing nowrap/ellipsis
+   truncation as the fallback for a truly huge name. */
+.pname-full{display:none}
+@media (min-width:700px){
+  .pname-full{display:inline}
+  .pname-short{display:none}
+  .scorebug .bat .pname-full{display:none}
+  .scorebug .bat .pname-short{display:inline}
+}
+@media (min-width:1024px){
+  .scorebug .bat .pname-full{display:inline}
+  .scorebug .bat .pname-short{display:none}
+}
+/* The short/full spans must not inherit the smaller "team" span
+   styling inside the Man-of-the-Match name. */
+.motm .name .pname span{font-size:inherit;font-weight:inherit;opacity:1}
+/* First / last name fields side by side (registration, admin add). */
+.name-row{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+@media (max-width:360px){.name-row{grid-template-columns:1fr}}
 .scorebug .bat.on .nm{color:var(--sky)}
 .scorebug .bat .fig{display:block;font-size:13px;opacity:.85}
 .scorebug .bowl-line{display:flex;flex-wrap:wrap;gap:2px 14px;
@@ -1569,10 +1596,95 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.43";
+var APP_VERSION = "v2.44";
 var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
+}
+
+/* Display names (v2.44): while scoring and in the live view the
+   full name shows where it fits (wide / desktop / two-pane,
+   scorecard); where space is tight (portrait / narrow) a huge
+   name is shortened — the registered nickname when there is
+   one, otherwise the first name. Names of 14 characters or
+   fewer always show in full. nameHtml() + the .pname CSS do
+   the responsive swap; displayName() is the short form used by
+   plain-text surfaces (commentary, dismissal, popups). This is display only:
+   match state, the registry, player cards, archives and career
+   stats always keep the full name, and every published live
+   record carries displayName (plus top-level displayNames /
+   nicknames maps) beside the full name so the live viewer shows
+   exactly the same short name and can still open the right
+   player card. normPlayerName / findRegistered / firstWordOf
+   are declared further down (hoisted); playerRegistry may not
+   be initialised yet on an early call, hence the guard — the
+   first-part fallback still applies then, and the nickname
+   takes over once the registry loads and the page re-renders /
+   republishes. */
+var DISPLAY_NAME_MAX = 14;
+function nicknameForName(name) {
+  var clean = normPlayerName(name);
+  if (!clean || typeof playerRegistry === "undefined" ||
+      !Array.isArray(playerRegistry) || !playerRegistry.length)
+    return "";
+  var player = findRegistered(clean);
+  if (!player) return "";
+  var nick = normPlayerName(player.nickname || "");
+  return nick && playerKey(nick) !== playerKey(player.name)
+    ? nick : "";
+}
+function displayName(name) {
+  var clean = normPlayerName(name);
+  if (!clean || clean.length <= DISPLAY_NAME_MAX) return clean;
+  var nick = nicknameForName(clean);
+  if (nick && nick.length < clean.length) {
+    return nick.length <= DISPLAY_NAME_MAX
+      ? nick : (firstWordOf(nick) || nick);
+  }
+  /* Short fallback is the registered first-name field (v2.44
+     registration asks first + last separately); older records
+     and match-only names fall back to the first part. */
+  if (typeof playerRegistry !== "undefined" &&
+      Array.isArray(playerRegistry) && playerRegistry.length) {
+    var player = findRegistered(clean);
+    var first = player ? normPlayerName(player.firstName || "") : "";
+    if (first && first.length < clean.length) return first;
+  }
+  return firstWordOf(clean) || clean;
+}
+/** A player name for HTML surfaces: full + short spans that the
+    .pname CSS swaps by layout (full where it fits — wide /
+    desktop / two-pane — short when tight). Plain-text surfaces
+    (commentary, dismissal line, PDF over-times, popups fed by
+    lastEvent) use displayName() directly. Screen readers get
+    the full name; the short span is aria-hidden. */
+function nameHtml(name) {
+  var clean = normPlayerName(name);
+  var short = displayName(clean);
+  if (!clean || short === clean) return esc(clean);
+  return '<span class="pname" title="' + esc(clean) + '">' +
+    '<span class="pname-full">' + esc(clean) + "</span>" +
+    '<span class="pname-short" aria-hidden="true">' +
+    esc(short) + "</span></span>";
+}
+/** {full name: display name} for the live payload. */
+function displayNamesFor(names) {
+  var out = {};
+  (names || []).forEach(function (name) {
+    var clean = normPlayerName(name);
+    if (clean) out[clean] = displayName(clean);
+  });
+  return out;
+}
+/** {full name: nickname} for players who have one. */
+function nicknamesFor(names) {
+  var out = {};
+  (names || []).forEach(function (name) {
+    var clean = normPlayerName(name);
+    var nick = clean ? nicknameForName(clean) : "";
+    if (clean && nick) out[clean] = nick;
+  });
+  return out;
 }
 
 /* ---------------------------------------------------------- environment
@@ -2210,19 +2322,23 @@ function dlsInfo(state, first, second) {
   };
 }
 function dismissalText(w, bowler) {
+  /* Scorecard dismissal line: short display names (v2.44) so
+     "c <huge name> b <huge name>" stays on one line. */
+  const b = displayName(bowler);
+  const f = w.fielder ? displayName(w.fielder) : "";
   switch (w.type) {
     case "bowled":
-      return `b ${bowler}`;
+      return `b ${b}`;
     case "caught":
-      return w.fielder ? w.fielder === bowler ? `c & b ${bowler}` : `c ${w.fielder} b ${bowler}` : `c b ${bowler}`;
+      return w.fielder ? w.fielder === bowler ? `c & b ${b}` : `c ${f} b ${b}` : `c b ${b}`;
     case "lbw":
-      return `lbw b ${bowler}`;
+      return `lbw b ${b}`;
     case "stumped":
-      return w.fielder ? `st ${w.fielder} b ${bowler}` : `st b ${bowler}`;
+      return w.fielder ? `st ${f} b ${b}` : `st b ${b}`;
     case "hitwicket":
-      return `hit wicket b ${bowler}`;
+      return `hit wicket b ${b}`;
     case "runout":
-      return w.fielder ? `run out (${w.fielder})` : "run out";
+      return w.fielder ? `run out (${f})` : "run out";
     case "retired":
       return "retired out";
   }
@@ -3017,6 +3133,7 @@ function computeManOfTheMatch(state) {
     }
     const candidate = {
       name: a.name,
+      displayName: displayName(a.name),
       team: a.team,
       summary: parts.join(" & ") || "—",
       points: rounded,
@@ -3701,6 +3818,10 @@ function firstInningsStageSnapshots(state) {
 }
 
 function buildCommentary(state) {
+  /* Player names in commentary use displayName (v2.44): a huge
+     name reads as its nickname / first part here, in the live
+     view's commentary and in its FOUR/SIX/WICKET/milestone
+     popups (lastEvent text). */
   var entries = [];
   var lastEvent = null;
   var d = deriveMatch(state);
@@ -3831,7 +3952,7 @@ function buildCommentary(state) {
           ev.type === "swapStrike") {
         var text;
         if (ev.type === "swapStrike") {
-          text = "⇄ Batsmen swap ends — " + ev.striker + " now on strike. " +
+          text = "⇄ Batsmen swap ends — " + displayName(ev.striker) + " now on strike. " +
             batting + " " + runs + "/" + wickets + ".";
         } else if (ev.type === "retireBatsman") {
           var r = batRuns.get(ev.name) || 0;
@@ -3840,15 +3961,15 @@ function buildCommentary(state) {
           var retireCreaseSec = creaseEnd(ev.name, eventTimeMs(ev));
           if (ev.newBatsman) creaseBegin(ev.newBatsman, eventTimeMs(ev));
           text = ev.mode === "hurt"
-            ? "🏥 " + ev.name + " retires hurt on " + r + " (" + b + ")." +
-              (ev.newBatsman ? " " + ev.newBatsman + " comes in." : "") +
+            ? "🏥 " + displayName(ev.name) + " retires hurt on " + r + " (" + b + ")." +
+              (ev.newBatsman ? " " + displayName(ev.newBatsman) + " comes in." : "") +
               " " + batting + " " + runs + "/" + wickets + "."
-            : ev.name + " retires out for " + r + " (" + b + ")." +
-              (ev.newBatsman ? " " + ev.newBatsman + " comes in." : "") +
+            : displayName(ev.name) + " retires out for " + r + " (" + b + ")." +
+              (ev.newBatsman ? " " + displayName(ev.newBatsman) + " comes in." : "") +
               " " + batting + " " + runs + "/" + wickets + ".";
         } else {
-          text = "🏥 " + ev.name + " can't continue bowling." +
-            (ev.replacement ? " " + ev.replacement + " will complete the over." : "");
+          text = "🏥 " + displayName(ev.name) + " can't continue bowling." +
+            (ev.replacement ? " " + displayName(ev.replacement) + " will complete the over." : "");
         }
         if (ev.type === "retireBatsman" && retireCreaseSec != null) {
           text += " \u23f1 At the crease for " +
@@ -3915,14 +4036,14 @@ function buildCommentary(state) {
         return n + b.runs;
       }, 0);
 
-      var prefix = overLabel + " " + e.bowler + " to " + e.striker + ", ";
+      var prefix = overLabel + " " + displayName(e.bowler) + " to " + displayName(e.striker) + ", ";
       var kind = "ball";
       var ballText;
       if (e.wicket) {
         wickets += 1;
         kind = "wicket";
         var line = pickLine(WICKET_LINES[e.wicket.type] || WICKET_LINES.bowled, globalIndex * 7);
-        ballText = prefix + line + " " + e.wicket.outBatsman + " departs for " +
+        ballText = prefix + line + " " + displayName(e.wicket.outBatsman) + " departs for " +
           (batRuns.get(e.wicket.outBatsman) || 0) + " (" +
           (batBalls.get(e.wicket.outBatsman) || 0) + "). " +
           batting + " " + runs + "/" + wickets + ".";
@@ -3955,7 +4076,7 @@ function buildCommentary(state) {
             : "They had completed " + e.overthrow +
               (e.overthrow === 1 ? " run" : " runs") +
               " and the throw races to the boundary") +
-          " — " + e.batRuns + " runs in all! " + e.striker +
+          " — " + e.batRuns + " runs in all! " + displayName(e.striker) +
           " moves to " + after + " (" +
           (batBalls.get(e.striker) || 0) + "b). " +
           batting + " " + runs + "/" + wickets + ".";
@@ -3964,14 +4085,14 @@ function buildCommentary(state) {
         ballText = prefix + "FOUR! " + (e.wagon
           ? "Raced away through " + wagonZone(e.wagon.angle) + "!"
           : pickLine(FOUR_SHOTS, globalIndex * 7)) +
-          " " + e.striker + " moves to " + after + " (" +
+          " " + displayName(e.striker) + " moves to " + after + " (" +
           (batBalls.get(e.striker) || 0) + "b).";
       } else if (e.batRuns === 6) {
         kind = "six";
         ballText = prefix + "SIX! " + (e.wagon
           ? "Launched over " + wagonZone(e.wagon.angle) + " — all the way!"
           : pickLine(SIX_SHOTS, globalIndex * 7)) +
-          " " + e.striker + " moves to " + after + " (" +
+          " " + displayName(e.striker) + " moves to " + after + " (" +
           (batBalls.get(e.striker) || 0) + "b).";
       } else if (e.batRuns === 0) {
         ballText = prefix + pickLine(DOT_LINES, globalIndex * 7);
@@ -4004,7 +4125,7 @@ function buildCommentary(state) {
         var srNow = after > 0 && batBalls.get(e.striker)
           ? Math.round(after / batBalls.get(e.striker) * 100) : 0;
         ctx.push(dotStreak + " dots in a row — pressure building on " +
-          e.striker + " (" + after + " off " +
+          displayName(e.striker) + " (" + after + " off " +
           (batBalls.get(e.striker) || 0) + ", SR " + srNow + ").");
       }
       if (e.wicket) {
@@ -4012,7 +4133,7 @@ function buildCommentary(state) {
           ctx.push("That breaks a stand of " + partnershipRuns + " off " +
             partnershipBalls + " balls.");
         }
-        ctx.push(e.bowler + " now has " +
+        ctx.push(displayName(e.bowler) + " now has " +
           (bowlWickets.get(e.bowler) || 0) + "/" +
           (bowlRuns.get(e.bowler) || 0) + ".");
         partnershipRuns = 0; partnershipBalls = 0;
@@ -4039,7 +4160,7 @@ function buildCommentary(state) {
       }
       if (ctx.length) ballText += " " + ctx.join(" ");
       if (e.wicket && wicketCreaseSec != null) {
-        ballText += " \u23f1 " + e.wicket.outBatsman +
+        ballText += " \u23f1 " + displayName(e.wicket.outBatsman) +
           " was at the crease for " + fmtDuration(wicketCreaseSec) + ".";
       }
       entries.push({ over: overLabel, text: ballText, kind: kind, ts: ts });
@@ -4051,12 +4172,12 @@ function buildCommentary(state) {
       if (milestone !== null && !e.wicket) {
         var ballsFaced = batBalls.get(e.striker) || 0;
         var label = milestone === 100
-          ? "CENTURY! 💯 " + e.striker + " brings up a hundred, " + after +
+          ? "CENTURY! 💯 " + displayName(e.striker) + " brings up a hundred, " + after +
             " off " + ballsFaced + " balls. Take a bow!"
           : milestone === 50
-            ? "FIFTY for " + e.striker + "! " + after + " off " + ballsFaced +
+            ? "FIFTY for " + displayName(e.striker) + "! " + after + " off " + ballsFaced +
               " balls — a fine innings."
-            : e.striker + " crosses 30, now " + after + " off " + ballsFaced + ". Looking set.";
+            : displayName(e.striker) + " crosses 30, now " + after + " off " + ballsFaced + ". Looking set.";
         entries.push({ over: overLabel, text: label, kind: "milestone", ts: ts });
       }
 
@@ -4066,9 +4187,9 @@ function buildCommentary(state) {
         var hc = bowlRuns.get(e.bowler) || 0;
         var hb = bowlBalls.get(e.bowler) || 0;
         haulText = haul === 5
-          ? "FIVE-WICKET HAUL! 🔥 " + e.bowler + " has " + hw + "/" + hc +
+          ? "FIVE-WICKET HAUL! 🔥 " + displayName(e.bowler) + " has " + hw + "/" + hc +
             " in " + oversText(hb) + " overs — a match-winning spell!"
-          : "Three wickets for " + e.bowler + "! Figures of " + hw + "/" + hc +
+          : "Three wickets for " + displayName(e.bowler) + "! Figures of " + hw + "/" + hc +
             " in " + oversText(hb) + " overs.";
         entries.push({ over: overLabel, text: haulText, kind: "milestone", ts: ts });
       }
@@ -4248,7 +4369,7 @@ function buildCommentary(state) {
     if (motm) {
       entries.push({
         over: over,
-        text: "🏅 Man of the Match: " + motm.name + " (" +
+        text: "🏅 Man of the Match: " + displayName(motm.name) + " (" +
           teamName(state, motm.team) + ") — " + motm.summary + ", " +
           motm.points + " points.",
         kind: "result",
@@ -4333,6 +4454,8 @@ function buildPlayerStats(state) {
     if (!a.bat && !a.bowl && !fielded) return;
     stats.push({
       name: a.name,
+      displayName: displayName(a.name),
+      nickname: nicknameForName(a.name),
       team: a.team,
       batting: a.bat ? {
         runs: a.bat.runs,
@@ -4417,7 +4540,10 @@ function compactOverByOver(obo) {
       cumulativeWickets: o.cumulativeWickets,
       complete: !!o.complete,
     };
-    if (o.bowler) out.bowler = o.bowler;
+    if (o.bowler) {
+      out.bowler = o.bowler;
+      out.bowlerDisplayName = displayName(o.bowler);
+    }
     if (o.durationSec != null) {
       out.durationSec = Math.round(o.durationSec);
     }
@@ -4447,7 +4573,11 @@ function compactOverTimes(d) {
         endedAt: o.endedAtMs != null
           ? new Date(o.endedAtMs).toISOString() : null,
       };
-      if (o.bowlers && o.bowlers.length > 1) rec.bowlers = o.bowlers;
+      rec.bowlerDisplayName = displayName(o.bowler);
+      if (o.bowlers && o.bowlers.length > 1) {
+        rec.bowlers = o.bowlers;
+        rec.bowlersDisplayNames = o.bowlers.map(displayName);
+      }
       out.push(rec);
     });
   });
@@ -4458,6 +4588,7 @@ function compactTimingSummary(t) {
   function ref(o) {
     return o ? { innings: o.innings || null, over: o.over,
       bowler: o.bowler || null,
+      bowlerDisplayName: o.bowler ? displayName(o.bowler) : null,
       durationSec: o.durationSec != null
         ? Math.round(o.durationSec) : null } : null;
   }
@@ -4498,7 +4629,10 @@ function compactWinProbHistory(hist) {
 }
 function compactPlayerStats(stats) {
   return (stats || []).map(function (p) {
-    var out = { name: p.name, team: p.team };
+    var out = { name: p.name, displayName: displayName(p.name),
+      team: p.team };
+    var nick = nicknameForName(p.name);
+    if (nick) out.nickname = nick;
     if (p.batting) {
       out.batting = {
         runs: p.batting.runs, balls: p.batting.balls,
@@ -4535,7 +4669,8 @@ function round3(v) {
 function compactWagon(entries) {
   return (entries || []).map(function (e) {
     var out = {
-      batsman: e.batsman, over: e.over, runs: e.runs,
+      batsman: e.batsman, batsmanDisplayName: displayName(e.batsman),
+      over: e.over, runs: e.runs,
       angle: Math.round(Number(e.angle) * 10) / 10,
       dist: round3(e.dist),
     };
@@ -4547,7 +4682,9 @@ function compactWagon(entries) {
 function compactPitch(entries) {
   return (entries || []).map(function (e) {
     var out = {
-      bowler: e.bowler, batsman: e.batsman, over: e.over,
+      bowler: e.bowler, bowlerDisplayName: displayName(e.bowler),
+      batsman: e.batsman, batsmanDisplayName: displayName(e.batsman),
+      over: e.over,
       runs: e.runs, x: round3(e.x), y: round3(e.y), line: e.line,
     };
     if (e.wicket) out.wicket = true;
@@ -4652,7 +4789,8 @@ function liveStateJson(state) {
         pendingPenaltyTeam: inn.pendingPenaltyTeam || null,
         batsmen: inn.batsmen.map(function (b) {
           return {
-            name: b.name, runs: b.runs, balls: b.balls, fours: b.fours,
+            name: b.name, displayName: displayName(b.name),
+            runs: b.runs, balls: b.balls, fours: b.fours,
             sixes: b.sixes, out: b.out, dismissal: b.dismissal,
             batting: b.batting, onStrike: b.onStrike,
             retiredHurt: b.retiredHurt,
@@ -4666,18 +4804,33 @@ function liveStateJson(state) {
         }),
         bowlers: inn.bowlers.map(function (b) {
           return {
-            name: b.name, balls: b.balls, oversText: b.oversText,
+            name: b.name, displayName: displayName(b.name),
+            balls: b.balls, oversText: b.oversText,
             maidens: b.maidens, runs: b.runs, wickets: b.wickets,
             current: b.current,
           };
         }),
-        fallOfWickets: inn.fallOfWickets,
+        fallOfWickets: (inn.fallOfWickets || []).map(function (f) {
+          return { wicket: f.wicket, score: f.score, over: f.over,
+            name: f.name, displayName: displayName(f.name) };
+        }),
         boundaries: inn.boundaries,
-        highestPartnership: inn.highestPartnership,
+        highestPartnership: inn.highestPartnership ? {
+          runs: inn.highestPartnership.runs,
+          players: inn.highestPartnership.players,
+          displayPlayers: (inn.highestPartnership.players || [])
+            .map(displayName),
+        } : null,
         thisOver: inn.thisOver,
         currentBowler: inn.currentBowler,
+        currentBowlerDisplayName: inn.currentBowler
+          ? displayName(inn.currentBowler) : null,
         striker: inn.striker,
+        strikerDisplayName: inn.striker
+          ? displayName(inn.striker) : null,
         nonStriker: inn.nonStriker,
+        nonStrikerDisplayName: inn.nonStriker
+          ? displayName(inn.nonStriker) : null,
         freeHit: inn.freeHit,
         declared: inn.declared,
         allocOvers: inn.allocOvers,
@@ -4733,6 +4886,17 @@ function liveStateJson(state) {
     matchTiming: deriveMatchTiming(state, d),
     playerStats: compactPlayerStats(buildPlayerStats(state)),
     manOfTheMatch: d.matchComplete ? computeManOfTheMatch(state) : null,
+    /* Display-name maps (v2.44): full name -> the short name the
+       scorer shows (nickname, else first part, for huge names),
+       and full name -> nickname where one is registered. The
+       live viewer renders displayName everywhere a player name
+       appears (scorebug, scorecard, stats, popups) and keeps
+       the full name for player-card lookup. Per-record
+       displayName fields above carry the same values. */
+    displayNames: displayNamesFor(
+      collectMatchNames(state).concat(state.currentBowler || [])),
+    nicknames: nicknamesFor(
+      collectMatchNames(state).concat(state.currentBowler || [])),
     /* Handoff lock + the full match state (compressed, same encoding
        as a transfer link) so the previous scorer's phone can mirror
        the score live while locked out, and resume from the exact
@@ -5144,7 +5308,10 @@ var ui = {
   playerDetailId: "",     // Fun Cricket player detail (id or name:…)
   playersSort: "runs",
   playerSearch: "",
-  newPlayerName: "",
+  newPlayerName: "",     // legacy single-name admin add (unused)
+  newPlayerFirst: "",
+  newPlayerLast: "",
+  newPlayerNickname: "",
   renamePlayerName: "",
   mergeConfirmId: "",
   deletePlayerConfirm: false,
@@ -7792,18 +7959,18 @@ function setupPwa() {
   checkForAppUpdate(true); // every launch / browser refresh
 
   /* Service worker: root sw.js on GitHub Pages (scope = this scorer,
-     precached shell, fully offline after first load); data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24gdGhlIHNlcnZlciwKICAgICAgIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MTYiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmU6IGEgc2luZ2xlIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdAogICAgICAgICBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lIHNoZWxsLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdDogYSBmcmVzaCBwYWdlIChhbmQgYW55IHRyYW5zZmVyLWxpbmsgaGFzaCwgd2hpY2gKICAgICAgIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspIGFsd2F5cyB3aW5zOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzCiAgICAgICB0aGUgb2ZmbGluZSBmYWxsYmFjay4gKi8KICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocHJlbG9hZGVkKSB7IHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2gocmVxKTsgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyIHRoZSBjYW5vbmljYWwKICAgICBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaChyZXEpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==
+     precached shell, fully offline after first load); data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24gdGhlIHNlcnZlciwKICAgICAgIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MTciOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmU6IGEgc2luZ2xlIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdAogICAgICAgICBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lIHNoZWxsLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdDogYSBmcmVzaCBwYWdlIChhbmQgYW55IHRyYW5zZmVyLWxpbmsgaGFzaCwgd2hpY2gKICAgICAgIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspIGFsd2F5cyB3aW5zOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzCiAgICAgICB0aGUgb2ZmbGluZSBmYWxsYmFjay4gKi8KICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocHJlbG9hZGVkKSB7IHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2gocmVxKTsgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyIHRoZSBjYW5vbmljYWwKICAgICBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaChyZXEpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==
      with the page directory as scope on assets/-only hosts. If the
      preferred copy is missing, fall back to the other layout. */
   if ("serviceWorker" in navigator &&
       (location.protocol === "https:" || location.protocol === "http:")) {
     var registration = PWA.rootHost
       ? navigator.serviceWorker.register("sw.js")
-      : navigator.serviceWorker.register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24gdGhlIHNlcnZlciwKICAgICAgIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MTYiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmU6IGEgc2luZ2xlIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdAogICAgICAgICBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lIHNoZWxsLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdDogYSBmcmVzaCBwYWdlIChhbmQgYW55IHRyYW5zZmVyLWxpbmsgaGFzaCwgd2hpY2gKICAgICAgIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspIGFsd2F5cyB3aW5zOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzCiAgICAgICB0aGUgb2ZmbGluZSBmYWxsYmFjay4gKi8KICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocHJlbG9hZGVkKSB7IHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2gocmVxKTsgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyIHRoZSBjYW5vbmljYWwKICAgICBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaChyZXEpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==", { scope: "./" });
+      : navigator.serviceWorker.register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24gdGhlIHNlcnZlciwKICAgICAgIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MTciOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmU6IGEgc2luZ2xlIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdAogICAgICAgICBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lIHNoZWxsLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdDogYSBmcmVzaCBwYWdlIChhbmQgYW55IHRyYW5zZmVyLWxpbmsgaGFzaCwgd2hpY2gKICAgICAgIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspIGFsd2F5cyB3aW5zOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzCiAgICAgICB0aGUgb2ZmbGluZSBmYWxsYmFjay4gKi8KICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocHJlbG9hZGVkKSB7IHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2gocmVxKTsgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyIHRoZSBjYW5vbmljYWwKICAgICBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaChyZXEpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==", { scope: "./" });
     registration.then(watchSwRegistration).catch(function () {
       if (!PWA.rootHost) return; /* no offline shell; autosave still applies */
       return navigator.serviceWorker
-        .register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24gdGhlIHNlcnZlciwKICAgICAgIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MTYiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmU6IGEgc2luZ2xlIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdAogICAgICAgICBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lIHNoZWxsLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdDogYSBmcmVzaCBwYWdlIChhbmQgYW55IHRyYW5zZmVyLWxpbmsgaGFzaCwgd2hpY2gKICAgICAgIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspIGFsd2F5cyB3aW5zOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzCiAgICAgICB0aGUgb2ZmbGluZSBmYWxsYmFjay4gKi8KICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocHJlbG9hZGVkKSB7IHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2gocmVxKTsgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyIHRoZSBjYW5vbmljYWwKICAgICBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaChyZXEpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==", { scope: "./" })
+        .register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbAogICAgIC0gbmF2aWdhdGlvbnM6IG5ldHdvcmstZmlyc3QsIGNhY2hlZCBwYWdlIHdoZW4gb2ZmbGluZSwgc28gc2NvcmVyCiAgICAgICB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luIG9ubGluZSBhbmQgdGhlIGFwcAogICAgICAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwKICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24gdGhlIHNlcnZlciwKICAgICAgIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MTciOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmU6IGEgc2luZ2xlIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdAogICAgICAgICBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lIHNoZWxsLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdDogYSBmcmVzaCBwYWdlIChhbmQgYW55IHRyYW5zZmVyLWxpbmsgaGFzaCwgd2hpY2gKICAgICAgIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspIGFsd2F5cyB3aW5zOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzCiAgICAgICB0aGUgb2ZmbGluZSBmYWxsYmFjay4gKi8KICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocHJlbG9hZGVkKSB7IHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2gocmVxKTsgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyIHRoZSBjYW5vbmljYWwKICAgICBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaChyZXEpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==", { scope: "./" })
         .then(watchSwRegistration)
         .catch(function () { /* scoring still works; shell just won't cache */ });
     });
@@ -7938,7 +8105,8 @@ function playerSuggestions(state, relevantTeam, excludeNames) {
    flushes when the connection returns — scoring never waits.
    ================================================================ */
 
-var playerRegistry = [];   // [{id,name,nickname,battingStyle,bowlingStyle,createdAt,updatedAt}]
+var playerRegistry = [];   // [{id,name,firstName,lastName,nickname,battingStyle,bowlingStyle,createdAt,updatedAt}]
+                           // name is always the full name (first + last)
 var playerAliases = {};    // lower-case alias/nickname/old name -> player id
 var playerIdAliases = {};  // merged-away player id -> surviving id
 var deletedPlayerIds = {}; // removed player id -> true (tombstones,
@@ -8135,9 +8303,10 @@ function mergePlayerRecordInto(source, target) {
       !oneSuffixBase(source.nickname)) {
     target.nickname = source.nickname;
   }
-  ["battingStyle", "bowlingStyle"].forEach(function (f) {
-    if (!target[f] && source[f]) target[f] = source[f];
-  });
+  ["firstName", "lastName", "battingStyle", "bowlingStyle"]
+    .forEach(function (f) {
+      if (!target[f] && source[f]) target[f] = source[f];
+    });
   if ((source.updatedAt || "") > (target.updatedAt || "")) {
     target.updatedAt = source.updatedAt;
   }
@@ -8185,6 +8354,12 @@ function sanitizeRegistry(list) {
     out.push({
       id: id,
       name: name,
+      /* First/last from registration (v2.44); older records
+         derive them from the full name. */
+      firstName: normPlayerName(p.firstName || "") ||
+        firstWordOf(name),
+      lastName: normPlayerName(p.lastName || "") ||
+        normPlayerName(name.slice(firstWordOf(name).length)),
       nickname: normPlayerName(p.nickname || ""),
       battingStyle: typeof p.battingStyle === "string"
         ? p.battingStyle : "",
@@ -8358,8 +8533,8 @@ function mergeRegistryData(remotePlayers, remoteAliases,
         playerAliases[playerKey(older.name)] = newer.id;
       }
       /* Keep any style/nickname the newer copy is missing. */
-      ["nickname", "battingStyle", "bowlingStyle"].forEach(
-        function (f) {
+      ["firstName", "lastName", "nickname", "battingStyle",
+        "bowlingStyle"].forEach(function (f) {
           if (!newer[f] && older[f]) newer[f] = older[f];
         });
       byId[p.id] = newer;
@@ -8389,8 +8564,8 @@ function mergeRegistryData(remotePlayers, remoteAliases,
       ? p : existing;
     var drop = keep === p ? existing : p;
     playerIdAliases[drop.id] = keep.id;
-    ["nickname", "battingStyle", "bowlingStyle"].forEach(
-      function (f) {
+    ["firstName", "lastName", "nickname", "battingStyle",
+      "bowlingStyle"].forEach(function (f) {
         if (!keep[f] && drop[f]) keep[f] = drop[f];
       });
     byName[key] = keep;
@@ -8457,8 +8632,8 @@ function registryFingerprint(players, aliases, idAliases,
     deletedIds) {
   return JSON.stringify([
     sanitizeRegistry(players).map(function (p) {
-      return [p.id, p.name, p.nickname, p.battingStyle,
-        p.bowlingStyle].join("|");
+      return [p.id, p.name, p.firstName, p.lastName, p.nickname,
+        p.battingStyle, p.bowlingStyle].join("|");
     }).sort(),
     sanitizeStringMap(aliases),
     sanitizeStringMap(idAliases),
@@ -8984,7 +9159,10 @@ function ensureRegisteredPlayers(names, opts) {
     }
     var now = new Date().toISOString();
     var player = {
-      id: newPlayerId(), name: name, nickname: "",
+      id: newPlayerId(), name: name,
+      firstName: firstWordOf(name),
+      lastName: normPlayerName(name.slice(firstWordOf(name).length)),
+      nickname: "",
       battingStyle: "", bowlingStyle: "",
       createdAt: now, updatedAt: now,
     };
@@ -10035,7 +10213,8 @@ function shareRegisterLink() {
     name kept as nickname when no nickname is given and as an
     alias either way, form styles saved when provided. */
 function claimRegisteredPlayer(id, name, nickname, battingStyle,
-    bowlingStyle) {
+    bowlingStyle, opts) {
+  opts = opts || {};
   var player = registeredById(id);
   var clean = normPlayerName(name);
   var nick = normPlayerName(nickname || "");
@@ -10069,6 +10248,10 @@ function claimRegisteredPlayer(id, name, nickname, battingStyle,
   var previousName = player.name;
   var previousNickname = player.nickname || "";
   player.name = clean;
+  player.firstName = normPlayerName(opts.firstName || "") ||
+    firstWordOf(clean);
+  player.lastName = normPlayerName(opts.lastName || "") ||
+    normPlayerName(clean.slice(firstWordOf(clean).length));
   if (nick && playerKey(nick) !== playerKey(clean)) {
     player.nickname = nick;
   } else if (!player.nickname &&
@@ -10119,7 +10302,7 @@ function addRegisteredPlayer(name, nickname, battingStyle,
   }
   if (opts.claimId) {
     return claimRegisteredPlayer(opts.claimId, clean, nick,
-      battingStyle, bowlingStyle);
+      battingStyle, bowlingStyle, opts);
   }
   var existing = findRegistered(clean);
   if (existing) {
@@ -10146,7 +10329,12 @@ function addRegisteredPlayer(name, nickname, battingStyle,
   }
   var now = new Date().toISOString();
   var player = {
-    id: newPlayerId(), name: clean, nickname: nick,
+    id: newPlayerId(), name: clean,
+    firstName: normPlayerName(opts.firstName || "") ||
+      firstWordOf(clean),
+    lastName: normPlayerName(opts.lastName || "") ||
+      normPlayerName(clean.slice(firstWordOf(clean).length)),
+    nickname: nick,
     battingStyle: battingStyle || "",
     bowlingStyle: bowlingStyle || "",
     createdAt: now, updatedAt: now,
@@ -10177,6 +10365,9 @@ function renameRegisteredPlayer(id, newName) {
     playerAliases[playerKey(player.name)] = player.id;
   }
   player.name = clean;
+  player.firstName = firstWordOf(clean);
+  player.lastName =
+    normPlayerName(clean.slice(firstWordOf(clean).length));
   player.updatedAt = new Date().toISOString();
   playerRegistry.sort(function (a, b) {
     return a.name.localeCompare(b.name);
@@ -11023,14 +11214,32 @@ function playersHtml() {
     '<p class="small dim">Add them here, share the registration ' +
     "link for players to add themselves, or just type a new name " +
     "while scoring — it registers automatically.</p>" +
-    '<label class="small" for="new-player" style="font-weight:600">' +
-    "Full name</label>" +
-    '<input type="text" class="text-input" id="new-player" ' +
-    'name="player-x-new" data-field="newPlayerName" value="' +
-    esc(ui.newPlayerName) + '" placeholder="e.g. Prashanth Kumar" ' +
+    '<div class="name-row">' +
+    '<div class="name-field"><label for="new-player-first">' +
+    "First name *</label>" +
+    '<input type="text" class="text-input" id="new-player-first" ' +
+    'name="player-x-new-first" data-field="newPlayerFirst" value="' +
+    esc(ui.newPlayerFirst || "") + '" placeholder="e.g. Prashanth" ' +
+    'autocomplete="off" autocorrect="off" autocapitalize="words" ' +
+    'spellcheck="false" enterkeyhint="next" data-lpignore="true" ' +
+    'data-1p-ignore="true"></div>' +
+    '<div class="name-field"><label for="new-player-last">' +
+    "Last name *</label>" +
+    '<input type="text" class="text-input" id="new-player-last" ' +
+    'name="player-x-new-last" data-field="newPlayerLast" value="' +
+    esc(ui.newPlayerLast || "") + '" placeholder="e.g. Kumar" ' +
+    'autocomplete="off" autocorrect="off" autocapitalize="words" ' +
+    'spellcheck="false" enterkeyhint="next" data-lpignore="true" ' +
+    'data-1p-ignore="true"></div></div>' +
+    '<div class="name-field"><label for="new-player-nick">' +
+    "Nickname (optional)</label>" +
+    '<input type="text" class="text-input" id="new-player-nick" ' +
+    'name="player-x-new-nick" data-field="newPlayerNickname" value="' +
+    esc(ui.newPlayerNickname || "") +
+    '" placeholder="What the group calls them" ' +
     'autocomplete="off" autocorrect="off" autocapitalize="words" ' +
     'spellcheck="false" enterkeyhint="done" data-lpignore="true" ' +
-    'data-1p-ignore="true">' +
+    'data-1p-ignore="true"></div>' +
     '<div class="action-row">' +
     '<button type="button" class="btn btn-accent" ' +
     'data-act="player-add">Add player</button>' +
@@ -11178,15 +11387,32 @@ function claimPromptHtml() {
 
 /* ------------------------------------------ public registration */
 
+/** Full name from the registration form's first + last fields
+    (v2.44); falls back to a restored older form's single name. */
+function regFullName(reg) {
+  var full = normPlayerName((reg.firstName || "") + " " +
+    (reg.lastName || ""));
+  return full || normPlayerName(reg.name || "");
+}
 function registerHtml() {
   var reg = ui.reg || (ui.reg = {
-    name: "", nickname: "", battingStyle: "", bowlingStyle: "",
+    name: "", firstName: "", lastName: "", nickname: "",
+    battingStyle: "", bowlingStyle: "",
     error: "", doneName: "", duplicateName: "", submitting: false,
   });
   if (!Array.isArray(reg.claimCandidateIds)) {
     reg.claimCandidateIds = [];
   }
   if (typeof reg.claimedFrom !== "string") reg.claimedFrom = "";
+  /* A half-filled form restored from before v2.44 has only the
+     single full name — split it into first / last. */
+  if (typeof reg.firstName !== "string" ||
+      typeof reg.lastName !== "string") {
+    var restored = normPlayerName(reg.name || "");
+    reg.firstName = firstWordOf(restored);
+    reg.lastName =
+      normPlayerName(restored.slice(reg.firstName.length));
+  }
   var h = '<main class="wrap register-wrap">' +
     '<section class="pitch hero" style="margin-top:16px">' +
     '<div class="hero-head"><div class="hero-text">' +
@@ -11240,7 +11466,7 @@ function registerHtml() {
       (claimCandidates.length === 1
         ? " " + esc(claimCandidates[0].name) : "") + "</h2>" +
       '<p class="small dim">You registered as <strong>' +
-      esc(normPlayerName(reg.name)) + "</strong>. We already " +
+      esc(regFullName(reg)) + "</strong>. We already " +
       "have " + esc(claimCandidates.map(function (player) {
         return player.name;
       }).join(" / ")) + " from earlier matches. Claim that " +
@@ -11277,14 +11503,25 @@ function registerHtml() {
       h += '<p class="err" role="alert">' + esc(reg.error) + "</p>";
     }
     h += '<form autocomplete="off" data-lpignore="true">' +
-      '<div class="name-field"><label for="reg-full">Full name *</label>' +
-      '<input type="text" class="text-input" id="reg-full" ' +
-      'name="player-x-full" data-field="reg.name" value="' +
-      esc(reg.name) + '" placeholder="Your full name" ' +
+      '<div class="name-row">' +
+      '<div class="name-field"><label for="reg-first">' +
+      "First name *</label>" +
+      '<input type="text" class="text-input" id="reg-first" ' +
+      'name="player-x-first" data-field="reg.firstName" value="' +
+      esc(reg.firstName) + '" placeholder="e.g. Prashanth" ' +
       'autocomplete="off" autocorrect="off" ' +
       'autocapitalize="words" spellcheck="false" ' +
       'enterkeyhint="next" data-lpignore="true" ' +
       'data-1p-ignore="true"></div>' +
+      '<div class="name-field"><label for="reg-last">' +
+      "Last name *</label>" +
+      '<input type="text" class="text-input" id="reg-last" ' +
+      'name="player-x-last" data-field="reg.lastName" value="' +
+      esc(reg.lastName) + '" placeholder="e.g. Kumar" ' +
+      'autocomplete="off" autocorrect="off" ' +
+      'autocapitalize="words" spellcheck="false" ' +
+      'enterkeyhint="next" data-lpignore="true" ' +
+      'data-1p-ignore="true"></div></div>' +
       '<div class="name-field"><label for="reg-nick">' +
       "Nickname (optional)</label>" +
       '<input type="text" class="text-input" id="reg-nick" ' +
@@ -11293,7 +11530,11 @@ function registerHtml() {
       'autocomplete="off" autocorrect="off" ' +
       'autocapitalize="words" spellcheck="false" ' +
       'enterkeyhint="done" data-lpignore="true" ' +
-      'data-1p-ignore="true"></div></form>' +
+      'data-1p-ignore="true">' +
+      '<p class="small dim" style="margin:4px 0 0">Shown while ' +
+      "scoring and in the live view when your full name is too " +
+      "long to fit — otherwise your first name is used.</p></div>" +
+      "</form>" +
       '<p class="pick-label">Batting style <span class="dim">' +
       "(optional)</span></p>" +
       styleChipsHtml("battingStyle", BATTING_STYLES,
@@ -11325,11 +11566,21 @@ function submitRegistration() {
   var reg = ui.reg;
   if (!reg || reg.submitting) return;
   reg.error = "";
-  if (normPlayerName(reg.name).length < 2) {
-    reg.error = "Enter your full name to register.";
+  /* Read the fields as they stand (autofill may not fire input). */
+  reg.firstName = fieldDomValue("reg.firstName", reg.firstName || "");
+  reg.lastName = fieldDomValue("reg.lastName", reg.lastName || "");
+  reg.nickname = fieldDomValue("reg.nickname", reg.nickname || "");
+  if (!normPlayerName(reg.firstName)) {
+    reg.error = "Enter your first name to register.";
     render();
     return;
   }
+  if (!normPlayerName(reg.lastName)) {
+    reg.error = "Enter your last name to register.";
+    render();
+    return;
+  }
+  reg.name = regFullName(reg);
   reg.submitting = true;
   render();
   /* Check the latest registry first, so a name registered from
@@ -11337,7 +11588,9 @@ function submitRegistration() {
   loadPlayerBackend().then(function () {
     reg.submitting = false;
     var result = addRegisteredPlayer(reg.name, reg.nickname,
-      reg.battingStyle, reg.bowlingStyle);
+      reg.battingStyle, reg.bowlingStyle,
+      { firstName: normPlayerName(reg.firstName),
+        lastName: normPlayerName(reg.lastName) });
     if (result.error) {
       reg.error = result.error;
     } else if (result.duplicate) {
@@ -11364,9 +11617,16 @@ function resolveRegistrationClaim(claimId) {
   render();
   loadPlayerBackend().then(function () {
     reg.submitting = false;
+    reg.name = regFullName(reg);
     var result = addRegisteredPlayer(reg.name, reg.nickname,
       reg.battingStyle, reg.bowlingStyle,
-      claimId ? { claimId: claimId } : { skipClaim: true });
+      claimId
+        ? { claimId: claimId,
+            firstName: normPlayerName(reg.firstName || ""),
+            lastName: normPlayerName(reg.lastName || "") }
+        : { skipClaim: true,
+            firstName: normPlayerName(reg.firstName || ""),
+            lastName: normPlayerName(reg.lastName || "") });
     if (result.error) {
       reg.error = result.error;
       reg.claimCandidateIds = [];
@@ -11464,8 +11724,8 @@ function applyBall(partial) {
       inn: next.innings.length - 1,
       idx: inn.events.length - 1,
       wagon: null, pitch: null,
-      label: ballLabel(ev) + " · " + current.striker + " vs " +
-        match.currentBowler,
+      label: ballLabel(ev) + " · " + displayName(current.striker) + " vs " +
+        displayName(match.currentBowler),
     };
   } else {
     ui.shot = null;
@@ -11493,7 +11753,8 @@ function openShotForLastBall() {
           inn: i, idx: j,
           wagon: ev.wagon ? cloneState(ev.wagon) : null,
           pitch: ev.pitch ? cloneState(ev.pitch) : null,
-          label: ballLabel(ev) + " · " + ev.striker + " vs " + ev.bowler,
+          label: ballLabel(ev) + " · " + displayName(ev.striker) +
+            " vs " + displayName(ev.bowler),
         };
         ui.sheet = { kind: "shot" };
         render();
@@ -13695,7 +13956,8 @@ function scorebugHtml(d, current) {
     var sr = fig && fig.balls > 0 ? Math.round(fig.runs / fig.balls * 100) : 0;
     return '<span class="bat' + (onStrike ? " on" : "") + '">' +
       '<span class="cap2">' + (onStrike ? "STRIKER" : "NON-STRIKER") + "</span>" +
-      '<span class="nm">' + esc(name) + (onStrike ? " *" : "") + "</span>" +
+      '<span class="nm">' + nameHtml(name) +
+      (onStrike ? " *" : "") + "</span>" +
       '<span class="fig">' + (fig ? fig.runs + " (" + fig.balls + "b) SR" + sr +
         creaseTimeHtml(fig) : "") +
       "</span></span>";
@@ -13706,7 +13968,7 @@ function scorebugHtml(d, current) {
     batCell(current.nonStriker, nonFig, false) + "</div>" +
     '<p class="bowl-line"><span><span class="cap2">BOWLER</span>' +
     (state.currentBowler
-      ? esc(state.currentBowler) + " " + (bowlerFig
+      ? nameHtml(state.currentBowler) + " " + (bowlerFig
         ? bowlerFig.oversText + "-" + bowlerFig.maidens + "-" + bowlerFig.runs + "-" + bowlerFig.wickets
         : "")
       : "Next bowler to be chosen") + "</span>" +
@@ -13728,8 +13990,10 @@ function scorebugHtml(d, current) {
         : '<span class="ball-pill tnum" aria-hidden="true">·</span>') +
       "</div>" +
       '<button type="button" class="swap-btn" data-act="swap-strike" aria-label="Swap strike — switch batsmen sides, ' +
-      esc(current.nonStriker) + ' to face">⇄ Swap strike <span>' +
-      esc(current.nonStriker) + " to face</span></button></div>";
+      esc(displayName(current.nonStriker)) +
+      ' to face">⇄ Swap strike <span>' +
+      nameHtml(current.nonStriker) +
+      " to face</span></button></div>";
   } else if (current.thisOver.length > 0) {
     h += '<div class="scorebug-foot"><div class="this-over" aria-label="This over">' +
       '<span class="cap">THIS OVER</span>' +
@@ -13824,13 +14088,15 @@ function bowlerSuggestionsHtml(current, opts) {
       (isSelected && !isHighlight ? " sel" : "") + (retired ? " retired" : "");
     var h = '<span class="chip-wrap"><button type="button" class="' + cls + '"' +
       (disabled ? " disabled" : "") +
-      ' data-act="' + opts.act + '" data-name="' + esc(name) + '" aria-label="Bowl ' +
-      esc(name) + ", " + esc(bowlerFiguresLabel(fig)) +
+      ' data-act="' + opts.act + '" data-name="' + esc(name) +
+      '" title="' + esc(name) + '" aria-label="Bowl ' +
+      esc(displayName(name)) + ", " + esc(bowlerFiguresLabel(fig)) +
       (isHighlight ? ", suggested next bowler" : "") +
       (retired && !opts.disableRetired ? ", retired — tap twice to bring back" : "") +
       (reason ? ". " + esc(reason) : "") + '">' +
       (isHighlight ? '<span class="hl-cap">' + esc(opts.highlightLabel || "★ LIKELY NEXT") + "</span>" : "") +
-      esc(name) + '<span class="fig tnum"> — ' + esc(bowlerFiguresLabel(fig)) + "</span>" +
+      nameHtml(name) +
+      '<span class="fig tnum"> — ' + esc(bowlerFiguresLabel(fig)) + "</span>" +
       (reason ? '<span class="reason">' + (retired && !maxed ? "🏥 " : "") + esc(reason) +
         (maxed && !state.strictBowlingLimits ? " ⚠" : "") + "</span>" : "") +
       "</button>";
@@ -13946,12 +14212,13 @@ function bowlerSheetHtml() {
         (state.strictBowlingLimits ? "" : " (warnings only)")
       : "No bowler limit") +
     (current.lastOverBowler
-      ? " \u00b7 " + esc(current.lastOverBowler) +
+      ? " \u00b7 " + nameHtml(current.lastOverBowler) +
         " can't bowl consecutive overs"
       : "") + ".</p>";
   if (hasReturning) {
     h += '<p style="margin:12px 0 0;font-weight:700;font-size:14px">Returning bowlers — tap to bowl' +
-      (suggested ? '<span class="dim" style="font-weight:600"> · ' + esc(suggested) +
+      (suggested ? '<span class="dim" style="font-weight:600"> · ' +
+        nameHtml(suggested) +
         " bowled two overs ago</span>" : "") + "</p>" +
       bowlerSuggestionsHtml(current, {
         exclude: current.lastOverBowler ? [current.lastOverBowler] : [],
@@ -13967,8 +14234,11 @@ function bowlerSheetHtml() {
         });
         var s = '<span class="chip-wrap"><button type="button" class="bowler-chip' +
           (retired ? " retired" : "") + '" data-act="nb-pick" data-name="' + esc(p) +
-          '" aria-label="Bowl ' + esc(p) + (retired ? ", retired — tap twice to bring back" : "") +
-          '">' + esc(p) + (retired ? " 🏥 retired" : "") + "</button>";
+          '" title="' + esc(p) + '" aria-label="Bowl ' +
+          esc(displayName(p)) +
+          (retired ? ", retired — tap twice to bring back" : "") +
+          '">' + nameHtml(p) +
+          (retired ? " 🏥 retired" : "") + "</button>";
         if (!retired) {
           s += '<button type="button" class="retire-x" data-act="retire-bowler-mark" data-name="' +
             esc(p) + '" aria-label="Retire ' + esc(p) + ' for this innings">🏥</button>';
@@ -13989,7 +14259,7 @@ function bowlerSheetHtml() {
   h += '<div class="nb-actions">' +
     '<button type="button" class="btn btn-accent" style="flex:1" data-act="nb-confirm"' +
     (nb.name.trim() ? "" : " disabled") + ">Bowl " +
-    esc(nb.name.trim() || "…") + "</button>" +
+    (nameHtml(nb.name.trim()) || "…") + "</button>" +
     '<button type="button" class="btn btn-ghost" data-act="undo">↩ Undo ball</button></div>';
   h += "</section>";
   return sheetShell("Over " + overDone + " done — who bowls next?", h);
@@ -14611,7 +14881,7 @@ function buildMatchPdfBlob() {
     inn.overTimes.forEach(function (o) {
       ensure(18);
       var label = "Over " + o.over + " - " +
-        (o.bowlers || [o.bowler]).join(" + ") + " - " + o.runs +
+        (o.bowlers || [o.bowler]).map(displayName).join(" + ") + " - " + o.runs +
         " run" + (o.runs === 1 ? "" : "s") +
         (o.wickets ? ", " + o.wickets + " wkt" +
           (o.wickets === 1 ? "" : "s") : "") +
@@ -14798,7 +15068,8 @@ function finishedHtml(d) {
   }
   if (motm) {
     h += '<div class="pitch motm"><p class="cap">🏅 MAN OF THE MATCH</p>' +
-      '<p class="name">' + esc(motm.name) + "<span> · " + esc(teamName(match, motm.team)) + "</span></p>" +
+      '<p class="name">' + nameHtml(motm.name) + "<span> · " +
+      esc(teamName(match, motm.team)) + "</span></p>" +
       '<p class="tnum" style="margin:4px 0 0">' + esc(motm.summary) + " · " + motm.points + " pts</p>" +
       '<p class="small" style="opacity:.7;margin:8px 0 0">Points: 1/run (+10 for 30, +25 for 50, ' +
       "+50 for 100), 25/wicket (+15 for 3, +40 for 5), 10 per catch, stumping or run out, " +
@@ -14874,7 +15145,8 @@ function overTimesListHtml(inn, showSummary) {
       ? "\u23f1 " + liveTimerSpan(o.startedAtMs, o.durationSec)
       : fmtDuration(o.durationSec);
     return '<li class="' + cls.trim() + '"><span class="who">Over ' +
-      o.over + " \u00b7 " + esc((o.bowlers || [o.bowler]).join(" + ")) +
+      o.over + " \u00b7 " +
+      (o.bowlers || [o.bowler]).map(nameHtml).join(" + ") +
       ' <span class="dim">' + o.runs + " run" + (o.runs === 1 ? "" : "s") +
       (o.wickets ? ", " + o.wickets + " wkt" + (o.wickets === 1 ? "" : "s") : "") +
       (o.inProgress ? ", in progress"
@@ -14919,7 +15191,8 @@ function scorecardHtml(d) {
       '<th class="r">R</th><th class="r">B</th><th class="r">4s</th><th class="r">6s</th><th class="r">SR</th>' +
       "</tr></thead><tbody>" +
       inn.batsmen.map(function (b) {
-        return "<tr><td><strong>" + esc(b.name) + (b.onStrike ? "*" : "") + "</strong>" +
+        return "<tr><td><strong>" + nameHtml(b.name) +
+          (b.onStrike ? "*" : "") + "</strong>" +
           '<span class="dismissal">' + esc(b.dismissal) + "</span></td>" +
           '<td class="r"><strong>' + b.runs + "</strong></td>" +
           '<td class="r">' + b.balls + '</td><td class="r">' + b.fours + "</td>" +
@@ -14935,7 +15208,8 @@ function scorecardHtml(d) {
     if (inn.fallOfWickets.length > 0) {
       h += '<p class="tnum small dim">Fall of wickets: ' +
         inn.fallOfWickets.map(function (f) {
-          return f.wicket + "-" + f.score + " (" + esc(f.name) + ", " + f.over + " ov)";
+          return f.wicket + "-" + f.score + " (" +
+            nameHtml(f.name) + ", " + f.over + " ov)";
         }).join(", ") + "</p>";
     }
     h += '<h3 class="fd" style="margin:12px 0 0;font-size:16px">Bowling</h3>' +
@@ -14943,7 +15217,8 @@ function scorecardHtml(d) {
       '<th class="r">O</th><th class="r">M</th><th class="r">R</th><th class="r">W</th><th class="r">Econ</th>' +
       "</tr></thead><tbody>" +
       inn.bowlers.map(function (b) {
-        return "<tr><td><strong>" + esc(b.name) + (b.current ? " •" : "") + "</strong></td>" +
+        return "<tr><td><strong>" + nameHtml(b.name) +
+          (b.current ? " •" : "") + "</strong></td>" +
           '<td class="r">' + b.oversText + '</td><td class="r">' + b.maidens + "</td>" +
           '<td class="r">' + b.runs + '</td><td class="r"><strong>' + b.wickets + "</strong></td>" +
           '<td class="r">' + economy(b.runs, b.balls) + "</td></tr>";
@@ -15029,7 +15304,8 @@ function playerStatsHtml(d) {
       if (r.runOuts) field.push(r.runOuts + " ro");
       if (r.stumpings) field.push(r.stumpings + " st");
       if (field.length) parts.push("Field " + field.join(", "));
-      return "<li><span class=\"fd\" style=\"font-weight:800\">" + esc(r.name) + "</span>" +
+      return "<li><span class=\"fd\" style=\"font-weight:800\">" +
+        nameHtml(r.name) + "</span>" +
         '<span class="small dim" style="display:block">' + esc(parts.join(" · ")) + "</span></li>";
     }).join("") + "</ul></section>";
   });
@@ -15320,7 +15596,7 @@ function wicketMarkerSvg(cx, cy, color, label, wicketNo, flip, matchId) {
 function wicketLabel(team, fall) {
   return "Wicket " + fall.wicket + " · " + team + " " + fall.score +
     "/" + fall.wicket + " · over " + fall.over +
-    (fall.batsman ? " · " + fall.batsman : "") +
+    (fall.batsman ? " · " + displayName(fall.batsman) : "") +
     (fall.dismissal ? " (" + fall.dismissal + ")" : "");
 }
 function runsGraphSvg(state, mode) {
@@ -15536,7 +15812,7 @@ function analysisHtml(d) {
         (String(current) === String(v[0]) ? " on" : "") +
         '" data-act="' + act + '" data-value="' + esc(v[0]) +
         '" aria-pressed="' + (String(current) === String(v[0])) + '">' +
-        esc(v[1]) + "</button>";
+        (v[2] ? v[1] : esc(v[1])) + "</button>";
     }).join("") + "</div>";
   }
   var wp = currentWinProb(state);
@@ -15590,14 +15866,14 @@ function analysisHtml(d) {
       (mt.fastest ? fmtClock(mt.fastest.durationSec) : "\u2014") + "</span>" +
       '<span class="sub">' +
       (mt.fastest ? "Over " + mt.fastest.over + ", innings " +
-        mt.fastest.innings + " \u00b7 " + esc(mt.fastest.bowler || "") : "") +
+        mt.fastest.innings + " \u00b7 " + nameHtml(mt.fastest.bowler || "") : "") +
       "</span></div>" +
       '<div class="stat"><span class="cap">SLOWEST OVER</span>' +
       '<span class="val">' +
       (mt.slowest ? fmtClock(mt.slowest.durationSec) : "\u2014") + "</span>" +
       '<span class="sub">' +
       (mt.slowest ? "Over " + mt.slowest.over + ", innings " +
-        mt.slowest.innings + " \u00b7 " + esc(mt.slowest.bowler || "") : "") +
+        mt.slowest.innings + " \u00b7 " + nameHtml(mt.slowest.bowler || "") : "") +
       "</span></div>" +
       '<div class="stat"><span class="cap">PLAYING TIME</span>' +
       '<span class="val">' + fmtClock(mt.playingSec) + "</span>" +
@@ -15617,7 +15893,8 @@ function analysisHtml(d) {
       })[0];
       if (longest) {
         h += '<p class="small dim tnum" style="margin:8px 0 0">' +
-          "Longest at the crease: <strong>" + esc(longest.name) +
+          "Longest at the crease: <strong>" +
+          nameHtml(longest.name) +
           "</strong> \u23f1 " +
           liveTimerSpan(longest.creaseSinceMs, longest.creaseSeconds) +
           " (" + longest.runs + " off " + longest.balls + "b)</p>";
@@ -15695,11 +15972,11 @@ function analysisHtml(d) {
     return e.runs >= 4;
   }).length;
   h += '<section class="card analysis-card"><h2>Wagon wheel' +
-    (f.bat !== "all" ? " — " + esc(f.bat) : "") + "</h2>" +
+    (f.bat !== "all" ? " — " + nameHtml(f.bat) : "") + "</h2>" +
     '<p class="filter-cap">BATSMAN</p>' +
     chips("analysis-bat",
       [["all", "All batsmen"]].concat(batsmen.map(function (n) {
-        return [n, n];
+        return [n, nameHtml(n), true];
       })), f.bat);
   if (wagon.length === 0) {
     h += '<p class="small dim" style="margin-top:12px">No shots mapped ' +
@@ -15732,11 +16009,11 @@ function analysisHtml(d) {
     return e.runs >= 4;
   }).length;
   h += '<section class="card analysis-card"><h2>Pitch map' +
-    (f.bowl !== "all" ? " — " + esc(f.bowl) : "") + "</h2>" +
+    (f.bowl !== "all" ? " — " + nameHtml(f.bowl) : "") + "</h2>" +
     '<p class="filter-cap">BOWLER</p>' +
     chips("analysis-bowl",
       [["all", "All bowlers"]].concat(bowlers.map(function (n) {
-        return [n, n];
+        return [n, nameHtml(n), true];
       })), f.bowl);
   if (pitch.length === 0) {
     h += '<p class="small dim" style="margin-top:12px">No deliveries ' +
@@ -16142,7 +16419,10 @@ function openWicketSheet(extraType, batRuns, extraRuns) {
 
 function wkConfirmLabel(name) {
   var trimmed = (name || "").trim();
-  return "Record wicket" + (trimmed ? " — " + trimmed + " in" : "");
+  /* Plain text (also set via textContent while typing): short
+     display name, the confirm button is tight on a phone. */
+  return "Record wicket" +
+    (trimmed ? " — " + displayName(trimmed) + " in" : "");
 }
 
 function wicketSheetHtml() {
@@ -16181,8 +16461,8 @@ function wicketSheetHtml() {
     var outFig = current.batsmen.filter(function (b) {
       return b.name === current.striker;
     })[0];
-    body += '<p class="out-line">Out: <strong>' + esc(current.striker) +
-      ' *</strong>' + (outFig
+    body += '<p class="out-line">Out: <strong>' +
+      nameHtml(current.striker) + ' *</strong>' + (outFig
         ? ' <span class="dim tnum">' + outFig.runs + " (" + outFig.balls +
           "b)" + creaseTimeHtml(outFig) + " at crease</span>"
         : "") + "</p>";
@@ -16204,7 +16484,7 @@ function wicketSheetHtml() {
         })[0];
         return '<button type="button" class="opt-btn' + (wk.outName === name ? " on-wicket" : "") +
           '" data-act="wk-out" data-name="' + esc(name) + '" aria-pressed="' +
-          (wk.outName === name) + '">' + esc(name) +
+          (wk.outName === name) + '">' + nameHtml(name) +
           (name === current.striker ? " *" : "") +
           (fig ? '<span class="sub tnum">' + fig.runs + " (" + fig.balls +
             "b)" + creaseTimeHtml(fig) + "</span>" : "") + "</button>";
@@ -16231,8 +16511,9 @@ function wicketSheetHtml() {
       return '<button type="button" class="chip pick' +
         (selected ? " on" : "") + '" data-act="wk-new" data-name="' +
         esc(name) + '" aria-pressed="' + selected +
-        '" aria-label="New batsman ' + esc(name) +
-        (sub ? ", retired hurt, resume" : "") + '">' + esc(name) +
+        '" aria-label="New batsman ' + esc(displayName(name)) +
+        (sub ? ", retired hurt, resume" : "") + '">' +
+        nameHtml(name) +
         (sub ? '<span class="sub">' + esc(sub) + "</span>" : "") +
         "</button>";
     }
@@ -16329,15 +16610,17 @@ function retireSheetHtml() {
   })[0] || null;
 
   var body = '<div class="stack">' +
-    [["striker", "Retire striker — " + current.striker, current.striker],
-     ["nonStriker", "Retire non-striker — " + current.nonStriker,
+    [["striker", "Retire striker — " + nameHtml(current.striker),
+      current.striker],
+     ["nonStriker", "Retire non-striker — " +
+      nameHtml(current.nonStriker),
       current.nonStriker]].map(function (o) {
       var fig = current.batsmen.filter(function (b) {
         return b.name === o[2];
       })[0];
       return '<button type="button" class="opt-wide' + (ret.who === o[0] ? " on" : "") +
         '" data-act="ret-who" data-who="' + o[0] + '" aria-pressed="' + (ret.who === o[0]) +
-        '">' + esc(o[1]) +
+        '">' + o[1] +
         (fig ? '<span class="sub tnum" style="display:block;font-size:12px;font-weight:600;opacity:.8">' +
           fig.runs + " (" + fig.balls + "b)" + creaseTimeHtml(fig) +
           " at crease</span>" : "") + "</button>";
@@ -16345,7 +16628,8 @@ function retireSheetHtml() {
   if (state.currentBowler) {
     body += '<button type="button" class="opt-wide' + (ret.who === "bowler" ? " on" : "") +
       '" data-act="ret-who" data-who="bowler" aria-pressed="' + (ret.who === "bowler") +
-      '">Retire bowler — ' + esc(state.currentBowler) + "</button>";
+      '">Retire bowler — ' + nameHtml(state.currentBowler) +
+      "</button>";
   }
   body += "</div>";
 
@@ -16367,19 +16651,21 @@ function retireSheetHtml() {
       });
       if (hurtNames.length) {
         body += '<p class="small dim">Retired hurt and able to resume: ' +
-          esc(hurtNames.join(", ")) + "</p>";
+          hurtNames.map(nameHtml).join(", ") + "</p>";
       }
     } else {
       body += '<p style="font-weight:600;margin-top:12px">That\'s the last wicket — the innings ends.</p>';
     }
     if (ret.error) body += '<p class="err" role="alert">' + esc(ret.error) + "</p>";
     body += '<button type="button" class="btn btn-accent btn-block" data-act="ret-confirm-batsman" ' +
-      'style="margin-top:12px;padding:14px;font-size:17px">Retire ' + esc(batsmanName) +
+      'style="margin-top:12px;padding:14px;font-size:17px">Retire ' +
+      nameHtml(batsmanName) +
       " (" + (ret.mode === "hurt" ? "hurt" : "out") + ")</button></div>";
   }
 
   if (ret.who === "bowler" && state.currentBowler) {
-    body += '<div style="margin-top:16px"><p class="small dim">' + esc(state.currentBowler) +
+    body += '<div style="margin-top:16px"><p class="small dim">' +
+      nameHtml(state.currentBowler) +
       " is marked unavailable for the rest of this innings (you can bring them back later " +
       "from the bowler picker). The replacement completes this over; the partial over " +
       "counts toward their overs.</p>";
@@ -16401,8 +16687,10 @@ function retireSheetHtml() {
     });
     if (ret.error) body += '<p class="err" role="alert">' + esc(ret.error) + "</p>";
     body += '<button type="button" class="btn btn-accent btn-block" data-act="ret-confirm-bowler" ' +
-      'style="margin-top:12px;padding:14px;font-size:17px">Retire ' + esc(state.currentBowler) +
-      (ret.replacement.trim() ? " — " + esc(ret.replacement.trim()) + " to bowl" : "") +
+      'style="margin-top:12px;padding:14px;font-size:17px">Retire ' +
+      nameHtml(state.currentBowler) +
+      (ret.replacement.trim()
+        ? " — " + nameHtml(ret.replacement.trim()) + " to bowl" : "") +
       "</button></div>";
   }
   return sheetShell("Retire a player", body);
@@ -18195,9 +18483,21 @@ document.addEventListener("click", function (e) {
         ui.playersStatus = "🔐 Unlock admin to save players.";
         render(); break;
       }
+      var newFirst = normPlayerName(fieldDomValue(
+        "newPlayerFirst", ui.newPlayerFirst || ""));
+      var newLast = normPlayerName(fieldDomValue(
+        "newPlayerLast", ui.newPlayerLast || ""));
+      var newNick = normPlayerName(fieldDomValue(
+        "newPlayerNickname", ui.newPlayerNickname || ""));
+      if (!newFirst || !newLast) {
+        ui.playersStatus =
+          "Enter the player's first and last name.";
+        ui.playersClaim = null;
+        render(); break;
+      }
       var addResult = addRegisteredPlayer(
-        fieldDomValue("newPlayerName", ui.newPlayerName),
-        "", "", "");
+        newFirst + " " + newLast, newNick, "", "",
+        { firstName: newFirst, lastName: newLast });
       if (addResult.error) {
         ui.playersStatus = addResult.error;
         ui.playersClaim = null;
@@ -18208,6 +18508,8 @@ document.addEventListener("click", function (e) {
       } else if (addResult.claimCandidates) {
         ui.playersClaim = {
           name: addResult.name,
+          firstName: newFirst, lastName: newLast,
+          nickname: newNick,
           candidateIds: addResult.claimCandidates.map(
             function (player) { return player.id; }),
         };
@@ -18216,6 +18518,8 @@ document.addEventListener("click", function (e) {
         ui.playersStatus = "\u2713 " + addResult.player.name +
           " registered for Fun Cricket.";
         ui.newPlayerName = "";
+        ui.newPlayerFirst = ""; ui.newPlayerLast = "";
+        ui.newPlayerNickname = "";
         ui.playersClaim = null;
       }
       render(); break;
@@ -18229,10 +18533,15 @@ document.addEventListener("click", function (e) {
       }
       if (!ui.playersClaim) { render(); break; }
       var claimAddResult = addRegisteredPlayer(
-        ui.playersClaim.name, "", "", "",
+        ui.playersClaim.name,
+        ui.playersClaim.nickname || "", "", "",
         act === "player-add-claim"
-          ? { claimId: el.getAttribute("data-id") }
-          : { skipClaim: true });
+          ? { claimId: el.getAttribute("data-id"),
+              firstName: ui.playersClaim.firstName || "",
+              lastName: ui.playersClaim.lastName || "" }
+          : { skipClaim: true,
+              firstName: ui.playersClaim.firstName || "",
+              lastName: ui.playersClaim.lastName || "" });
       if (claimAddResult.error) {
         ui.playersStatus = claimAddResult.error;
       } else if (claimAddResult.duplicate) {
@@ -18244,11 +18553,15 @@ document.addEventListener("click", function (e) {
           claimAddResult.player.name +
           " — earlier matches now count under the full name.";
         ui.newPlayerName = "";
+        ui.newPlayerFirst = ""; ui.newPlayerLast = "";
+        ui.newPlayerNickname = "";
       } else {
         ui.playersStatus = "\u2713 " +
           claimAddResult.player.name +
           " registered for Fun Cricket.";
         ui.newPlayerName = "";
+        ui.newPlayerFirst = ""; ui.newPlayerLast = "";
+        ui.newPlayerNickname = "";
       }
       ui.playersClaim = null;
       render(); break;
@@ -18402,7 +18715,8 @@ document.addEventListener("click", function (e) {
       render(); break;
     }
     case "reg-style": {
-      if (!ui.reg) ui.reg = { name: "", nickname: "",
+      if (!ui.reg) ui.reg = { name: "", firstName: "",
+        lastName: "", nickname: "",
         battingStyle: "", bowlingStyle: "", error: "",
         doneName: "", duplicateName: "", submitting: false };
       var regField = el.getAttribute("data-field");
@@ -18424,7 +18738,8 @@ document.addEventListener("click", function (e) {
       }
       render(); break;
     case "register-another":
-      ui.reg = { name: "", nickname: "", battingStyle: "",
+      ui.reg = { name: "", firstName: "", lastName: "",
+        nickname: "", battingStyle: "",
         bowlingStyle: "", error: "", doneName: "",
         duplicateName: "", submitting: false };
       ui.view = "register";
@@ -19071,7 +19386,8 @@ function init() {
     ui.view = "register";
     ui.sheet = { kind: "none" };
     if (!ui.reg || ui.reg.doneName || ui.reg.duplicateName) {
-      ui.reg = { name: "", nickname: "", battingStyle: "",
+      ui.reg = { name: "", firstName: "", lastName: "",
+        nickname: "", battingStyle: "",
         bowlingStyle: "", error: "", doneName: "",
         duplicateName: "", submitting: false };
     }
