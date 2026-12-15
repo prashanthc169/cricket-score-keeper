@@ -1511,13 +1511,27 @@ function otherTeam(team) {
 function suggestedMaxOvers(oversPerInnings) {
   return Math.max(1, Math.ceil(oversPerInnings / 5));
 }
+/* Max-overs-per-bowler limit (v2.39): OFF by default for new
+   matches — no cap unless the scorer turns it on, at setup or
+   mid-match in Overs / DLS settings. Matches created before
+   v2.39 have no flag and keep their limit (undefined = on).
+   maxOversPerBowler still stores the cap value so turning the
+   limit on later starts from a sensible number. */
+function bowlerLimitEnabled(state) {
+  return !state || state.bowlerLimitEnabled !== false;
+}
+function bowlerLimitText(state) {
+  return bowlerLimitEnabled(state)
+    ? "max " + state.maxOversPerBowler + " overs per bowler"
+    : "no bowler limit";
+}
 function oversText(legalBalls) {
   return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
 }
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.38";
+var APP_VERSION = "v2.39";
 var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -4581,6 +4595,7 @@ function liveStateJson(state) {
       inningsOvers: [inningsAllocOvers(state, 1),
         inningsAllocOvers(state, 2)],
       maxOversPerBowler: state.maxOversPerBowler,
+      bowlerLimitEnabled: bowlerLimitEnabled(state),
       toss: state.toss,
     },
     innings: d.innings.map(function (inn, innIdx) {
@@ -4767,6 +4782,7 @@ function normalizeMatchState(value) {
   value.maxOversPerBowler = numOr(value.maxOversPerBowler,
     suggestedMaxOvers(value.scheduledOvers), 1, 200);
   value.strictBowlingLimits = value.strictBowlingLimits !== false;
+  value.bowlerLimitEnabled = value.bowlerLimitEnabled !== false;
   if (!isPlainObject(value.dls)) value.dls = {};
   value.dls = {
     enabled: value.dls.enabled !== false,
@@ -5203,7 +5219,8 @@ function sanitizeWizard(w) {
   out.maxOvers = numOr(w.maxOvers, suggestedMaxOvers(out.overs), 1, out.overs);
   out.maxTouched = !!w.maxTouched;
   out.strict = w.strict !== false;
-  out.dls = w.dls !== false;
+  out.bowlerLimit = w.bowlerLimit === true;
+  out.dls = w.dls === true;
   ["teamA", "teamB", "striker", "nonStriker", "bowler", "error"]
     .forEach(function (k) {
       out[k] = typeof w[k] === "string" ? w[k] : "";
@@ -11376,6 +11393,7 @@ function undo() {
     var prev = popped.prev;
     next.inningsOvers = prev.inningsOvers;
     next.maxOversPerBowler = prev.maxOversPerBowler;
+    next.bowlerLimitEnabled = prev.bowlerLimitEnabled !== false;
     next.strictBowlingLimits = prev.strictBowlingLimits;
     next.playersPerTeam = prev.playersPerTeam;
     next.dls = prev.dls;
@@ -11502,7 +11520,9 @@ function openSettings() {
     alloc2: Math.max(1, Math.ceil(alloc2)),
     alloc2Explicit: false,
     applySame: match.phase === "live" && cur && cur.number === 1,
-    autoMax: match.maxOversPerBowler ===
+    bowlerLimit: bowlerLimitEnabled(match),
+    autoMax: bowlerLimitEnabled(match) &&
+      match.maxOversPerBowler ===
       suggestedMaxOvers(cur ? inningsAllocOvers(match, cur.number)
         : scheduledOvers(match)),
     maxOvers: match.maxOversPerBowler,
@@ -11578,6 +11598,7 @@ function applyConfigToState(next, cfg, opts) {
     inningsOvers: [inningsAllocOvers(next, 1),
       inningsAllocOvers(next, 2)],
     maxOversPerBowler: next.maxOversPerBowler,
+    bowlerLimitEnabled: bowlerLimitEnabled(next),
     strictBowlingLimits: next.strictBowlingLimits,
     playersPerTeam: next.playersPerTeam,
     dls: cloneState(next.dls || { enabled: true, g50: 245,
@@ -11620,14 +11641,22 @@ function applyConfigToState(next, cfg, opts) {
   next.oversPerInnings = next.scheduledOvers;
 
   var curAlloc = cur.number === 1 ? newAlloc1 : newAlloc2;
-  var newMax = cfg.autoMax
+  var limitOn = cfg.bowlerLimit == null
+    ? bowlerLimitEnabled(next) : !!cfg.bowlerLimit;
+  var newMax = cfg.autoMax && limitOn
     ? suggestedMaxOvers(Math.max(1, Math.ceil(curAlloc)))
     : Math.round(Number(cfg.maxOvers));
-  if (!isFinite(newMax) || newMax < 1 || newMax > 200)
+  if (limitOn && (!isFinite(newMax) || newMax < 1 || newMax > 200))
     return "Max overs per bowler must be between 1 and 200.";
-  if (newMax !== next.maxOversPerBowler)
+  if (limitOn && isFinite(newMax) && newMax >= 1 && newMax <= 200)
+    next.maxOversPerBowler = newMax;
+  if (limitOn !== bowlerLimitEnabled(next))
+    changes.push(limitOn
+      ? "max " + next.maxOversPerBowler + " overs per bowler"
+      : "bowler limit off (no max overs per bowler)");
+  else if (limitOn && newMax !== prev.maxOversPerBowler)
     changes.push("max " + newMax + " overs per bowler");
-  next.maxOversPerBowler = newMax;
+  next.bowlerLimitEnabled = limitOn;
   if (!!cfg.strict !== (next.strictBowlingLimits !== false))
     changes.push(cfg.strict ? "strict bowling limits on"
       : "bowling limits warn-only");
@@ -12891,7 +12920,7 @@ function freshWizard() {
   return {
     step: 0, playersPerTeam: 11, overs: 20, customOvers: "",
     maxOvers: suggestedMaxOvers(20), maxTouched: false, strict: true,
-    dls: true,
+    bowlerLimit: false, dls: false,
     teamA: "", teamB: "", caller: "A", call: "heads",
     flipping: false, tossResult: null, tossAt: null, coinTurns: 0, decision: null,
     striker: "", nonStriker: "", bowler: "", error: "",
@@ -12948,19 +12977,25 @@ function wizardHtml() {
       'autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" ' +
       'enterkeyhint="done" data-lpignore="true" data-1p-ignore="true" data-form-type="other">' +
       "</div></div>" +
-      '<div class="divider">' +
-      stepper("Max overs per bowler",
-        "ICC suggestion for " + w.overs + " overs: " + suggestedMaxOvers(w.overs) +
-        " — edit if your game differs",
-        w.maxOvers, 1, w.overs, "wiz-maxovers") + "</div>" +
-      '<label class="toggle-row divider"><span><span style="font-weight:600">Strict bowling limits</span>' +
-      '<span class="hint small dim" style="display:block">Block consecutive overs and exceeding the max. Off = warn but allow.</span></span>' +
-      '<input type="checkbox" data-check="wiz.strict" aria-label="Strict bowling limits"' +
-      (w.strict ? " checked" : "") + "></label>" +
+      '<label class="toggle-row divider"><span><span style="font-weight:600">Limit overs per bowler</span>' +
+      '<span class="hint small dim" style="display:block">Off = no cap, any bowler can bowl any number of overs (the consecutive-overs rule still applies). Can be changed mid-match.</span></span>' +
+      '<input type="checkbox" data-check="wiz.bowlerLimit" aria-label="Limit overs per bowler"' +
+      (w.bowlerLimit ? " checked" : "") + "></label>" +
+      (w.bowlerLimit
+        ? '<div class="divider">' +
+          stepper("Max overs per bowler",
+            "ICC suggestion for " + w.overs + " overs: " + suggestedMaxOvers(w.overs) +
+            " — edit if your game differs",
+            w.maxOvers, 1, w.overs, "wiz-maxovers") + "</div>" +
+          '<label class="toggle-row divider"><span><span style="font-weight:600">Strict bowling limits</span>' +
+          '<span class="hint small dim" style="display:block">Block consecutive overs and exceeding the max. Off = warn but allow.</span></span>' +
+          '<input type="checkbox" data-check="wiz.strict" aria-label="Strict bowling limits"' +
+          (w.strict ? " checked" : "") + "></label>"
+        : "") +
       '<label class="toggle-row divider"><span><span style="font-weight:600">DLS for rain / low light</span>' +
-      '<span class="hint small dim" style="display:block">Overs can be reduced mid-match; the target and par score are revised by the DLS Standard Edition table.</span></span>' +
+      '<span class="hint small dim" style="display:block">Overs can be reduced mid-match; the target and par score are revised by the DLS Standard Edition table. Off = target stays first-innings score + 1. Can be changed mid-match.</span></span>' +
       '<input type="checkbox" data-check="wiz.dls" aria-label="DLS for rain and low light"' +
-      (w.dls !== false ? " checked" : "") + "></label></section>";
+      (w.dls ? " checked" : "") + "></label></section>";
   }
 
   if (w.step === 1) {
@@ -12968,7 +13003,10 @@ function wizardHtml() {
       regNameField({ label: "Team A name", field: "wiz.teamA", value: w.teamA, suggestions: [], placeholder: "Team A" }) +
       regNameField({ label: "Team B name", field: "wiz.teamB", value: w.teamB, suggestions: [], placeholder: "Team B" }) +
       '<p class="small dim">' + w.playersPerTeam + " a side · " + w.overs +
-      " overs per innings · max " + w.maxOvers + " overs per bowler</p></section>";
+      " overs per innings · " +
+      (w.bowlerLimit ? "max " + w.maxOvers + " overs per bowler"
+        : "no bowler limit") +
+      (w.dls ? " · DLS on" : "") + "</p></section>";
   }
 
   if (w.step === 2) {
@@ -13171,8 +13209,9 @@ function wizStartMatch() {
     scheduledOvers: w.overs,
     inningsOvers: [w.overs, w.overs],
     maxOversPerBowler: w.maxOvers,
+    bowlerLimitEnabled: !!w.bowlerLimit,
     strictBowlingLimits: w.strict,
-    dls: { enabled: w.dls !== false, g50: 245, interruptions: [] },
+    dls: { enabled: w.dls === true, g50: 245, interruptions: [] },
     toss: {
       callerTeam: w.caller, call: w.call, result: w.tossResult,
       winnerTeam: tossWinner, decision: w.decision,
@@ -13455,7 +13494,8 @@ function bowlerSuggestionsHtml(current, opts) {
   return '<div class="chips">' + returning.map(function (name) {
     var fig = current.bowlers.filter(function (b) { return b.name === name; })[0];
     if (!fig) return "";
-    var maxed = fig.balls >= state.maxOversPerBowler * 6;
+    var maxed = bowlerLimitEnabled(state) &&
+      fig.balls >= state.maxOversPerBowler * 6;
     var retired = current.retiredBowlers.some(function (r) {
       return r.toLowerCase() === name.toLowerCase();
     });
@@ -13569,7 +13609,7 @@ function bowlerSheetHtml() {
     !current.retiredBowlers.some(function (r) {
       return r.toLowerCase() === twoOversAgo.toLowerCase();
     }) &&
-    !(state.strictBowlingLimits && twoFig &&
+    !(bowlerLimitEnabled(state) && state.strictBowlingLimits && twoFig &&
       twoFig.balls >= state.maxOversPerBowler * 6)) ? twoOversAgo : null;
   if (!ui.nb || ui.nb.forBalls !== current.balls) {
     ui.nb = { forBalls: current.balls, name: suggested || "", error: "", bringBack: null };
@@ -13587,9 +13627,11 @@ function bowlerSheetHtml() {
   var overDone = Math.floor(current.balls / 6);
   var h = popupScoreHtml(current) +
     '<section class="next-bowler">' +
-    '<p class="small dim" style="margin:0">Max ' + state.maxOversPerBowler +
-    " overs each" +
-    (state.strictBowlingLimits ? "" : " (warnings only)") +
+    '<p class="small dim" style="margin:0">' +
+    (bowlerLimitEnabled(state)
+      ? "Max " + state.maxOversPerBowler + " overs each" +
+        (state.strictBowlingLimits ? "" : " (warnings only)")
+      : "No bowler limit") +
     (current.lastOverBowler
       ? " \u00b7 " + esc(current.lastOverBowler) +
         " can't bowl consecutive overs"
@@ -13676,7 +13718,8 @@ function nbPick(candidate) {
   if (current.lastOverBowler &&
       current.lastOverBowler.toLowerCase() === trimmed.toLowerCase()) {
     problem = trimmed + " bowled the last over — a bowler can't bowl consecutive overs.";
-  } else if (fig && fig.balls >= state.maxOversPerBowler * 6) {
+  } else if (bowlerLimitEnabled(state) && fig &&
+      fig.balls >= state.maxOversPerBowler * 6) {
     problem = trimmed + " has bowled the maximum " + state.maxOversPerBowler + " overs.";
   }
   if (problem && state.strictBowlingLimits) {
@@ -13839,8 +13882,7 @@ function buildMatchPdfBlob() {
       ? fmtAllocOvers(d.dls.alloc1) + " overs per innings"
       : fmtAllocOvers(d.dls.alloc1) + "/" + fmtAllocOvers(d.dls.alloc2) +
         " overs (scheduled " + d.dls.scheduledOvers + ")") +
-    " - max " + state.maxOversPerBowler +
-    " overs per bowler" +
+    " - " + bowlerLimitText(state) +
     (state.toss ? " - " + teamName(state, state.toss.winnerTeam) +
       " won the toss and chose to " + state.toss.decision : ""),
     10, false, 0.4, 96, 14);
@@ -15489,7 +15531,7 @@ function matchHtml() {
     (d.dls.alloc1 !== d.dls.scheduledOvers ||
      d.dls.alloc2 !== d.dls.scheduledOvers
       ? " (scheduled " + d.dls.scheduledOvers + ")" : "") +
-    " · max " + state.maxOversPerBowler + " per bowler" +
+    " · " + bowlerLimitText(state) +
     (d.dls.active ? " · DLS on" : "") +
     (state.toss ? " · " + esc(teamName(state, state.toss.winnerTeam)) +
       " won the toss and chose to " + state.toss.decision : "") + "</p>" +
@@ -15969,7 +16011,7 @@ function retireSheetHtml() {
       return r.toLowerCase() === name.toLowerCase();
     })) return false;
     var fig = current.bowlers.filter(function (b) { return b.name === name; })[0];
-    return !(state.strictBowlingLimits && fig &&
+    return !(bowlerLimitEnabled(state) && state.strictBowlingLimits && fig &&
       fig.balls >= state.maxOversPerBowler * 6);
   })[0] || null;
 
@@ -16084,7 +16126,8 @@ function retireConfirmBowler() {
   var fig = current.bowlers.filter(function (b) {
     return b.name.toLowerCase() === ret.replacement.trim().toLowerCase();
   })[0];
-  if (match.strictBowlingLimits && fig && fig.balls >= match.maxOversPerBowler * 6) {
+  if (bowlerLimitEnabled(match) && match.strictBowlingLimits && fig &&
+      fig.balls >= match.maxOversPerBowler * 6) {
     ret.error = ret.replacement.trim() + " has bowled the maximum " +
       match.maxOversPerBowler + " overs.";
     render(); return;
@@ -16416,11 +16459,12 @@ function settingsSheetHtml() {
   var pCur = pd ? currentInn(pd) : null;
 
   var h = popupScoreHtml(cur) +
-    '<p class="small dim" style="margin-top:12px">Rain, low light or ' +
-    "weather cutting the game? Reduce the overs here — the DLS revised " +
-    "target and live par score update immediately, publish to the live " +
-    "link, and travel with transfer links. Undo (on the scoring pad) " +
-    "takes back the last settings change if it's the latest entry.</p>";
+    '<p class="small dim" style="margin-top:12px">Change the match ' +
+    "settings mid-game: reduce overs for rain / low light, turn DLS " +
+    "on or off, and set or remove the max overs per bowler. Changes " +
+    "apply from now on, publish to the live link, and travel with " +
+    "transfer links. Undo (on the scoring pad) takes back the last " +
+    "settings change if it's the latest entry.</p>";
 
   h += '<p class="pick-label">Reason</p><div class="opt-grid">' +
     CFG_REASONS.map(function (r) {
@@ -16477,27 +16521,40 @@ function settingsSheetHtml() {
       '<span class="hint">Follows innings 1</span></div>' +
       '<span class="val tnum">' + alloc2Shown + "</span></div>";
   }
-  h += '<div class="divider">' + stepper("Max overs per bowler",
-      cfg.autoMax ? "Auto: ICC suggestion for the new allocation"
-        : "Currently " + state.maxOversPerBowler + " overs",
-      cfg.autoMax
-        ? suggestedMaxOvers(Math.max(1, cur.number === 1 && canEdit1
-            ? cfg.alloc1 : alloc2Shown))
-        : cfg.maxOvers, 1, 200, "cfg-max") + "</div>" +
-    '<label class="toggle-row divider"><span>' +
-    '<span style="font-weight:600">Auto-update bowler max</span>' +
-    '<span class="hint small dim" style="display:block">Set it to the ICC ' +
-    "suggestion (a fifth of the innings) when overs change.</span></span>" +
-    '<input type="checkbox" data-check="cfg.autoMax" ' +
-    'aria-label="Auto-update bowler max"' +
-    (cfg.autoMax ? " checked" : "") + "></label>" +
-    '<label class="toggle-row divider"><span>' +
-    '<span style="font-weight:600">Strict bowling limits</span>' +
-    '<span class="hint small dim" style="display:block">Off = warn but ' +
-    "allow exceeding the max.</span></span>" +
-    '<input type="checkbox" data-check="cfg.strict" ' +
-    'aria-label="Strict bowling limits"' +
-    (cfg.strict ? " checked" : "") + "></label>" +
+  h += '<label class="toggle-row divider"><span>' +
+    '<span style="font-weight:600">Limit overs per bowler</span>' +
+    '<span class="hint small dim" style="display:block">Off = no cap, ' +
+    "any bowler can bowl any number of overs (the consecutive-overs " +
+    "rule still applies).</span></span>" +
+    '<input type="checkbox" data-check="cfg.bowlerLimit" ' +
+    'aria-label="Limit overs per bowler"' +
+    (cfg.bowlerLimit ? " checked" : "") + "></label>";
+  if (cfg.bowlerLimit) {
+    h += '<div class="divider">' + stepper("Max overs per bowler",
+        cfg.autoMax ? "Auto: ICC suggestion for the new allocation"
+          : bowlerLimitEnabled(state)
+            ? "Currently " + state.maxOversPerBowler + " overs"
+            : "Cap from when you apply",
+        cfg.autoMax
+          ? suggestedMaxOvers(Math.max(1, cur.number === 1 && canEdit1
+              ? cfg.alloc1 : alloc2Shown))
+          : cfg.maxOvers, 1, 200, "cfg-max") + "</div>" +
+      '<label class="toggle-row divider"><span>' +
+      '<span style="font-weight:600">Auto-update bowler max</span>' +
+      '<span class="hint small dim" style="display:block">Set it to the ICC ' +
+      "suggestion (a fifth of the innings) when overs change.</span></span>" +
+      '<input type="checkbox" data-check="cfg.autoMax" ' +
+      'aria-label="Auto-update bowler max"' +
+      (cfg.autoMax ? " checked" : "") + "></label>" +
+      '<label class="toggle-row divider"><span>' +
+      '<span style="font-weight:600">Strict bowling limits</span>' +
+      '<span class="hint small dim" style="display:block">Off = warn but ' +
+      "allow exceeding the max.</span></span>" +
+      '<input type="checkbox" data-check="cfg.strict" ' +
+      'aria-label="Strict bowling limits"' +
+      (cfg.strict ? " checked" : "") + "></label>";
+  }
+  h +=
     '<div class="divider">' + stepper("Players per team",
       "Wickets in hand for DLS scale with this",
       cfg.players, 2, 30, "cfg-players") + "</div>" +
@@ -16523,8 +16580,8 @@ function settingsSheetHtml() {
   } else if (pd) {
     var allocLine = "Allocations: " + fmtAllocOvers(pd.dls.alloc1) +
       " / " + fmtAllocOvers(pd.dls.alloc2) + " overs (scheduled " +
-      pd.dls.scheduledOvers + ") · max " + preview.maxOversPerBowler +
-      " per bowler";
+      pd.dls.scheduledOvers + ") · " + bowlerLimitText(preview) +
+      (pd.dls.enabled ? " · DLS on" : " · DLS off");
     h += '<p class="small dim tnum">' + esc(allocLine) + "</p>";
     if (pd.dls.active) {
       h += '<p class="tnum">🌧️ DLS resources — R1 <strong>' + pd.dls.r1 +
@@ -16563,9 +16620,10 @@ function settingsSheetHtml() {
       h += '<p class="small dim">Applying this closes innings 1 ' +
         "and starts the innings break.</p>";
     }
-    var overMax = pCur ? pCur.bowlers.filter(function (b) {
-      return b.balls > preview.maxOversPerBowler * 6;
-    }) : [];
+    var overMax = pCur && bowlerLimitEnabled(preview)
+      ? pCur.bowlers.filter(function (b) {
+          return b.balls > preview.maxOversPerBowler * 6;
+        }) : [];
     if (overMax.length) {
       h += '<p class="small" style="font-weight:700">⚠️ ' +
         esc(overMax.map(function (b) { return b.name; }).join(", ")) +
@@ -16599,17 +16657,26 @@ function settingsSheetHtml() {
         "/" + cur.wickets + " (" + cur.oversText + " ov)</button>" +
         '<p class="small dim" style="text-align:center;margin:6px 0 0">' +
         (cur.number === 1
-          ? "Team 2 then chases the DLS revised target off " +
-            alloc2Shown + " overs."
-          : "The DLS par score decides the result.") + "</p>"
+          ? cfg.dlsEnabled
+            ? "Team 2 then chases the DLS revised target off " +
+              alloc2Shown + " overs."
+            : "Team 2 then chases the first-innings score + 1 off " +
+              alloc2Shown + " overs."
+          : cfg.dlsEnabled
+            ? "The DLS par score decides the result."
+            : "The score decides the result.") + "</p>"
       : '<button type="button" class="btn btn-block" ' +
         'data-act="cfg-close-ask" style="margin-top:10px;border:1px solid ' +
         'var(--wicket);color:var(--wicket);background:var(--surface);padding:14px">' +
         "🌧️ Close innings now — no more play possible</button>" +
         '<p class="small dim" style="text-align:center;margin:6px 0 0">' +
         (cur.number === 1
-          ? "Ends innings 1 here; DLS sets the target for the chase."
-          : "Ends the chase here; the DLS par score decides it.") + "</p>";
+          ? cfg.dlsEnabled
+            ? "Ends innings 1 here; DLS sets the target for the chase."
+            : "Ends innings 1 here; the target is the score + 1."
+          : cfg.dlsEnabled
+            ? "Ends the chase here; the DLS par score decides it."
+            : "Ends the chase here; the score decides it.") + "</p>";
   }
 
   var history = dlsInterruptionsHtml(state);
@@ -17015,6 +17082,7 @@ document.addEventListener("change", function (e) {
   var check = e.target.getAttribute && e.target.getAttribute("data-check");
   if (check) {
     setField(check, e.target.checked);
+    if (check === "wiz.bowlerLimit") render();
     if (check.indexOf("cfg.") === 0 && ui.cfg) {
       ui.cfg.error = "";
       if (check === "cfg.applySame" && !e.target.checked && match) {
