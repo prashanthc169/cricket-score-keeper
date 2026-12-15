@@ -616,8 +616,29 @@
   .sort-btn[aria-pressed="true"]{background:#0a2a5e;border-color:#0a2a5e;color:#ffffff}
   .player-grid{display:grid;grid-template-columns:1fr;gap:12px}
   @media(min-width:720px){.player-grid{grid-template-columns:1fr 1fr;align-items:start}}
-  .player-card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+  .player-card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;scroll-margin-top:84px}
   .player-card.top{border-color:rgba(11,99,229,.65)}
+  .player-card.selected{border-color:var(--accent);background:#f2f8ff;
+    box-shadow:0 0 0 2px rgba(11,99,229,.45),var(--shadow)}
+  .player-card.selected:focus{outline:none}
+  /* Player names in the scorecard / hero / at-the-crease cards are
+     buttons that jump to that player's card in the Players tab. */
+  .player-link{
+    appearance:none;border:none;background:none;padding:3px 0;margin:-3px 0;
+    font:inherit;font-weight:inherit;color:var(--accent);cursor:pointer;
+    text-align:left;overflow-wrap:anywhere;
+    text-decoration:underline;text-decoration-color:rgba(11,99,229,.45);
+    text-underline-offset:3px;
+  }
+  .player-link:hover{color:#084fae;text-decoration-color:currentColor}
+  .player-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+  .player-back{
+    appearance:none;border:1px solid var(--line);background:#ffffff;color:var(--accent);
+    font:inherit;font-size:14px;font-weight:800;padding:9px 16px;border-radius:999px;
+    cursor:pointer;min-height:42px;margin-top:16px;box-shadow:var(--shadow);
+  }
+  .player-back:hover{border-color:var(--accent)}
+  .player-back:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   .player-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
   .player-name{font-size:17px;font-weight:800;overflow-wrap:anywhere}
   .badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
@@ -1332,7 +1353,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.27";
+  var APP_VERSION = "v1.28";
   var APP_VERSION_DATE = "Dec 14, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -1497,6 +1518,11 @@
   var fxTimer = null;
   var activeTab = "live";        // live | scorecard | teams | players (in memory)
   var playerSort = "impact";     // impact | runs | wickets | sr | economy
+  var selectedPlayerName = null; // player card jumped to from a name tap
+  var selectedPlayerTeam = null; // "A" | "B" | null (same name, both sides)
+  var playerReturn = null;       // {tab, scrollY} the name tap came from
+  var playerHistoryPushed = false; // a history entry backs the jump
+  var playerBackGen = 0;         // invalidates a stale back fallback
   var graphMode = "worm";        // overs-vs-runs graph: worm | manhattan (in memory)
   var wagonSel = "all";          // wagon-wheel batsman filter (in memory)
   var pitchSel = "all";          // pitch-map bowler filter (in memory)
@@ -2513,6 +2539,18 @@
     return '<span class="' + cls + '">' + esc(b) + "</span>";
   }
 
+  /* A tappable player name: opens the Players tab at that player's
+     card (highlighted), with a back button to where the tap came
+     from. Team disambiguates the same name on both sides. */
+  function playerLink(name, team, suffixHtml) {
+    var n = String(name == null ? "" : name).trim();
+    if (!n || n === "—") return esc(name || "—") + (suffixHtml || "");
+    return '<button type="button" class="player-link" data-player="' + esc(n) + '"' +
+      (team ? ' data-player-team="' + esc(team) + '"' : "") +
+      ' aria-label="View ' + esc(n) + ' player card" title="View player card">' +
+      esc(n) + (suffixHtml || "") + "</button>";
+  }
+
   function battingTable(inn, yetToBat) {
     var rows = arr(inn.batsmen).map(function (raw) {
       var b = obj(raw);
@@ -2521,7 +2559,7 @@
         : '<span class="notout">not out</span>';
       var star = b.onStrike && !b.out ? ' <span class="star" aria-label="on strike">*</span>' : "";
       return "<tr" + (b.batting && !b.out ? ' class="current"' : "") + ">" +
-        '<td><span class="pname">' + esc(b.name || "—") + star + "</span>" +
+        '<td><span class="pname">' + playerLink(b.name, inn.battingTeam, star) + "</span>" +
         '<span class="dismissal">' + dismissal + "</span></td>" +
         "<td><b>" + num(b.runs) + "</b></td><td>" + num(b.balls) + "</td>" +
         "<td>" + num(b.fours) + "</td><td>" + num(b.sixes) + "</td>" +
@@ -2542,7 +2580,7 @@
         arr(inn.fallOfWickets).map(function (raw) {
           var f = obj(raw);
           return num(f.wicket) + "-" + num(f.score) +
-            " (" + esc(f.name || "") + ", " + esc(f.over || "") + " ov)";
+            " (" + playerLink(f.name, inn.battingTeam) + ", " + esc(f.over || "") + " ov)";
         }).join(" &nbsp;·&nbsp; ") + "</div>";
     }
 
@@ -2554,7 +2592,9 @@
     var yetNames = arr(yetToBat).filter(Boolean);
     if (yetNames.length) {
       yet = '<div class="yet-line"><b>Yet to bat</b><br>' +
-        yetNames.map(function (n) { return esc(n); }).join(", ") + "</div>";
+        yetNames.map(function (n) {
+          return playerLink(n, inn.battingTeam);
+        }).join(", ") + "</div>";
     }
     return '<section class="table-card"><h3>Batting</h3><div class="table-scroll"><table class="batting">' +
       "<colgroup><col><col style=\"width:38px\"><col style=\"width:38px\">" +
@@ -2569,7 +2609,7 @@
       var ov = b.oversText ? String(b.oversText)
         : Math.floor(num(b.balls) / 6) + "." + (num(b.balls) % 6);
       return "<tr" + (b.current ? ' class="current"' : "") + ">" +
-        '<td><span class="pname">' + esc(b.name || "—") + "</span></td>" +
+        '<td><span class="pname">' + playerLink(b.name, otherTeam(inn.battingTeam === "B" ? "B" : "A")) + "</span></td>" +
         "<td>" + esc(ov) + "</td><td>" + num(b.maidens) + "</td>" +
         "<td>" + num(b.runs) + "</td><td><b>" + num(b.wickets) + "</b></td>" +
         "<td>" + economy(num(b.runs), num(b.balls)) + "</td></tr>";
@@ -2766,10 +2806,10 @@
         ? s.partnership.runs + (s.partnership.players.length
             ? " (" + esc(s.partnership.players.join(" & ")) + ")" : "") : "—");
       rows += statRow("Top scorer", s.topScorer
-        ? esc(s.topScorer.name) + " " + s.topScorer.batting.runs +
+        ? playerLink(s.topScorer.name, s.key) + " " + s.topScorer.batting.runs +
           (s.topScorer.batting.out ? "" : "*") + " (" + s.topScorer.batting.balls + "b)" : "—");
       rows += statRow("Best bowler", s.bestBowler
-        ? esc(s.bestBowler.name) + " " + s.bestBowler.bowling.wickets + "/" +
+        ? playerLink(s.bestBowler.name, s.key) + " " + s.bestBowler.bowling.wickets + "/" +
           s.bestBowler.bowling.runs + " (" +
           esc(s.bestBowler.bowling.oversText ||
             Math.floor(s.bestBowler.bowling.balls / 6) + "." + (s.bestBowler.bowling.balls % 6)) +
@@ -2875,7 +2915,13 @@
       miniCell(f.catches, "Catches") + miniCell(f.runOuts, "Run outs") +
       miniCell(f.stumpings, "Stumpings") + "</div></div>";
 
-    return '<section class="player-card' + (badges ? " top" : "") + '">' +
+    var selected = !!selectedPlayerName &&
+      p.name.toLowerCase() === selectedPlayerName.toLowerCase() &&
+      (!selectedPlayerTeam || p.team === selectedPlayerTeam);
+    return '<section class="player-card' + (badges ? " top" : "") +
+      (selected ? " selected" : "") + '" data-player-card="' + esc(p.name) +
+      '" data-player-team="' + esc(p.team) + '"' +
+      (selected ? ' tabindex="-1" aria-label="' + esc(p.name) + ' player card"' : "") + ">" +
       '<div class="player-head"><div><div class="player-name">' + esc(p.name) + "</div>" +
       (badges ? '<div class="badges">' + badges + "</div>" : "") + "</div>" +
       '<div class="impact"><b>' + impactOf(p) + "</b><span>Impact</span></div></div>" +
@@ -2883,9 +2929,29 @@
   }
 
   function playerStatsView(match, players) {
+    var backLabels = { live: "Live", scorecard: "Scorecard", teams: "Teams",
+      players: "Players", analysis: "Analysis" };
+    var back = playerReturn
+      ? '<button type="button" class="player-back" data-player-back="1">\u2190 Back to ' +
+        (backLabels[playerReturn.tab] || "Scorecard") + "</button>"
+      : "";
+    var found = selectedPlayerName && players.some(function (p) {
+      return p.name.toLowerCase() === selectedPlayerName.toLowerCase() &&
+        (!selectedPlayerTeam || p.team === selectedPlayerTeam);
+    });
+    var missing = selectedPlayerName && !found
+      ? '<section class="player-card selected" data-player-card="' +
+        esc(selectedPlayerName) + '"' +
+        (selectedPlayerTeam ? ' data-player-team="' + esc(selectedPlayerTeam) + '"' : "") +
+        ' tabindex="-1" aria-label="' + esc(selectedPlayerName) + ' player card">' +
+        '<div class="player-head"><div><div class="player-name">' +
+        esc(selectedPlayerName) + "</div></div></div>" +
+        '<div class="mini"><div class="mini-note">No batting, bowling or ' +
+        "fielding figures for this player in this match yet.</div></div></section>"
+      : "";
     if (!players.length) {
-      return '<h2 class="section-title">Player Stats</h2>' +
-        '<div class="card"><div class="empty-note">No player stats yet — they appear as soon as the first ball is bowled.</div></div>';
+      return back + '<h2 class="section-title">Player Stats</h2>' +
+        (missing || '<div class="card"><div class="empty-note">No player stats yet — they appear as soon as the first ball is bowled.</div></div>');
     }
     var topScorer = players.filter(function (p) { return p.batting; })
       .sort(function (a, b) { return b.batting.runs - a.batting.runs; })[0];
@@ -2913,9 +2979,12 @@
         }).join("") + "</div>";
     }).join("");
 
-    return '<h2 class="section-title" style="margin-bottom:2px">Player Stats</h2>' +
+    return back +
+      '<h2 class="section-title" style="margin-bottom:2px' +
+      (back ? ";margin-top:12px" : "") + '">Player Stats</h2>' +
       '<p class="section-sub">Impact = runs + 20 per wicket + 10 per catch, run out or stumping.</p>' +
-      sortRow + sections;
+      sortRow + (missing ? '<div style="margin-top:12px">' + missing + "</div>" : "") +
+      sections;
   }
 
   function inningsBlock(match, inn, d, players) {
@@ -5367,8 +5436,10 @@
     var heroBatRows = atCrease.slice(0, 2).map(function (b) {
       var onStrike = !finished && !!(b.onStrike || b.name === cur.striker);
       return '<div class="hero-bat' + (onStrike ? " striker" : "") + '">' +
-        '<span class="hero-bat-name">' + esc(b.name || "—") +
-        (onStrike ? '<span class="star" aria-label="on strike">*</span>' : "") + "</span>" +
+        '<span class="hero-bat-name">' +
+        playerLink(b.name, cur.battingTeam,
+          onStrike ? '<span class="star" aria-label="on strike">*</span>' : "") +
+        "</span>" +
         '<span class="hero-bat-fig"><b>' + num(b.runs) + '</b> ' +
         '<span class="balls">(' + num(b.balls) + ")</span></span></div>";
     }).join("");
@@ -5379,8 +5450,9 @@
         .map(function (name, i) {
           var onStrike = !finished && i === 0 && !!cur.striker;
           return '<div class="hero-bat' + (onStrike ? " striker" : "") + '">' +
-            '<span class="hero-bat-name">' + esc(name) +
-            (onStrike ? '<span class="star" aria-label="on strike">*</span>' : "") +
+            '<span class="hero-bat-name">' +
+            playerLink(name, cur.battingTeam,
+              onStrike ? '<span class="star" aria-label="on strike">*</span>' : "") +
             "</span></div>";
         }).join("");
     }
@@ -5388,7 +5460,9 @@
     if (!finished && bowler) {
       heroBowler = '<div class="hero-bowler"><span>' +
         '<span class="hero-bowler-label">Bowling</span> ' +
-        '<span class="name">' + esc(bowler.name || "—") + "</span></span>" +
+        '<span class="name">' +
+        playerLink(bowler.name, otherTeam(cur.battingTeam === "B" ? "B" : "A")) +
+        "</span></span>" +
         '<span class="fig">' +
         esc(bowler.oversText || (Math.floor(num(bowler.balls) / 6) + "." + (num(bowler.balls) % 6))) +
         " ov · " + num(bowler.runs) + " runs · " + num(bowler.wickets) +
@@ -5396,7 +5470,9 @@
     } else if (!finished && cur.currentBowler) {
       heroBowler = '<div class="hero-bowler"><span>' +
         '<span class="hero-bowler-label">Bowling</span> ' +
-        '<span class="name">' + esc(cur.currentBowler) + "</span></span></div>";
+        '<span class="name">' +
+        playerLink(cur.currentBowler, otherTeam(cur.battingTeam === "B" ? "B" : "A")) +
+        "</span></span></div>";
     }
     /* This over ball by ball under the batsmen/bowler: the same
        color-coded pills as the Bowling card (extras included, e.g.
@@ -5437,18 +5513,23 @@
        and bowler were worked out above for the hero score card. */
     var batRows = atCrease.map(function (b) {
       var star = (b.onStrike || b.name === cur.striker) ? ' <span class="star">*</span>' : "";
-      return '<div class="bat-row"><span class="bat-name">' + esc(b.name || "—") + star + "</span>" +
+      return '<div class="bat-row"><span class="bat-name">' +
+        playerLink(b.name, cur.battingTeam, star) + "</span>" +
         '<span class="bat-fig"><span class="r">' + num(b.runs) + "</span> " +
         '<span class="detail">(' + num(b.balls) + "b · " + num(b.fours) + "×4 · " +
         num(b.sixes) + "×6 · SR " + strikeRate(num(b.runs), num(b.balls)) + ")</span></span></div>";
     }).join("") || '<div class="empty-note">Batters to come in.</div>';
 
     var bowlerHtml = bowler
-      ? '<div class="bowler-line"><span class="name">' + esc(bowler.name || "—") + "</span> " +
+      ? '<div class="bowler-line"><span class="name">' +
+        playerLink(bowler.name, otherTeam(cur.battingTeam === "B" ? "B" : "A")) +
+        "</span> " +
         '<span class="fig">' + esc(bowler.oversText || (Math.floor(num(bowler.balls) / 6) + "." + (num(bowler.balls) % 6))) +
         " ov · " + num(bowler.maidens) + " mdn · " + num(bowler.runs) + " runs · " +
         num(bowler.wickets) + " wkts · econ " + economy(num(bowler.runs), num(bowler.balls)) + "</span></div>"
-      : '<div class="empty-note">' + (cur.currentBowler ? esc(cur.currentBowler) : "Bowler to be announced.") + "</div>";
+      : '<div class="empty-note">' + (cur.currentBowler
+          ? playerLink(cur.currentBowler, otherTeam(cur.battingTeam === "B" ? "B" : "A"))
+          : "Bowler to be announced.") + "</div>";
 
     var overChips = arr(cur.thisOver).length
       ? '<div class="chips">' + arr(cur.thisOver).map(chip).join("") + "</div>"
@@ -5615,15 +5696,101 @@
     }
   }
 
+  /* Player-name taps: jump to the Players tab at that player's card,
+     highlighted and scrolled into view. The in-page back button (and
+     the browser/phone back button, via a pushed history entry)
+     returns to the tab and scroll spot the tap came from. */
+  function scrollToSelectedPlayer() {
+    function go() {
+      var cards = app.querySelectorAll("[data-player-card]");
+      var target = null, fallback = null;
+      for (var i = 0; i < cards.length; i++) {
+        if (String(cards[i].getAttribute("data-player-card") || "").toLowerCase() !==
+            String(selectedPlayerName || "").toLowerCase()) continue;
+        if (!selectedPlayerTeam ||
+            cards[i].getAttribute("data-player-team") === selectedPlayerTeam) {
+          target = cards[i]; break;
+        }
+        if (!fallback) fallback = cards[i];
+      }
+      target = target || fallback;
+      if (!target) return;
+      var reduce = window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+      try { target.focus({ preventScroll: true }); } catch (err) { /* noop */ }
+    }
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(function () {
+        window.requestAnimationFrame(go);
+      });
+    } else {
+      setTimeout(go, 0);
+    }
+  }
+  function openPlayerCard(name, team) {
+    playerBackGen++;
+    if (activeTab !== "players" || !playerReturn) {
+      playerReturn = { tab: activeTab, scrollY: window.scrollY };
+    }
+    selectedPlayerName = name;
+    selectedPlayerTeam = team || null;
+    activeTab = "players";
+    render();
+    try {
+      var url = location.pathname + location.search +
+        "#player=" + encodeURIComponent(name);
+      if (playerHistoryPushed) history.replaceState({ playerCard: name }, "", url);
+      else { history.pushState({ playerCard: name }, "", url); playerHistoryPushed = true; }
+    } catch (err) { playerHistoryPushed = false; }
+    scrollToSelectedPlayer();
+  }
+  function restoreFromPlayer() {
+    var ret = playerReturn;
+    playerReturn = null;
+    selectedPlayerName = null;
+    selectedPlayerTeam = null;
+    activeTab = ret ? ret.tab : "scorecard";
+    render();
+    window.scrollTo(0, ret ? (ret.scrollY || 0) : 0);
+  }
+  function goBackFromPlayer() {
+    if (!playerHistoryPushed) { restoreFromPlayer(); return; }
+    // Keep the flag set: the popstate handler below is what restores
+    // the tab + scroll. The timer is only a fallback if no popstate
+    // arrives (and a fresh player tap invalidates it via the gen).
+    var gen = ++playerBackGen;
+    history.back();
+    setTimeout(function () {
+      if (playerHistoryPushed && gen === playerBackGen) {
+        playerHistoryPushed = false;
+        restoreFromPlayer();
+      }
+    }, 400);
+  }
+  window.addEventListener("popstate", function () {
+    if (!playerHistoryPushed) return;
+    playerHistoryPushed = false;
+    playerBackGen++;
+    restoreFromPlayer();
+  });
+
   // Tab / sort switching is in-memory only; polling and effects keep running.
   app.addEventListener("click", function (e) {
     var t = e.target;
     while (t && t !== app && !(t.getAttribute && (t.getAttribute("data-tab") || t.getAttribute("data-sort") ||
         t.getAttribute("data-wagon") || t.getAttribute("data-pitch") || t.getAttribute("data-graph") ||
-        t.getAttribute("data-comm-toggle")))) {
+        t.getAttribute("data-comm-toggle") || t.getAttribute("data-player") ||
+        t.getAttribute("data-player-back")))) {
       t = t.parentNode;
     }
     if (!t || t === app || !t.getAttribute) return;
+    if (t.getAttribute("data-player-back")) { goBackFromPlayer(); return; }
+    var playerName = t.getAttribute("data-player");
+    if (playerName) {
+      openPlayerCard(playerName, t.getAttribute("data-player-team"));
+      return;
+    }
     if (t.getAttribute("data-comm-toggle")) {
       var cy = window.scrollY;
       commentaryExpanded = !commentaryExpanded;
@@ -5644,6 +5811,17 @@
       var py2 = window.scrollY; pitchSel = pitch; render(); window.scrollTo(0, py2); return;
     }
     if (tab && tab !== activeTab) {
+      if (tab !== "players") {
+        selectedPlayerName = null;
+        selectedPlayerTeam = null;
+        playerReturn = null;
+        if (playerHistoryPushed) {
+          playerHistoryPushed = false;
+          try {
+            history.replaceState(null, "", location.pathname + location.search);
+          } catch (err) { /* noop */ }
+        }
+      }
       activeTab = tab;
       render();
       // Single-column only: bring the tab bar back into view. In the
