@@ -16,7 +16,139 @@
 <meta name="twitter:card" content="summary" />
 <meta name="twitter:title" content="🏏 Check out live scoring · Cricket Live Scoreboard" />
 <meta name="twitter:description" content="Check out live cricket scoring — ball-by-ball score, commentary, scorecard and stats for this match." />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8F%8F%3C/text%3E%3C/svg%3E" />
+<meta property="og:image" content="https://redmondfuncricket.com/icon-512.png" />
+<meta name="twitter:image" content="https://redmondfuncricket.com/icon-512.png" />
+<meta name="application-name" content="Fun Cricket Live" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="Fun Cricket Live" />
+<!-- One uniform Fun Cricket logo (light blue/white, matching the
+     scorer) for the browser tab, Add to Home Screen / install, and
+     the header mark. On redmondfuncricket.com the icon PNGs sit
+     beside live.html at the site root (the same files the scorer's
+     install instructions show); hosts that only serve index.html +
+     assets/ get them from assets/ — the script below rewrites
+     these hrefs before anything is fetched. -->
+<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png" />
+<link rel="apple-touch-icon-precomposed" sizes="180x180" href="icon-180.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
+<link rel="shortcut icon" type="image/png" href="icon-192.png" />
+<script>
+/* Home-screen identity, mirroring the scorer: iOS "Add to Home
+   Screen" reads the top document's apple-mobile-web-app-title and
+   apple-touch-icon, and this page can be served inside a host shell
+   whose own title/icon would otherwise win. Assert our icon links
+   and app name early, keep asserting if the host injects its tags
+   later, and mirror them onto the parent document when same-origin
+   access allows it. The tab title itself is left alone — it carries
+   the live teams and score. */
+(function () {
+  var NAME = /[?&]env=ppe(?:&|$)/i.test(location.search)
+    ? "Fun Cricket Live \u2014 TEST/PPE" : "Fun Cricket Live";
+  var rootHost = /(^|\.)redmondfuncricket\.com$/.test(location.hostname) ||
+    /(^|\.)github\.io$/.test(location.hostname) ||
+    location.hostname === "localhost" ||
+    location.hostname === "127.0.0.1" ||
+    location.protocol === "file:";
+  var base = rootHost ? "" : "assets/";
+  window.FCL_ICON_BASE = base;
+  var touchIcon = new URL(base + "icon-180.png", location.href).href;
+  var favIcon = new URL(base + "icon-192.png", location.href).href;
+  var bigIcon = new URL(base + "icon-512.png", location.href).href;
+
+  function assertIdentity(doc) {
+    if (!doc || !doc.head) return;
+    [["apple-mobile-web-app-title", NAME],
+     ["application-name", NAME]].forEach(function (pair) {
+      var meta = doc.head.querySelector('meta[name="' + pair[0] + '"]');
+      if (!meta) {
+        meta = doc.createElement("meta");
+        meta.setAttribute("name", pair[0]);
+        doc.head.appendChild(meta);
+      }
+      if (meta.getAttribute("content") !== pair[1]) {
+        meta.setAttribute("content", pair[1]);
+      }
+    });
+    /* Drop every icon link that isn't ours, then ensure ours exist.
+       A host-injected favicon/apple-touch-icon must not win, so the
+       home-screen icon is the same logo as everywhere else. */
+    var wanted = {
+      "apple-touch-icon": touchIcon,
+      "apple-touch-icon-precomposed": touchIcon,
+      "icon": favIcon,
+      "shortcut icon": favIcon
+    };
+    var seen = {};
+    Array.prototype.slice.call(
+      doc.head.querySelectorAll('link[rel*="icon"]')
+    ).forEach(function (link) {
+      var rel = (link.getAttribute("rel") || "").toLowerCase();
+      /* rel="icon" may appear twice: 192 for tabs, 512 for installers. */
+      var key = rel === "icon" &&
+        (link.getAttribute("sizes") || "").indexOf("512") !== -1
+        ? "icon-512" : rel;
+      var href = key === "icon-512" ? bigIcon : wanted[rel];
+      if (href && !seen[key]) {
+        seen[key] = true;
+        if (link.href !== href) link.href = href;
+        if (rel.indexOf("apple-touch") === 0) {
+          link.setAttribute("sizes", "180x180");
+        }
+      } else {
+        link.parentNode.removeChild(link);
+      }
+    });
+    Object.keys(wanted).forEach(function (rel) {
+      if (seen[rel]) return;
+      var link = doc.createElement("link");
+      link.setAttribute("rel", rel);
+      link.setAttribute("type", "image/png");
+      if (rel.indexOf("apple-touch") === 0) {
+        link.setAttribute("sizes", "180x180");
+      }
+      link.href = wanted[rel];
+      doc.head.appendChild(link);
+    });
+    if (!seen["icon-512"]) {
+      var big = doc.createElement("link");
+      big.setAttribute("rel", "icon");
+      big.setAttribute("type", "image/png");
+      big.setAttribute("sizes", "512x512");
+      big.href = bigIcon;
+      doc.head.appendChild(big);
+    }
+  }
+
+  function assertAll() {
+    try { assertIdentity(document); } catch (e) { /* never block the score */ }
+    try {
+      if (window.parent && window.parent !== window) {
+        assertIdentity(window.parent.document);
+      }
+    } catch (e) { /* cross-origin host shell: its tags stay */ }
+    try {
+      if (window.top && window.top !== window &&
+          window.top !== window.parent) {
+        assertIdentity(window.top.document);
+      }
+    } catch (e) { /* cross-origin host shell: its tags stay */ }
+  }
+
+  assertAll();
+  document.addEventListener("DOMContentLoaded", assertAll);
+  window.addEventListener("load", assertAll);
+  window.addEventListener("pageshow", assertAll);
+  try {
+    new MutationObserver(assertAll).observe(document.head, {
+      childList: true, subtree: true,
+      attributes: true, attributeFilter: ["href", "content", "rel"]
+    });
+  } catch (e) { /* observer unsupported: load-time asserts still ran */ }
+})();
+</script>
 <title>🏏 Check out live scoring · Cricket Live Scoreboard</title>
 <style>
   :root{
@@ -440,6 +572,10 @@
     background:var(--panel2);border:1px solid var(--line);
   }
   .state .ball{font-size:clamp(38px,9vw,52px);line-height:1}
+  .state .state-logo{
+    width:clamp(72px,18vw,96px);height:auto;border-radius:20px;
+    border:1px solid var(--line);background:#ffffff;
+  }
   .state h1{font-size:clamp(21px,5vw,28px);margin:14px 0 8px;line-height:1.25}
   .state p{color:var(--muted);margin:0;line-height:1.55}
   .spinner{
@@ -544,6 +680,30 @@
     display:flex;align-items:center;gap:8px;
     min-height:40px;margin-bottom:2px;
   }
+  /* Fun Cricket header mark: the same light blue/white logo as the
+     favicon, the home-screen icon and the scorer's install card,
+     top-left like the scorer's brand; taps through to the site. */
+  .brand{
+    flex:none;display:inline-flex;align-items:center;gap:9px;
+    min-height:44px;padding:3px 6px 3px 3px;border-radius:12px;
+    color:var(--ink);text-decoration:none;
+    font-weight:850;font-size:17px;line-height:1.15;white-space:nowrap;
+  }
+  .brand img{
+    width:38px;height:38px;border-radius:10px;flex:none;display:block;
+    border:1px solid var(--line);background:#ffffff;
+  }
+  .brand:hover{color:var(--accent)}
+  .brand:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  /* Narrow phones in PPE: brand + ribbon + sound toggle won't all
+     fit with the wordmark, so the logo alone carries the brand. */
+  @media(max-width:520px){
+    .top-bar:has(.env-ribbon:not([hidden])) .brand-text{display:none}
+  }
+  .domain-links a img{
+    width:20px;height:20px;border-radius:5px;flex:none;display:block;
+  }
+  .domain-links a{gap:8px}
   .sound-toggle{
     flex:none;margin-left:auto;appearance:none;cursor:pointer;font:inherit;font-weight:800;font-size:13.5px;
     line-height:1.2;white-space:nowrap;
@@ -1327,6 +1487,10 @@
 <body>
 <div class="wrap">
   <div class="top-bar">
+    <a id="brandHome" class="brand" href="https://redmondfuncricket.com/"
+      aria-label="Fun Cricket — all matches and stats at redmondfuncricket.com">
+      <img id="brandLogo" alt="" width="38" height="38" />
+      <span class="brand-text">Fun Cricket</span></a>
     <a id="envRibbon" class="env-ribbon" href="?" hidden
       aria-label="TEST/PPE testing sheet — tap to switch to Live"
       title="TEST/PPE testing sheet — tap to switch to Live">🧪 PPE</a>
@@ -1391,10 +1555,15 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.30";
-  var APP_VERSION_DATE = "Dec 14, 2026";
+  var APP_VERSION = "v1.31";
+  var APP_VERSION_DATE = "Dec 15, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
+  /* The one uniform logo file, resolved for this host's layout
+     (site root on redmondfuncricket.com, assets/ elsewhere) — the
+     header mark, state screens and footer all show the same image
+     as the favicon and home-screen icon. */
+  var ICON_URL = (window.FCL_ICON_BASE || "") + "icon-192.png";
   var BASE_DESCRIPTION = (IS_PPE ? "TEST/PPE testing data — " : "") +
     "Check out live cricket scoring — ball-by-ball score, commentary, scorecard and stats for this match.";
 
@@ -1430,6 +1599,12 @@
      the sound toggle, so PPE takes no extra space over Live;
      tapping it switches to the same match on Live. */
   function paintEnvChrome() {
+    var brand = document.getElementById("brandHome");
+    if (brand) {
+      brand.href = "https://redmondfuncricket.com/" + envQuerySuffix("?");
+      var brandLogo = document.getElementById("brandLogo");
+      if (brandLogo) brandLogo.src = ICON_URL;
+    }
     var ribbon = document.getElementById("envRibbon");
     if (ribbon && IS_PPE) {
       ribbon.href = "?" +
@@ -1443,7 +1618,8 @@
         "bragging rights that follow. 🏏</p>" +
         '<nav class="domain-links" aria-label="Fun Cricket links">' +
         '<a href="https://redmondfuncricket.com/' + envQuerySuffix("?") +
-        '">🏏 All matches &amp; stats · redmondfuncricket.com</a>' +
+        '"><img src="' + ICON_URL + '" alt="" width="20" height="20" />' +
+        "All matches &amp; stats · redmondfuncricket.com</a>" +
         '<a href="https://redmondfuncricket.com/?register=1' +
         envQuerySuffix("&") + '">Register to play</a></nav>' +
         '<p class="privacy-row"><a class="privacy-link" ' +
@@ -6137,12 +6313,14 @@
         "<h1>Connecting to the scoreboard…</h1><p>Fetching the latest score.</p></div>";
     } else if (state.phase === "error") {
       setPageMeta(BASE_TITLE, BASE_DESCRIPTION);
-      app.innerHTML = '<div class="state"><div class="ball" aria-hidden="true">🏏</div>' +
+      app.innerHTML = '<div class="state"><img class="state-logo" src="' +
+        ICON_URL + '" alt="" width="96" height="96" />' +
         "<h1>Couldn't reach the scoreboard — retrying…</h1>" +
         "<p>Check your connection. This page keeps trying on its own and will show the score as soon as it connects.</p></div>";
     } else if (state.phase === "empty") {
       setPageMeta(BASE_TITLE, BASE_DESCRIPTION);
-      app.innerHTML = '<div class="state"><div class="ball" aria-hidden="true">🏏</div>' +
+      app.innerHTML = '<div class="state"><img class="state-logo" src="' +
+        ICON_URL + '" alt="" width="96" height="96" />' +
         "<h1>" + (IS_PPE ? "No test match" : "No live match") + "</h1>" +
         (IS_PPE
           ? "<p>There's no match in the TEST/PPE sheet right now. Start a test match in the scorer with ?env=ppe and it will appear here automatically — live data is not touched.</p>"
