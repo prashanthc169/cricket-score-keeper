@@ -1380,7 +1380,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.30";
+var APP_VERSION = "v2.31";
 var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -7160,6 +7160,13 @@ var adminRegistry = [];    // one shared record [{id,name:"Admin",
 var adminDeletedIds = {};  // legacy/losing record id -> tombstone
 var adminsLoaded = false;  // admins tab read OK at least once
 var adminsLoadFailed = false;
+var adminsChecking = 0;    // _admins reads in flight right now
+var adminsCheckedAt = 0;   // last successful _admins read (ms)
+var adminsCheckAttemptAt = 0; // last _admins read started (ms)
+var adminLocalWriteAt = 0; // PIN set/changed on this phone (ms):
+                           // a just-written PIN must not be
+                           // cleared by a lagging empty read
+var APP_SESSION_STARTED_AT = Date.now();
 var adminSessionValue = ""; // shared-record id + PIN fingerprint,
                            // this browser session only
 var playerSync = {
@@ -7680,7 +7687,14 @@ function registryFingerprint(players, aliases, idAliases,
    is separate). First-time setup sets the shared PIN, but
    only after the admins tab has been read back empty, so a
    phone that simply hasn't loaded yet can never mint a rival
-   PIN. Migration: if per-person admins already exist,
+   PIN. Reset: if the admins tab is later cleared on the
+   sheet, that empty read wins over every phone's cache —
+   the stale PIN, session and queued admin writes are
+   cleared, the gate offers Set PIN again, and a cached PIN
+   is never pushed back over the reset. The gate re-reads
+   the tab before deciding set-vs-enter, and a PIN mismatch
+   rechecks the sheet once. Migration: if per-person
+   admins already exist,
    Prashanth's existing PIN becomes the shared PIN — his
    record (same salt/hash, so the PIN he knows keeps working)
    is kept as the shared record and every other personal
@@ -7902,19 +7916,98 @@ function adminsFingerprint() {
     Object.keys(adminDeletedIds).sort(),
   ]);
 }
-/** Read the admins tab and merge. Resolves true when the read
-    landed (even if empty — that is what unlocks first-time
-    setup). A legacy per-person list migrates here: the merge
-    collapses it to Prashanth's PIN as the shared PIN and the
-    fingerprint check pushes the migrated record back. */
+/** True when an admins write was queued during this app
+    session — a PIN just set/changed on this phone that has
+    not landed on the sheet yet. Such a write survives an
+    empty admins read; a queued write left over from an
+    earlier session does not (it is exactly the stale copy
+    that would resurrect a reset PIN). */
+function pendingAdminSyncThisSession() {
+  return syncQueue.some(function (e) {
+    return e.kind === "admins" &&
+      Date.parse(e.queuedAt || "") >= APP_SESSION_STARTED_AT;
+  });
+}
+/** Drop every trace of the cached admin PIN: record,
+    tombstones, queued admin writes and the unlocked
+    session. Returns true if a PIN was actually cached. */
+function clearStaleAdminCache() {
+  var had = adminRegistry.length > 0;
+  adminRegistry = [];
+  adminDeletedIds = {};
+  syncQueue = syncQueue.filter(function (e) {
+    return e.kind !== "admins";
+  });
+  setAdminSession(null);
+  if (ui.admin) {
+    ui.admin.pin = "";
+    ui.admin.currentPin = ""; ui.admin.newPin = "";
+    ui.admin.confirmPin = ""; ui.admin.changeOpen = false;
+  }
+  return had;
+}
+/** Fold one admins-tab read into local state. An empty tab
+    (no payload, or a payload with no admins) means no PIN
+    is set on the sheet — never set up, or reset by clearing
+    the tab — so the sheet wins and any cached PIN is
+    cleared instead of merged back in. The one exception is
+    a PIN written on this phone moments ago (queued this
+    session, or set/changed within the sheet read-back lag):
+    that copy is kept and pushed, not wiped. */
+function applyRemoteAdmins(remote) {
+  var remoteAdmins = sanitizeAdmins(remote ? remote.admins : []);
+  if (!remoteAdmins.length) {
+    if (adminRegistry.length &&
+        (pendingAdminSyncThisSession() ||
+         Date.now() - adminLocalWriteAt < 30000)) {
+      return { serverEmpty: true, keptLocal: true,
+        cleared: false };
+    }
+    return { serverEmpty: true, keptLocal: false,
+      cleared: clearStaleAdminCache() };
+  }
+  mergeAdminData(remote.admins, remote.deletedIds);
+  return { serverEmpty: false, keptLocal: false,
+    cleared: false };
+}
+/** Re-render when the admin gate is on screen (Players,
+    delete-match sheet, finished match), without stealing
+    focus from a field being typed in — unless the gate was
+    showing "Checking…" or the PIN record just changed, in
+    which case the gate must flip set-vs-enter right away. */
+function renderAdminGateIfVisible(force) {
+  var active = document.activeElement;
+  var typing = active && active.getAttribute &&
+    active.getAttribute("data-field");
+  var gateWasChecking =
+    !!document.querySelector("[data-admin-checking]");
+  if ((force || gateWasChecking || !typing) &&
+      (ui.view === "players" ||
+       ui.sheet.kind === "deleteMatch" ||
+       (ui.view === "match" && match &&
+        match.phase === "finished"))) render();
+}
+/** Read the admins tab and fold it in (applyRemoteAdmins:
+    an empty tab clears the cached PIN, so a reset shows
+    Set PIN again). Resolves true when the read landed. A
+    legacy per-person list migrates here when the sheet
+    holds one: the merge collapses it to Prashanth's PIN as
+    the shared PIN and the fingerprint check pushes the
+    migrated record back. */
 function loadAdmins() {
+  adminsChecking++;
+  adminsCheckAttemptAt = Date.now();
   return fetchSheetTab("_admins").then(function (res) {
+    adminsChecking = Math.max(0, adminsChecking - 1);
     if (res.failed) {
       adminsLoadFailed = true;
+      renderAdminGateIfVisible(false);
       return false;
     }
     adminsLoaded = true;
     adminsLoadFailed = false;
+    adminsCheckedAt = Date.now();
+    var localBefore = adminsFingerprint();
     var remote = res.payload;
     var before = JSON.stringify([
       sanitizeAdmins(remote ? remote.admins : []).map(
@@ -7924,27 +8017,34 @@ function loadAdmins() {
       (remote && Array.isArray(remote.deletedIds)
         ? remote.deletedIds.slice() : []).sort(),
     ]);
-    if (remote) {
-      mergeAdminData(remote.admins, remote.deletedIds);
-    } else {
-      normalizeAdminRegistry();
+    var applied = applyRemoteAdmins(remote);
+    if (applied.cleared && ui.admin && !ui.admin.busy) {
+      ui.admin.error = "";
+      ui.admin.status = "The shared admin PIN was reset " +
+        "\u2014 set a new one below.";
     }
-    if (before !== adminsFingerprint()) {
-      /* This phone knows a PIN the sheet doesn't (just set up,
-         changed, or migrated from per-person admins): push the
-         merged record back. */
+    if (applied.keptLocal) {
+      /* Just set/changed here and not on the sheet yet: push
+         it rather than letting the empty read wipe it. */
+      queueSync("admins", "_admins", null);
+    } else if (!applied.serverEmpty &&
+        before !== adminsFingerprint()) {
+      /* This phone knows a PIN the sheet doesn't (changed,
+         or migrated from per-person admins): push the merged
+         record back. Never after an empty read — that is
+         a reset, and the cached PIN was just cleared. */
       queueSync("admins", "_admins", null);
     }
     saveLocal();
-    var active = document.activeElement;
-    var typing = active && active.getAttribute &&
-      active.getAttribute("data-field");
-    if (!typing && (ui.view === "players" ||
-        ui.sheet.kind === "deleteMatch" ||
-        (ui.view === "match" && match &&
-         match.phase === "finished"))) render();
+    renderAdminGateIfVisible(
+      localBefore !== adminsFingerprint());
     flushSyncQueue();
     return true;
+  }, function () {
+    adminsChecking = Math.max(0, adminsChecking - 1);
+    adminsLoadFailed = true;
+    renderAdminGateIfVisible(false);
+    return false;
   });
 }
 /** First-time setup: store the shared PIN as a salted hash.
@@ -7966,6 +8066,7 @@ function setSharedAdminPin(pin, cb) {
       createdBy: "", role: "shared",
     };
     adminRegistry = [record];
+    adminLocalWriteAt = Date.now();
     queueSync("admins", "_admins", null);
     saveLocal();
     flushSyncQueue();
@@ -8003,6 +8104,7 @@ function changeSharedAdminPin(currentPin, newPin, cb) {
       record.pinHash = pinHash;
       record.updatedAt = new Date().toISOString();
       adminRegistry = [record];
+      adminLocalWriteAt = Date.now();
       setAdminSession(record); // this phone stays unlocked
       queueSync("admins", "_admins", null);
       saveLocal();
@@ -8155,6 +8257,7 @@ function queueSync(kind, key, state) {
   });
   if (existing) {
     if (state != null) existing.state = state;
+    existing.queuedAt = new Date().toISOString();
   } else {
     existing = {
       kind: kind, key: key, state: state || null,
@@ -8234,6 +8337,9 @@ function verifySyncWrite(entry, sentUpdatedAt) {
   setTimeout(function () {
     fetchSheetTab(entry.key).then(function (res) {
       if (res.failed) return; // couldn't read: not a write failure
+      if (entry.kind === "admins" && !adminRegistry.length) {
+        return; // PIN was reset on the sheet: never requeue it
+      }
       var stored = res.payload
         ? String(res.payload.updatedAt || "") : "";
       if (stored && stored >= sentUpdatedAt) {
@@ -8295,9 +8401,18 @@ function flushSyncQueue() {
       if (res.failed) { failSyncEntry(entry); return; }
       adminsLoaded = true;
       adminsLoadFailed = false;
-      if (res.payload) {
-        mergeAdminData(res.payload.admins,
-          res.payload.deletedIds);
+      adminsCheckedAt = Date.now();
+      var applied = applyRemoteAdmins(res.payload);
+      if (applied.serverEmpty && !applied.keptLocal) {
+        /* The admins tab was cleared (PIN reset): this queued
+           write is the stale PIN and must not be posted back
+           over the reset. applyRemoteAdmins already dropped
+           it from the queue and cleared the cached PIN. */
+        syncInFlight = false;
+        saveLocal();
+        renderAdminGateIfVisible(true);
+        flushSyncQueue();
+        return;
       }
       var payload = adminsPayload();
       bridgePost("_admins", JSON.stringify(payload))
@@ -9954,6 +10069,14 @@ function adminGateHtml() {
       'style="margin:8px 0;font-weight:700">' +
       esc(a.status) + "</p>";
   }
+  if (adminsChecking > 0 && !a.busy) {
+    /* The gate re-reads the admins tab before deciding
+       set-vs-enter, so a PIN reset on the sheet can never
+       leave this phone asking for the old PIN. */
+    h += '<p class="small dim" data-admin-checking="1" ' +
+      'role="status">Checking the admin PIN\u2026</p>';
+    return h;
+  }
   if (isAdminUnlocked()) {
     h += '<p class="small" style="margin:8px 0 0">' +
       "🔐 <strong>Admin unlocked</strong> on this phone for " +
@@ -10029,6 +10152,11 @@ function adminGateHtml() {
       (a.busy ? "Setting up…" : "Set admin PIN & unlock") +
       "</button>";
     return h;
+  }
+  if (adminsLoadFailed) {
+    h += '<p class="small dim">Couldn\'t check the team ' +
+      "sheet just now \u2014 using the admin PIN saved on " +
+      "this phone.</p>";
   }
   h += '<p class="small dim">Admin only — enter the shared ' +
     "admin PIN. Whoever has it can do admin activities " +
@@ -16139,6 +16267,26 @@ function render() {
     ? wkEl.scrollTop : 0;
   var sideEl = document.querySelector(".pane-side");
   var sideScroll = wantTop ? 0 : (sideEl ? sideEl.scrollTop : 0);
+  /* Admin gate freshness: whenever the gate is on screen
+     (Players, delete-match sheet, finished match) and the
+     admins tab hasn't been read in the last 30 seconds,
+     re-read it before the gate decides set-vs-enter —
+     a PIN reset on the sheet then flips the gate to Set
+     PIN instead of asking for the old PIN. Opening Players
+     or the delete sheet also forces a read; this covers
+     arriving at a finished match. Never while a PIN field
+     is being typed in. */
+  var adminGateVisible = ui.view === "players" ||
+    ui.sheet.kind === "deleteMatch" ||
+    (ui.view === "match" && match &&
+     match.phase === "finished");
+  var activeField = active && active.getAttribute
+    ? active.getAttribute("data-field") : "";
+  if (adminGateVisible && !adminsChecking && !ui.admin.busy &&
+      Date.now() - adminsCheckAttemptAt > 30000 &&
+      String(activeField || "").indexOf("admin.") !== 0) {
+    loadAdmins();
+  }
   var html;
   if (ui.view === "wizard") html = wizardHtml();
   else if (ui.view === "match" && match) html = matchHtml();
@@ -16947,17 +17095,33 @@ document.addEventListener("click", function (e) {
         render(); break;
       }
       ui.admin.busy = true; render();
-      setSharedAdminPin(bootPin, function (err, record) {
-        ui.admin.busy = false;
-        if (err) { ui.admin.error = err; render(); return; }
-        ui.admin.bootPin = ""; ui.admin.bootConfirm = "";
-        setAdminSession(record);
-        ui.admin.status = "✓ Shared admin PIN set (stored " +
-          "only as a salted hash in the team sheet) and " +
-          "admin unlocked on this phone. Share the PIN " +
-          "offline with whoever may do admin activities.";
-        showToast("🔐 Admin unlocked.");
-        render();
+      loadAdmins().then(function (ok) {
+        if (sharedAdminRecord()) {
+          ui.admin.busy = false;
+          ui.admin.status = "";
+          ui.admin.error = "An admin PIN is already set " +
+            "\u2014 unlock with it instead.";
+          render(); return;
+        }
+        if (!ok) {
+          ui.admin.busy = false;
+          ui.admin.error = "Admin setup needs a connection " +
+            "to check the team sheet first \u2014 try again " +
+            "when online.";
+          render(); return;
+        }
+        setSharedAdminPin(bootPin, function (err, record) {
+          ui.admin.busy = false;
+          if (err) { ui.admin.error = err; render(); return; }
+          ui.admin.bootPin = ""; ui.admin.bootConfirm = "";
+          setAdminSession(record);
+          ui.admin.status = "✓ Shared admin PIN set (stored " +
+            "only as a salted hash in the team sheet) and " +
+            "admin unlocked on this phone. Share the PIN " +
+            "offline with whoever may do admin activities.";
+          showToast("🔐 Admin unlocked.");
+          render();
+        });
       });
       break;
     }
@@ -16974,17 +17138,44 @@ document.addEventListener("click", function (e) {
       }
       ui.admin.busy = true; render();
       verifySharedAdminPin(unlockPin, function (ok) {
-        ui.admin.busy = false;
-        ui.admin.pin = "";
-        if (!ok) {
-          ui.admin.error = "That PIN doesn't match — " +
-            "try again.";
+        if (ok) {
+          ui.admin.busy = false;
+          ui.admin.pin = "";
+          setAdminSession(sharedAdminRecord());
+          ui.admin.status = "✓ Admin unlocked for this session.";
+          showToast("🔐 Admin unlocked.");
           render(); return;
         }
-        setAdminSession(sharedAdminRecord());
-        ui.admin.status = "✓ Admin unlocked for this session.";
-        showToast("🔐 Admin unlocked.");
-        render();
+        /* Mismatch: the PIN may have been reset or changed
+           on the sheet since this phone last read it.
+           Recheck once before telling the user they're
+           wrong — a reset flips the gate to Set PIN, a
+           changed PIN gets one retry with what was typed. */
+        loadAdmins().then(function () {
+          if (!sharedAdminRecord()) {
+            ui.admin.busy = false;
+            ui.admin.pin = "";
+            ui.admin.status = "";
+            ui.admin.error = "That PIN doesn't match " +
+              "\u2014 the shared admin PIN has been reset. " +
+              "Set a new one below.";
+            render(); return;
+          }
+          verifySharedAdminPin(unlockPin, function (ok2) {
+            ui.admin.busy = false;
+            ui.admin.pin = "";
+            if (!ok2) {
+              ui.admin.error = "That PIN doesn't match \u2014 " +
+                "try again.";
+              render(); return;
+            }
+            setAdminSession(sharedAdminRecord());
+            ui.admin.status =
+              "✓ Admin unlocked for this session.";
+            showToast("🔐 Admin unlocked.");
+            render();
+          });
+        });
       });
       break;
     }
@@ -17023,6 +17214,22 @@ document.addEventListener("click", function (e) {
       }
       ui.admin.busy = true; render();
       changeSharedAdminPin(currentPin, newPin, function (err) {
+        if (err && err.indexOf("doesn't match") >= 0) {
+          /* Recheck the sheet once: the PIN may have been
+             reset since this phone last read it. */
+          loadAdmins().then(function () {
+            ui.admin.busy = false;
+            if (!sharedAdminRecord()) {
+              ui.admin.changeOpen = false;
+              ui.admin.currentPin = ""; ui.admin.newPin = "";
+              ui.admin.confirmPin = ""; ui.admin.status = "";
+              ui.admin.error = "The shared admin PIN has " +
+                "been reset \u2014 set a new one below.";
+            } else ui.admin.error = err;
+            render();
+          });
+          render(); return;
+        }
         ui.admin.busy = false;
         if (err) { ui.admin.error = err; render(); return; }
         ui.admin.changeOpen = false;
