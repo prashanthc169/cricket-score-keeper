@@ -92,6 +92,54 @@
   .overs{font-size:clamp(17px,3.4vw,26px);color:var(--muted);font-variant-numeric:tabular-nums}
   .rates{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;color:var(--muted);font-size:14px}
   .rates b{color:var(--ink);font-variant-numeric:tabular-nums}
+  /* Batsmen + bowler inside the hero score card: Name* 45 (20) for
+     the striker (asterisk, gold-tinted row), Name 30 (15) for the
+     non-striker, then the current bowler's figures and this over's
+     ball-by-ball pills underneath. */
+  .hero-crease{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:grid;gap:6px}
+  .hero-bat{
+    display:flex;justify-content:space-between;align-items:baseline;gap:6px 14px;
+    padding:7px 10px;border-radius:10px;font-size:clamp(16.5px,4.4vw,19px);line-height:1.3;
+  }
+  .hero-bat.striker{background:rgba(242,193,78,.14)}
+  .hero-bat-name{font-weight:750;min-width:0;overflow-wrap:anywhere}
+  .hero-bat-name .star{color:var(--gold);font-weight:900}
+  .hero-bat-fig{white-space:nowrap;font-variant-numeric:tabular-nums}
+  .hero-bat-fig b{font-size:1.18em;font-weight:850}
+  .hero-bat-fig .balls{color:var(--muted);font-weight:650}
+  .hero-bowler{
+    display:flex;justify-content:space-between;align-items:baseline;gap:4px 14px;flex-wrap:wrap;
+    padding:5px 10px 0;color:var(--muted);font-size:14.5px;line-height:1.4;
+  }
+  .hero-bowler-label{font-size:11.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+  .hero-bowler .name{color:var(--ink);font-weight:750;overflow-wrap:anywhere}
+  .hero-bowler .fig{white-space:nowrap;font-variant-numeric:tabular-nums}
+  /* This over, ball by ball, in the hero card: one horizontal line
+     of color-coded pills (4 gold, 6 green, W red, extras gold-ringed)
+     that shrink to fit rather than wrap or scroll, however many
+     wides/no-balls the over contains. The latest ball is ringed. */
+  .hero-over{
+    display:flex;align-items:center;gap:10px;flex-wrap:nowrap;min-width:0;
+    padding:8px 10px 2px;
+  }
+  .hero-over-label{
+    flex:none;font-size:11.5px;font-weight:800;letter-spacing:.09em;
+    text-transform:uppercase;color:var(--muted);white-space:nowrap;
+  }
+  .hero-over-pills{display:flex;gap:6px;flex-wrap:nowrap;flex:1 1 auto;min-width:0}
+  .hero-over-pills .chip{
+    flex:1 1 0;min-width:0;max-width:40px;height:34px;padding:0 4px;
+    font-size:14px;font-weight:800;white-space:nowrap;
+  }
+  .hero-over-pills .chip.extra{flex-grow:1.35;max-width:52px}
+  .hero-over-pills .chip:last-child{box-shadow:0 0 0 2px rgba(255,255,255,.6)}
+  .hero-over-empty{color:var(--muted);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  @media(max-width:420px){
+    .hero-over{gap:7px;padding-left:6px;padding-right:6px}
+    .hero-over-label{font-size:10.5px;letter-spacing:.06em}
+    .hero-over-pills{gap:4px}
+    .hero-over-pills .chip{height:31px;font-size:12.5px;padding:0 2px}
+  }
   .need{
     margin-top:12px;padding:11px 14px;border-radius:12px;font-size:15px;line-height:1.45;
     background:rgba(242,193,78,.13);border:1px solid rgba(242,193,78,.4);
@@ -147,6 +195,7 @@
   .chip.four{background:var(--gold);border-color:var(--gold);color:#231a02}
   .chip.six{background:var(--green);border-color:var(--green);color:#04150a}
   .chip.extra{border-radius:999px;color:var(--gold);border-color:rgba(242,193,78,.5)}
+  .chip.dot{color:var(--muted)}
   .empty-note{color:var(--muted);font-size:14px}
   /* Over & crease timing */
   .bat-time{display:block;color:var(--muted);font-size:13px;font-weight:650;margin-top:2px;font-variant-numeric:tabular-nums}
@@ -1126,7 +1175,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.16";
+  var APP_VERSION = "v1.18";
   var APP_VERSION_DATE = "Dec 14, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -2749,6 +2798,7 @@
     else if (b === "4") cls += " four";
     else if (b === "6") cls += " six";
     else if (/wd|nb|b$|lb/i.test(b) && b !== "0") cls += " extra";
+    else if (b === "0" || b === "•" || b === ".") cls += " dot";
     return '<span class="' + cls + '">' + esc(b) + "</span>";
   }
 
@@ -5593,21 +5643,10 @@
         "<b>" + effTarget + "</b></div>";
     }
 
-    var hero =
-      '<section class="hero"><div class="hero-top"><div>' +
-      '<div class="batting-team">' + esc(teamName(match, cur.battingTeam)) + "</div>" +
-      '<div class="innings-label">' + (num(cur.number, num(d.currentInnings, 1)) === 1 ? "1st" : "2nd") + " innings</div></div>" +
-      (cur.freeHit && !finished ? '<span class="freehit">FREE HIT</span>' : "") +
-      "</div>" +
-      '<div class="big-score"><span class="score">' + num(cur.runs) + "/" + num(cur.wickets) + "</span>" +
-      '<span class="overs">(' + esc(oversText(cur)) + (effAlloc ? " / " + effAlloc : "") + " ov)</span></div>" +
-      '<div class="rates">' + rates + "</div>" +
-      dlsPanel(dls, d, match, cur, finished) + need + "</section>";
-
-    var result = finished && d.result
-      ? '<div class="result-banner">' + esc(d.result) + "</div>" : "";
-
-    /* current batsmen + bowler */
+    /* Current batsmen + bowler — worked out before the hero so the
+       score card itself carries both batters (striker first, with
+       the asterisk) and the bowler's figures. The fuller
+       at-the-crease / bowling cards below reuse the same figures. */
     var batsmen = arr(cur.batsmen).map(obj);
     var atCrease = batsmen.filter(function (b) { return b.batting && !b.out; });
     if (!atCrease.length && (cur.striker || cur.nonStriker)) {
@@ -5620,6 +5659,83 @@
       var bs = b.onStrike || b.name === cur.striker ? 0 : 1;
       return as - bs;
     });
+    var bowlers = arr(cur.bowlers).map(obj);
+    var bowler = bowlers.filter(function (b) { return b.current; })[0] ||
+      bowlers.filter(function (b) { return b.name === cur.currentBowler; })[0] || null;
+
+    /* Hero crease lines: Name* 45 (20) on strike, Name 30 (15) at
+       the other end — runs bold, balls faced in braces. */
+    var heroBatRows = atCrease.slice(0, 2).map(function (b) {
+      var onStrike = !finished && !!(b.onStrike || b.name === cur.striker);
+      return '<div class="hero-bat' + (onStrike ? " striker" : "") + '">' +
+        '<span class="hero-bat-name">' + esc(b.name || "—") +
+        (onStrike ? '<span class="star" aria-label="on strike">*</span>' : "") + "</span>" +
+        '<span class="hero-bat-fig"><b>' + num(b.runs) + '</b> ' +
+        '<span class="balls">(' + num(b.balls) + ")</span></span></div>";
+    }).join("");
+    if (!heroBatRows && (cur.striker || cur.nonStriker)) {
+      /* Names published before any batting figures — show the pair
+         (striker asterisked) without inventing scores. */
+      heroBatRows = [cur.striker, cur.nonStriker].filter(function (n) { return n; })
+        .map(function (name, i) {
+          var onStrike = !finished && i === 0 && !!cur.striker;
+          return '<div class="hero-bat' + (onStrike ? " striker" : "") + '">' +
+            '<span class="hero-bat-name">' + esc(name) +
+            (onStrike ? '<span class="star" aria-label="on strike">*</span>' : "") +
+            "</span></div>";
+        }).join("");
+    }
+    var heroBowler = "";
+    if (!finished && bowler) {
+      heroBowler = '<div class="hero-bowler"><span>' +
+        '<span class="hero-bowler-label">Bowling</span> ' +
+        '<span class="name">' + esc(bowler.name || "—") + "</span></span>" +
+        '<span class="fig">' +
+        esc(bowler.oversText || (Math.floor(num(bowler.balls) / 6) + "." + (num(bowler.balls) % 6))) +
+        " ov · " + num(bowler.runs) + " runs · " + num(bowler.wickets) +
+        (num(bowler.wickets) === 1 ? " wkt" : " wkts") + "</span></div>";
+    } else if (!finished && cur.currentBowler) {
+      heroBowler = '<div class="hero-bowler"><span>' +
+        '<span class="hero-bowler-label">Bowling</span> ' +
+        '<span class="name">' + esc(cur.currentBowler) + "</span></span></div>";
+    }
+    /* This over ball by ball under the batsmen/bowler: the same
+       color-coded pills as the Bowling card (extras included, e.g.
+       1wd / nb), on one line in the hero score card. */
+    var heroOver = "";
+    if (!finished) {
+      var heroOverBalls = arr(cur.thisOver).filter(function (ball) {
+        return String(ball).trim() !== "";
+      });
+      heroOver = '<div class="hero-over">' +
+        '<span class="hero-over-label">This over</span>' +
+        (heroOverBalls.length
+          ? '<span class="hero-over-pills" aria-label="This over ball by ball: ' +
+            esc(heroOverBalls.join(", ")) + '">' +
+            heroOverBalls.map(chip).join("") + "</span>"
+          : '<span class="hero-over-empty">New over — no balls yet</span>') +
+        "</div>";
+    }
+    var heroCrease = (heroBatRows || heroBowler || heroOver)
+      ? '<div class="hero-crease">' + heroBatRows + heroBowler + heroOver + "</div>" : "";
+
+    var hero =
+      '<section class="hero"><div class="hero-top"><div>' +
+      '<div class="batting-team">' + esc(teamName(match, cur.battingTeam)) + "</div>" +
+      '<div class="innings-label">' + (num(cur.number, num(d.currentInnings, 1)) === 1 ? "1st" : "2nd") + " innings</div></div>" +
+      (cur.freeHit && !finished ? '<span class="freehit">FREE HIT</span>' : "") +
+      "</div>" +
+      '<div class="big-score"><span class="score">' + num(cur.runs) + "/" + num(cur.wickets) + "</span>" +
+      '<span class="overs">(' + esc(oversText(cur)) + (effAlloc ? " / " + effAlloc : "") + " ov)</span></div>" +
+      '<div class="rates">' + rates + "</div>" +
+      heroCrease +
+      dlsPanel(dls, d, match, cur, finished) + need + "</section>";
+
+    var result = finished && d.result
+      ? '<div class="result-banner">' + esc(d.result) + "</div>" : "";
+
+    /* At-the-crease + bowling cards — batsmen, atCrease, bowlers
+       and bowler were worked out above for the hero score card. */
     var batRows = atCrease.map(function (b) {
       var star = (b.onStrike || b.name === cur.striker) ? ' <span class="star">*</span>' : "";
       var creaseEntry = curTiming.crease[String(b.name || "").toLowerCase()];
@@ -5633,9 +5749,6 @@
         num(b.sixes) + "×6 · SR " + strikeRate(num(b.runs), num(b.balls)) + ")</span></span></div>";
     }).join("") || '<div class="empty-note">Batters to come in.</div>';
 
-    var bowlers = arr(cur.bowlers).map(obj);
-    var bowler = bowlers.filter(function (b) { return b.current; })[0] ||
-      bowlers.filter(function (b) { return b.name === cur.currentBowler; })[0] || null;
     var bowlerHtml = bowler
       ? '<div class="bowler-line"><span class="name">' + esc(bowler.name || "—") + "</span> " +
         '<span class="fig">' + esc(bowler.oversText || (Math.floor(num(bowler.balls) / 6) + "." + (num(bowler.balls) % 6))) +
