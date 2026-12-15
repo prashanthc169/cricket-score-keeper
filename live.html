@@ -450,18 +450,19 @@
   @keyframes spin{to{transform:rotate(360deg)}}
   @media (prefers-reduced-motion:reduce){.spinner{animation:none}}
   .foot{margin-top:26px;text-align:center;color:var(--muted);font-size:12.5px}
-  /* TEST/PPE environment banner: striped white/sky, sticky, impossible to
-     mistake for the live match (matches the scorer app's banner). */
-  .env-banner{
-    position:sticky;top:max(6px,env(safe-area-inset-top,0px));z-index:45;
-    text-align:center;font-weight:850;font-size:14px;line-height:1.45;
-    color:#0a2a5e;padding:10px 14px;margin-bottom:10px;border-radius:12px;
-    background:repeating-linear-gradient(45deg,#ffffff 0 18px,#bcd9fb 18px 36px);
-    border:2px solid #0a2a5e;box-shadow:0 10px 24px rgba(10,42,94,.14);
+  /* TEST/PPE ribbon: a small striped pill in the header bar (like the
+     scorer app), so PPE keeps the exact Live layout — no banner row
+     pushing the match down. Tapping it switches to Live. */
+  .env-ribbon{
+    flex:none;display:inline-flex;align-items:center;gap:5px;
+    min-height:40px;padding:8px 14px;border-radius:999px;
+    font-weight:900;font-size:13.5px;line-height:1.2;white-space:nowrap;
+    color:#0a2a5e;text-decoration:none;
+    background:repeating-linear-gradient(45deg,#ffffff 0 12px,#bcd9fb 12px 24px);
+    border:1.5px solid #0a2a5e;
   }
-  .env-banner .env-sub{font-weight:650;font-size:13px}
-  .env-banner a{color:#0a2a5e;font-weight:900;white-space:nowrap}
-  .env-banner a:focus-visible{outline:3px solid #0a2a5e;outline-offset:2px}
+  .env-ribbon[hidden]{display:none}
+  .env-ribbon:focus-visible{outline:3px solid #0a2a5e;outline-offset:2px}
   /* Standard site footer: tagline, domain links, privacy, version. */
   .site-footer{
     margin-top:28px;padding-top:16px;border-top:1px solid var(--line);
@@ -540,11 +541,11 @@
      never floats over the score or commentary at any width.
      Sound stays off until tapped (browser autoplay rules). */
   .top-bar{
-    display:flex;justify-content:flex-end;align-items:center;
+    display:flex;align-items:center;gap:8px;
     min-height:40px;margin-bottom:2px;
   }
   .sound-toggle{
-    flex:none;appearance:none;cursor:pointer;font:inherit;font-weight:800;font-size:13.5px;
+    flex:none;margin-left:auto;appearance:none;cursor:pointer;font:inherit;font-weight:800;font-size:13.5px;
     line-height:1.2;white-space:nowrap;
     min-height:40px;padding:8px 14px;border-radius:999px;color:var(--ink);
     background:rgba(10,42,94,.07);border:1.5px solid var(--accent);
@@ -1018,8 +1019,6 @@
   }
   .pill.live .dot{background:#12a150}
   .pill.views{color:var(--ink);font-weight:750;font-variant-numeric:tabular-nums}
-  .pill.test{background:#fef3c7;border-color:#f2cf7e;color:#92400e;font-weight:800}
-  .pill.test .dot{background:#d97706}
   .pill.finished{background:var(--tile);color:var(--ink);font-weight:750}
   .pill.finished .dot{background:var(--accent)}
   .pill.error{background:#fdecea;border-color:#f5c6c0;color:#b42318;font-weight:750}
@@ -1235,7 +1234,6 @@
     .state{width:min(680px,calc(env(viewport-segment-width 0 0) - 32px));margin-left:16px;margin-right:0}
     .foot,.site-footer{width:env(viewport-segment-width 0 0)}
     .site-footer{padding-left:16px;padding-right:16px}
-    .env-banner{width:calc(env(viewport-segment-width 0 0) - 32px);margin-left:16px}
     .fx-splash{left:calc(env(viewport-segment-width 0 0) / 2)}
     .bndpop-card{left:calc(env(viewport-segment-width 0 0) / 2)}
     .bndpop-confetti{left:calc(env(viewport-segment-width 0 0) / 2)}
@@ -1275,8 +1273,10 @@
 </head>
 <body>
 <div class="wrap">
-  <div id="envBanner" class="env-banner" role="status" hidden></div>
   <div class="top-bar">
+    <a id="envRibbon" class="env-ribbon" href="?" hidden
+      aria-label="TEST/PPE testing sheet — tap to switch to Live"
+      title="TEST/PPE testing sheet — tap to switch to Live">🧪 PPE</a>
     <button type="button" class="sound-toggle" id="soundToggle" aria-pressed="false"
       aria-label="Enable loud crowd cheering and match event sounds: coin toss, boundaries, wickets and the result">🔊 Enable sound</button>
   </div>
@@ -1304,8 +1304,10 @@
   /* Environment, chosen by the URL — two completely separate sheets:
        (default)   Live — the real match, players and stats
        ?env=ppe    PPE  — a testing sheet, so test matches can never
-                   touch live data. A striped TEST banner stays on
-                   screen and every domain link keeps ?env=ppe. */
+                   touch live data. A small striped PPE ribbon sits
+                   in the header (tap = switch to Live), the layout
+                   is otherwise identical to Live, and every domain
+                   link keeps ?env=ppe. */
   var LIVE_SHEET_ID = "186bvfSD-ekdN1HbeXh8WhwnihvnYnlm4aXF-iY2uOyc";
   var PPE_SHEET_ID = "1P-COe_yFVpFX82wwn8u2mFCFAhp5r4gvVDFFJTt7oXU";
   function queryParam(name) {
@@ -1330,7 +1332,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.26";
+  var APP_VERSION = "v1.27";
   var APP_VERSION_DATE = "Dec 14, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -1362,20 +1364,18 @@
     return IS_PPE ? sep + "env=ppe" : "";
   }
 
-  /* TEST banner (PPE only) and the standard footer — tagline, domain
+  /* PPE ribbon (PPE only) and the standard footer — tagline, domain
      links, privacy notice, version. Both live outside #app so they
      stay put across score re-renders and in every state (connecting,
-     no match, error, live). */
+     no match, error, live). The ribbon shares the header bar with
+     the sound toggle, so PPE takes no extra space over Live;
+     tapping it switches to the same match on Live. */
   function paintEnvChrome() {
-    var banner = document.getElementById("envBanner");
-    if (banner && IS_PPE) {
-      banner.innerHTML = "🧪 TEST / PPE " +
-        '<span class="env-sub">— testing sheet only; this is not the ' +
-        "live match, and live players, matches &amp; stats are not " +
-        'touched.</span> <a href="?' +
-        (MATCH_ID ? "m=" + encodeURIComponent(MATCH_ID) : "") +
-        '">Switch to Live</a>';
-      banner.hidden = false;
+    var ribbon = document.getElementById("envRibbon");
+    if (ribbon && IS_PPE) {
+      ribbon.href = "?" +
+        (MATCH_ID ? "m=" + encodeURIComponent(MATCH_ID) : "");
+      ribbon.hidden = false;
     }
     var footer = document.getElementById("siteFooter");
     if (footer) {
@@ -5302,8 +5302,8 @@
 
     var pill = finished
       ? '<span class="pill finished"><span class="dot"></span>Match finished</span>'
-      : '<span class="pill ' + (IS_PPE ? "test" : "live") + '"><span class="dot pulse"></span>' +
-        (IS_PPE ? "TEST" : "LIVE") + " · updated " + esc(updatedAgo()) + "</span>";
+      : '<span class="pill live"><span class="dot pulse"></span>' +
+        "LIVE · updated " + esc(updatedAgo()) + "</span>";
     pill += viewsPillHtml();
     if (MATCH_ID) {
       pill += '<span class="pill">Match ' + esc(MATCH_ID) + "</span>";
