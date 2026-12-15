@@ -662,10 +662,11 @@
   .tracker-head .t-note{color:var(--muted);font-size:12.5px}
   .mom-verdict{margin-top:10px;font-size:clamp(18px,4.6vw,23px);font-weight:850;line-height:1.25;overflow-wrap:anywhere}
   .mom-verdict .mom-sub{display:block;margin-top:3px;font-size:14px;font-weight:650;color:var(--muted)}
-  .mom-labels{display:flex;justify-content:space-between;gap:12px;margin-top:12px;font-weight:800;font-size:14.5px}
-  .mom-labels .mom-side{min-width:0;overflow-wrap:anywhere}
-  .mom-labels .mom-side.right{text-align:right}
-  .mom-labels .mom-pct{font-variant-numeric:tabular-nums}
+  .mom-labels{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:12px;font-weight:800;font-size:14.5px}
+  .mom-labels .mom-side{display:flex;align-items:baseline;gap:6px;min-width:0}
+  .mom-labels .mom-side.right{justify-content:flex-end;text-align:right}
+  .mom-labels .mom-name{min-width:0;overflow-wrap:anywhere}
+  .mom-labels .mom-pct{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}
   .mom-bar{position:relative;display:flex;height:18px;border-radius:999px;overflow:hidden;margin-top:7px;border:1px solid var(--line);background:rgba(10,42,94,.06)}
   .mom-bar .mom-fill{height:100%;transition:width .8s ease}
   .mom-bar .mom-fill.bat{background:linear-gradient(90deg,#2f83f0,var(--accent))}
@@ -680,11 +681,15 @@
   .mom-ball.six{background:var(--blue);border-color:var(--blue);color:#ffffff}
   .mom-ball.extra{border-radius:999px;color:var(--accent);border-color:rgba(11,99,229,.5)}
   .mom-ball.dot{color:var(--muted)}
-  .tracker-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
-  .tracker-tile{background:rgba(10,42,94,.05);border:1px solid var(--line);border-radius:12px;padding:8px 6px;text-align:center;min-width:0}
-  .tracker-tile b{display:block;font-size:clamp(16px,4.4vw,20px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-  .tracker-tile span{display:block;margin-top:2px;font-size:10.5px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-  @media(max-width:420px){.tracker{padding:12px 13px}.tracker-tiles{gap:6px}.mom-ball{min-width:27px;height:27px;font-size:12px}}
+  .tracker-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px;align-items:stretch}
+  .tracker-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:56px;
+    background:rgba(10,42,94,.05);border:1px solid var(--line);border-radius:12px;padding:8px 3px;text-align:center;min-width:0;overflow:hidden}
+  .tracker-tile b{display:block;max-width:100%;font-size:clamp(13px,3.7vw,16px);line-height:1.15;letter-spacing:-.02em;
+    font-variant-numeric:tabular-nums;white-space:nowrap}
+  .tracker-tile span{display:block;max-width:100%;margin-top:3px;font-size:9px;line-height:1.2;font-weight:750;
+    letter-spacing:.02em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+  @media(max-width:420px){.tracker{padding:12px 13px}.tracker-tiles{gap:6px}.mom-ball{min-width:27px;height:27px;font-size:12px}
+    .mom-labels{font-size:13.5px;gap:10px}.tracker-tile{padding:7px 2px;min-height:52px}}
   .stand-big{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-top:8px}
   .stand-big .stand-runs{font-size:clamp(38px,9vw,54px);font-weight:850;line-height:1;font-variant-numeric:tabular-nums}
   .stand-big .stand-meta{color:var(--muted);font-size:14.5px;font-variant-numeric:tabular-nums}
@@ -1324,7 +1329,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.24";
+  var APP_VERSION = "v1.25";
   var APP_VERSION_DATE = "Dec 14, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -4226,9 +4231,9 @@
         }).join("") + "</div>"
       : "";
     var tiles = [
-      [w.runs + (w.wickets ? "/" + w.wickets : ""), "Runs" + (w.wickets ? " / wkts" : "")],
+      [w.runs + (w.wickets ? "/" + w.wickets : ""), "Runs" + (w.wickets ? "/wkts" : "")],
       [rr, "Run rate"],
-      [w.boundaries == null ? "—" : w.fours + "×4 · " + w.sixes + "×6", "Boundaries"],
+      [w.boundaries == null ? "—" : w.fours + "×4·" + w.sixes + "×6", "Boundaries"],
       [w.dots == null ? w.wickets : w.dots, w.dots == null ? "Wickets" : "Dot balls"]
     ].map(function (t) {
       return '<div class="tracker-tile"><b>' + esc(t[0]) + "</b><span>" +
@@ -4241,9 +4246,10 @@
       '<div class="mom-verdict">' + esc(verdict) +
       '<span class="mom-sub">' + esc(sub) + "</span></div>" +
       '<div class="mom-labels">' +
-      '<span class="mom-side">' + esc(batName) + ' <span class="mom-pct">' + pct + '%</span></span>' +
-      '<span class="mom-side right"><span class="mom-pct">' + (100 - pct) + "%</span> " +
-      esc(bowlName) + "</span></div>" +
+      '<span class="mom-side"><span class="mom-name">' + esc(batName) +
+      '</span><span class="mom-pct">' + pct + '%</span></span>' +
+      '<span class="mom-side right"><span class="mom-pct">' + (100 - pct) +
+      '%</span><span class="mom-name">' + esc(bowlName) + "</span></span></div>" +
       '<div class="mom-bar" role="img" aria-label="Momentum: ' + esc(batName) + " " + pct +
       " percent, " + esc(bowlName) + " " + (100 - pct) + ' percent">' +
       '<div class="mom-fill bat" style="width:' + pct + '%"></div>' +
