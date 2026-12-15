@@ -16,25 +16,27 @@
 <meta name="twitter:card" content="summary" />
 <meta name="twitter:title" content="🏏 Check out live scoring · Cricket Live Scoreboard" />
 <meta name="twitter:description" content="Check out live cricket scoring — ball-by-ball score, commentary, scorecard and stats for this match." />
-<meta property="og:image" content="https://redmondfuncricket.com/icon-512.png" />
-<meta name="twitter:image" content="https://redmondfuncricket.com/icon-512.png" />
+<meta property="og:image" content="https://redmondfuncricket.com/icon-512.png?v=133" />
+<meta name="twitter:image" content="https://redmondfuncricket.com/icon-512.png?v=133" />
 <meta name="application-name" content="Fun Cricket Live" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="Fun Cricket Live" />
-<!-- One uniform Fun Cricket logo (light blue/white, matching the
-     scorer) for the browser tab, Add to Home Screen / install, and
-     the header mark. On redmondfuncricket.com the icon PNGs sit
+<!-- One uniform Fun Cricket logo: the approved blue/white batsman
+     logo (assets/icon-*.png), unchanged, for the browser tab, Add to
+     Home Screen / install, and the header mark. The ?v=133 on every icon
+     URL makes browsers and iOS fetch that logo fresh instead of
+     reusing an older cached home-screen icon. On redmondfuncricket.com the icon PNGs sit
      beside live.html at the site root (the same files the scorer's
      install instructions show); hosts that only serve index.html +
      assets/ get them from assets/ — the script below rewrites
      these hrefs before anything is fetched. -->
-<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png" />
-<link rel="apple-touch-icon-precomposed" sizes="180x180" href="icon-180.png" />
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
-<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
-<link rel="shortcut icon" type="image/png" href="icon-192.png" />
+<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=133" />
+<link rel="apple-touch-icon-precomposed" sizes="180x180" href="icon-180.png?v=133" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=133" />
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png?v=133" />
+<link rel="shortcut icon" type="image/png" href="icon-192.png?v=133" />
 <script>
 /* Home-screen identity, mirroring the scorer: iOS "Add to Home
    Screen" reads the top document's apple-mobile-web-app-title and
@@ -54,9 +56,9 @@
     location.protocol === "file:";
   var base = rootHost ? "" : "assets/";
   window.FCL_ICON_BASE = base;
-  var touchIcon = new URL(base + "icon-180.png", location.href).href;
-  var favIcon = new URL(base + "icon-192.png", location.href).href;
-  var bigIcon = new URL(base + "icon-512.png", location.href).href;
+  var touchIcon = new URL(base + "icon-180.png?v=133", location.href).href;
+  var favIcon = new URL(base + "icon-192.png?v=133", location.href).href;
+  var bigIcon = new URL(base + "icon-512.png?v=133", location.href).href;
 
   function assertIdentity(doc) {
     if (!doc || !doc.head) return;
@@ -680,8 +682,8 @@
     display:flex;align-items:center;gap:8px;
     min-height:40px;margin-bottom:2px;
   }
-  /* Fun Cricket header mark: the same light blue/white logo as the
-     favicon, the home-screen icon and the scorer's install card,
+  /* Fun Cricket header mark: the same approved blue/white logo as
+     the favicon, the home-screen icon and the scorer's install card,
      top-left like the scorer's brand; taps through to the site. */
   .brand{
     flex:none;display:inline-flex;align-items:center;gap:9px;
@@ -1555,7 +1557,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.31";
+  var APP_VERSION = "v1.33";
   var APP_VERSION_DATE = "Dec 15, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -1563,7 +1565,7 @@
      (site root on redmondfuncricket.com, assets/ elsewhere) — the
      header mark, state screens and footer all show the same image
      as the favicon and home-screen icon. */
-  var ICON_URL = (window.FCL_ICON_BASE || "") + "icon-192.png";
+  var ICON_URL = (window.FCL_ICON_BASE || "") + "icon-192.png?v=133";
   var BASE_DESCRIPTION = (IS_PPE ? "TEST/PPE testing data — " : "") +
     "Check out live cricket scoring — ball-by-ball score, commentary, scorecard and stats for this match.";
 
