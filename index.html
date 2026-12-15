@@ -1491,7 +1491,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.36";
+var APP_VERSION = "v2.37";
 var APP_VERSION_DATE = "Dec 14, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -13726,7 +13726,8 @@ function secondInningsHtml(current) {
 /* ----------------------------------------------------- match summary PDF
    Hand-built PDF (no library, no external requests): teams/format/toss,
    result + end reason, Man of the Match, both innings scorecards with
-   extras and fall of wickets, and player stats. Shared as a file via
+   extras and fall of wickets, wagon wheel, player stats, and match
+   timing (incl. over times) last. Shared as a file via
    the native share sheet when available, otherwise downloaded. */
 
 function pdfSafeText(value) {
@@ -13843,57 +13844,6 @@ function buildMatchPdfBlob() {
         ? state.ended.note : state.ended.reason) + ".",
       10, false, 0.4, 96, 14);
   }
-  /* Match timing: start/end clock times + durations (— when a
-     time is unknown on an older match). */
-  var pdfTiming = deriveMatchTiming(state, d);
-  heading("Match timing");
-  [
-    ["Match started", fmtMatchClock(timingMs(
-      pdfTiming.matchStartedAt)) +
-      (pdfTiming.matchStartedAt ? " (first ball)" : "")],
-    ["Innings 1" + (d.innings[0]
-        ? " - " + teamName(state, d.innings[0].battingTeam) : ""),
-      fmtMatchClock(timingMs(pdfTiming.innings1StartedAt)) +
-      " - " + fmtMatchClock(timingMs(
-        pdfTiming.innings1EndedAt)) +
-      (pdfTiming.innings1DurationSec != null
-        ? " (" + fmtDuration(pdfTiming.innings1DurationSec) + ")"
-        : "")],
-    ["Innings break", pdfTiming.breakSec != null
-      ? fmtDuration(pdfTiming.breakSec) +
-        (pdfTiming.breakInProgress ? " (in progress)" : "") +
-        (pdfTiming.breakStartedAt && pdfTiming.breakEndedAt
-          ? " (" + fmtMatchClock(timingMs(
-              pdfTiming.breakStartedAt)) + " - " +
-            fmtMatchClock(timingMs(pdfTiming.breakEndedAt)) + ")"
-          : "")
-      : "-"],
-    ["Innings 2" + (d.innings[1]
-        ? " - " + teamName(state, d.innings[1].battingTeam) : ""),
-      fmtMatchClock(timingMs(pdfTiming.innings2StartedAt)) +
-      " - " + fmtMatchClock(timingMs(
-        pdfTiming.innings2EndedAt)) +
-      (pdfTiming.innings2DurationSec != null
-        ? " (" + fmtDuration(pdfTiming.innings2DurationSec) + ")"
-        : "")],
-    ["Match ended", fmtMatchClock(timingMs(
-      pdfTiming.matchEndedAt))],
-    ["Total duration", pdfTiming.totalSec != null
-      ? fmtDuration(pdfTiming.totalSec) +
-        (pdfTiming.inProgress ? " (so far)" : "") : "-"],
-    ["Playing time (break excluded)",
-      pdfTiming.playingSec != null
-        ? fmtDuration(pdfTiming.playingSec) +
-          (pdfTiming.inProgress ? " (so far)" : "") : "-"],
-  ].forEach(function (row) {
-    ensure(18);
-    text(MARGIN, row[0], 10, true, 0.08);
-    textRight(RIGHT, row[1].replace(/\u2014/g, "-"),
-      10, false, 0.08);
-    y -= 16;
-  });
-  wrapped("Times come from when the scorer tapped each ball, " +
-    "so they are approximate.", 9, false, 0.45, 100, 12);
   /* Man of the Match trophy banner — at the TOP of the summary,
      right after the title/result: name, team, full batting /
      bowling / fielding figures and the points breakdown. */
@@ -14206,6 +14156,96 @@ function buildMatchPdfBlob() {
       y -= 3;
     });
   });
+
+  /* Match timing LAST (v2.37): readers come for the scorecard,
+     so start/end/duration/innings/break + over times sit at the
+     very end of the PDF, after scorecards, wagon wheel and
+     player stats. — when a time is unknown on an older match. */
+  var pdfTiming = deriveMatchTiming(state, d);
+  heading("Match timing");
+  [
+    ["Match started", fmtMatchClock(timingMs(
+      pdfTiming.matchStartedAt)) +
+      (pdfTiming.matchStartedAt ? " (first ball)" : "")],
+    ["Innings 1" + (d.innings[0]
+        ? " - " + teamName(state, d.innings[0].battingTeam) : ""),
+      fmtMatchClock(timingMs(pdfTiming.innings1StartedAt)) +
+      " - " + fmtMatchClock(timingMs(
+        pdfTiming.innings1EndedAt)) +
+      (pdfTiming.innings1DurationSec != null
+        ? " (" + fmtDuration(pdfTiming.innings1DurationSec) + ")"
+        : "")],
+    ["Innings break", pdfTiming.breakSec != null
+      ? fmtDuration(pdfTiming.breakSec) +
+        (pdfTiming.breakInProgress ? " (in progress)" : "") +
+        (pdfTiming.breakStartedAt && pdfTiming.breakEndedAt
+          ? " (" + fmtMatchClock(timingMs(
+              pdfTiming.breakStartedAt)) + " - " +
+            fmtMatchClock(timingMs(pdfTiming.breakEndedAt)) + ")"
+          : "")
+      : "-"],
+    ["Innings 2" + (d.innings[1]
+        ? " - " + teamName(state, d.innings[1].battingTeam) : ""),
+      fmtMatchClock(timingMs(pdfTiming.innings2StartedAt)) +
+      " - " + fmtMatchClock(timingMs(
+        pdfTiming.innings2EndedAt)) +
+      (pdfTiming.innings2DurationSec != null
+        ? " (" + fmtDuration(pdfTiming.innings2DurationSec) + ")"
+        : "")],
+    ["Match ended", fmtMatchClock(timingMs(
+      pdfTiming.matchEndedAt))],
+    ["Total duration", pdfTiming.totalSec != null
+      ? fmtDuration(pdfTiming.totalSec) +
+        (pdfTiming.inProgress ? " (so far)" : "") : "-"],
+    ["Playing time (break excluded)",
+      pdfTiming.playingSec != null
+        ? fmtDuration(pdfTiming.playingSec) +
+          (pdfTiming.inProgress ? " (so far)" : "") : "-"],
+  ].forEach(function (row) {
+    ensure(18);
+    text(MARGIN, row[0], 10, true, 0.08);
+    textRight(RIGHT, row[1].replace(/\u2014/g, "-"),
+      10, false, 0.08);
+    y -= 16;
+  });
+  /* Over times, per innings, when ball timestamps give them. */
+  d.innings.forEach(function (inn) {
+    if (!inn.overTimes || !inn.overTimes.length) return;
+    var ot = inn.timing || {};
+    ensure(34); y -= 6;
+    text(MARGIN, "Over times - " + teamName(state, inn.battingTeam) +
+      " innings", 11, true, 0.08); y -= 16;
+    if (ot.avgOverSec != null) {
+      wrapped("Avg over " + fmtDuration(ot.avgOverSec).replace(/\u2014/g, "-") +
+        (ot.fastest && ot.slowest && ot.completedOvers > 1
+          ? " - fastest Over " + ot.fastest.over + " (" +
+            fmtDuration(ot.fastest.durationSec) + ")" +
+            " - slowest Over " + ot.slowest.over + " (" +
+            fmtDuration(ot.slowest.durationSec) + ")"
+          : "") +
+        (ot.durationSec != null
+          ? " - innings " + fmtDuration(ot.durationSec) : ""),
+        9.5, false, 0.4, 100, 13);
+    }
+    inn.overTimes.forEach(function (o) {
+      ensure(18);
+      var label = "Over " + o.over + " - " +
+        (o.bowlers || [o.bowler]).join(" + ") + " - " + o.runs +
+        " run" + (o.runs === 1 ? "" : "s") +
+        (o.wickets ? ", " + o.wickets + " wkt" +
+          (o.wickets === 1 ? "" : "s") : "") +
+        (o.inProgress ? ", in progress"
+          : !o.complete ? ", innings ended" : "");
+      if (label.length > 82) label = label.slice(0, 79) + "...";
+      text(MARGIN, label, 10, false, 0.08);
+      textRight(RIGHT,
+        fmtDuration(o.durationSec).replace(/\u2014/g, "-"),
+        10, true, 0.08);
+      y -= 16;
+    });
+  });
+  wrapped("Times come from when the scorer tapped each ball, " +
+    "so they are approximate.", 9, false, 0.45, 100, 12);
 
   // Assemble the PDF file (ASCII only, so string length = byte length).
   var objects = [];
