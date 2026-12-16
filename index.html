@@ -1613,6 +1613,33 @@ body{background:linear-gradient(180deg,#f4f8fd 0,var(--bg) 220px)}
   .coin-face.tails{background:#ffffff;color:#0a2a52;
     -webkit-text-fill-color:#0a2a52;border-color:#0a5fd0}
 }
+/* Shot map + pitch map (v2.54 dark-mode audit): like the coin
+   faces, both diagrams are self-contained — an explicit pale
+   ground, navy/blue lettering and defined rims baked into the
+   SVG, never a theme variable — so nothing can render
+   white-on-white or navy-on-dark when the phone is in dark
+   mode. The captions and legend under them get the same
+   explicit colours (incl. -webkit-text-fill-color, the v2.53
+   coin bug) instead of inheriting whatever surrounds them.
+   This block is last so no earlier theme rule can override it. */
+.shot-svg{background:#e8f1fb;color-scheme:only light;
+  forced-color-adjust:none}
+.shot-grid figcaption{color:#0a2a52;
+  -webkit-text-fill-color:#0a2a52}
+.shot-grid figcaption .sel{color:#3d5a78;
+  -webkit-text-fill-color:#3d5a78}
+.legend{color:#3d5a78;-webkit-text-fill-color:#3d5a78}
+.legend .dot{border-color:#64798e}
+@media (prefers-color-scheme:dark){
+  .shot-svg{background:#e8f1fb;color-scheme:only light;
+    forced-color-adjust:none}
+  .shot-grid figcaption{color:#0a2a52;
+    -webkit-text-fill-color:#0a2a52}
+  .shot-grid figcaption .sel{color:#3d5a78;
+    -webkit-text-fill-color:#3d5a78}
+  .legend{color:#3d5a78;-webkit-text-fill-color:#3d5a78}
+  .legend .dot{border-color:#64798e}
+}
 </style>
 </head>
 <body>
@@ -1657,7 +1684,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.53";
+var APP_VERSION = "v2.54";
 var APP_VERSION_DATE = "Dec 15, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -16280,9 +16307,12 @@ function wagonSvg(entries, selected, interactive) {
       : "Wagon wheel, batsman at top, off side left and leg side " +
         "right for a right-handed batsman") + '"' +
     (interactive ? ' data-act="shot-wagon" tabindex="0"' : "") + ">";
-  h += '<circle cx="160" cy="160" r="152" fill="#e8f1fb"/>' +
-    '<circle cx="160" cy="160" r="146" fill="none" stroke="#b9d2ee" stroke-width="2.5"/>' +
-    '<circle cx="160" cy="160" r="82" fill="none" stroke="#b9d2ee" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.55"/>';
+  /* Rim + boundary + inner ring are mid-blue, not pale: the pale
+     strokes washed out against the white card (and vanished
+     entirely under a dark system theme). */
+  h += '<circle cx="160" cy="160" r="152" fill="#e8f1fb" stroke="#7ea8d8" stroke-width="2"/>' +
+    '<circle cx="160" cy="160" r="146" fill="none" stroke="#6f9fd2" stroke-width="3"/>' +
+    '<circle cx="160" cy="160" r="82" fill="none" stroke="#7ea8d8" stroke-width="1.4" stroke-dasharray="5 5" opacity="0.85"/>';
   /* Zone spokes + labels (batsman top, bowler bottom, off side
      left, leg side right — right-handed batsman). */
   var labels = ["Straight", "Cover", "Point", "Third man",
@@ -16290,10 +16320,10 @@ function wagonSvg(entries, selected, interactive) {
   for (var i = 0; i < 8; i++) {
     var p = wagonPoint(i * 45, 1, cx, cy, r);
     h += '<line x1="160" y1="116" x2="' + p[0].toFixed(1) + '" y2="' +
-      p[1].toFixed(1) + '" stroke="#c9ddef" stroke-width="0.7" opacity="0.28"/>';
+      p[1].toFixed(1) + '" stroke="#8fb4dd" stroke-width="0.9" opacity="0.6"/>';
     var lp = wagonPoint(i * 45, 0.79, cx, cy, r);
     h += '<text x="' + lp[0].toFixed(1) + '" y="' + lp[1].toFixed(1) +
-      '" fill="#5b748f" opacity="0.9" font-size="10.5" font-weight="700" ' +
+      '" fill="#3d5a78" font-size="10.5" font-weight="700" ' +
       'text-anchor="middle" dominant-baseline="middle">' + labels[i] +
       "</text>";
   }
@@ -16304,7 +16334,7 @@ function wagonSvg(entries, selected, interactive) {
     '<text x="160" y="234" fill="#0a5fd0" font-size="10" font-weight="900" ' +
     'text-anchor="middle">BOWLER</text>';
   /* Pitch strip + stumps; batsman (dot) at the TOP end. */
-  h += '<rect x="150" y="102" width="20" height="116" rx="3" fill="#ffffff"/>' +
+  h += '<rect x="150" y="102" width="20" height="116" rx="3" fill="#ffffff" stroke="#8fb4dd" stroke-width="1.2"/>' +
     '<line x1="152" y1="106" x2="168" y2="106" stroke="#06203f" stroke-width="2.5"/>' +
     '<line x1="152" y1="214" x2="168" y2="214" stroke="#06203f" stroke-width="2.5"/>' +
     '<circle cx="160" cy="116" r="4.5" fill="#06203f"/>';
@@ -16313,11 +16343,14 @@ function wagonSvg(entries, selected, interactive) {
     var color = shotOutcomeColor(e);
     var width = e.runs >= 6 ? 4.5 : e.runs === 4 ? 3.5 : 2;
     h += '<line x1="160" y1="116" x2="' + end[0].toFixed(1) + '" y2="' +
+      end[1].toFixed(1) + '" stroke="#06203f" stroke-width="' +
+      (width + 2.2) + '" stroke-linecap="round" opacity="0.28"/>' +
+      '<line x1="160" y1="116" x2="' + end[0].toFixed(1) + '" y2="' +
       end[1].toFixed(1) + '" stroke="' + color + '" stroke-width="' +
-      width + '" stroke-linecap="round" opacity="0.92"/>' +
+      width + '" stroke-linecap="round" opacity="0.95"/>' +
       '<circle cx="' + end[0].toFixed(1) + '" cy="' + end[1].toFixed(1) +
       '" r="' + (e.runs >= 4 ? 5 : 3.5) + '" fill="' + color +
-      '" stroke="#ffffff" stroke-width="1"/>';
+      '" stroke="#06203f" stroke-width="1.2"/>';
     if (e.wicket) {
       h += '<text x="' + end[0].toFixed(1) + '" y="' +
         (end[1] - 8).toFixed(1) + '" fill="#d64545" font-size="13" ' +
@@ -16349,7 +16382,7 @@ function pitchSvg(entries, selected, interactive) {
       : "Pitch map, batsman at top, off side left and leg side " +
         "right for a right-handed batsman") + '"' +
     (interactive ? ' data-act="shot-pitch" tabindex="0"' : "") + ">";
-  h += '<rect x="0" y="0" width="220" height="320" fill="#e8f1fb"/>' +
+  h += '<rect x="1" y="1" width="218" height="318" fill="#e8f1fb" stroke="#7ea8d8" stroke-width="2"/>' +
     '<rect x="35" y="15" width="150" height="290" fill="#ffffff"/>';
   var bands = [
     [0.8, 1, "Short", "#a9c8e8"], [0.55, 0.8, "Short of length", "#c3d9f2"],
@@ -16365,17 +16398,21 @@ function pitchSvg(entries, selected, interactive) {
   [0.62, 0.22, 0, -0.22, -0.62].forEach(function (gx) {
     var x = 110 - gx * 75;
     h += '<line x1="' + x.toFixed(1) + '" y1="15" x2="' + x.toFixed(1) +
-      '" y2="305" stroke="#5b84b3" stroke-width="' +
-      (gx === 0 ? 1.4 : 0.8) + '" stroke-dasharray="4 4" opacity="0.7"/>';
+      '" y2="305" stroke="#4a739e" stroke-width="' +
+      (gx === 0 ? 1.4 : 0.9) + '" stroke-dasharray="4 4" opacity="0.85"/>';
   });
-  h += '<text x="4" y="11" fill="#0a5fd0" font-size="10" font-weight="900">OFF</text>' +
-    '<text x="192" y="11" fill="#0a5fd0" font-size="10" font-weight="900">LEG</text>' +
+  /* OFF/LEG inset from the corners: at x=4/192 the rounded
+     sheet corners clipped them to FF/LE. */
+  h += '<text x="12" y="12" fill="#0a5fd0" font-size="10" font-weight="900">OFF</text>' +
+    '<text x="208" y="12" fill="#0a5fd0" font-size="10" font-weight="900" text-anchor="end">LEG</text>' +
     '<text x="110" y="11" fill="#0a2a52" font-size="10" font-weight="800" text-anchor="middle">BATSMAN</text>' +
     '<text x="110" y="317" fill="#0a2a52" font-size="10" font-weight="800" text-anchor="middle">BOWLER</text>';
   /* Creases (batsman's near the top, bowler's near the bottom)
      + stumps at both ends. */
-  h += '<line x1="35" y1="282" x2="185" y2="282" stroke="#b9d2ee" stroke-width="2"/>' +
-    '<line x1="35" y1="38" x2="185" y2="38" stroke="#b9d2ee" stroke-width="2"/>';
+  /* Creases mid-blue: pale #b9d2ee on the pale length bands
+     was near-invisible in either system mode. */
+  h += '<line x1="35" y1="282" x2="185" y2="282" stroke="#4a739e" stroke-width="2"/>' +
+    '<line x1="35" y1="38" x2="185" y2="38" stroke="#4a739e" stroke-width="2"/>';
   bands.forEach(function (b) {
     var yTop = 15 + b[0] * 290, yBot = 15 + b[1] * 290;
     h += '<text x="40" y="' + ((yTop + yBot) / 2).toFixed(1) +
@@ -16410,7 +16447,7 @@ function pitchSvg(entries, selected, interactive) {
 function shotLegendHtml() {
   var items = [
     ["#8499ae", "Dot"], ["#6fb1ec", "1"], ["#1fb6a6", "2"],
-    ["#9b59d0", "3"], ["#0a5fd0", "Four"], ["#ff6a1a", "Six"],
+    ["#9b59d0", "3"], ["#2b9bf0", "Four"], ["#ff6a1a", "Six"],
     ["#d64545", "Wicket ✕"],
   ];
   return '<div class="legend">' + items.map(function (i) {

@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="color-scheme" content="light" />
-<meta name="theme-color" content="#eef5ff" />
+<meta name="color-scheme" content="light dark" />
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef5ff" />
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#071426" />
 <meta name="description" content="Check out live cricket scoring — ball-by-ball score, commentary, scorecard and stats for this match." />
 <!-- Share-preview meta. Link-preview crawlers read this static HTML and
      don't run the page, so they get the generic wording below; once the
@@ -1498,6 +1499,175 @@
     .bndpop-timer{margin-top:9px}
     .bndpop-hint{display:none}
   }
+  /* ---------- dark mode ----------
+     Follows the phone/browser theme. Deep-navy page and cards,
+     pale ink, brightened accents. Every place the light theme
+     hardcodes white or navy is re-asserted here: text, tabs and
+     filter pills (selected stays white-on-blue in every state),
+     popups (FOUR/SIX/WICKET/toss/result splashes, boundary popup,
+     privacy dialog), ball pills, commentary kinds, meters, and
+     the shot map / pitch map / graphs (their SVG colours are
+     presentation attributes, so attribute selectors recolour
+     them). The logo artwork keeps its white tile, and the
+     TEST/PPE ribbon keeps its light stripes with navy text —
+     both stay readable as-is. */
+  @media (prefers-color-scheme:dark){
+    :root{
+      --bg:#071426; --bg2:#0a1c36; --panel:#0d2140; --panel2:#0d2140;
+      --line:#24466e; --ink:#eaf2ff; --muted:#a9c0de;
+      --accent:#6db0ff; --red:#ff8a7a; --blue:#6db0ff; --chip:#122a4d;
+      --four:#9cc4ff; --tile:#122a4d; --tile2:#18355e;
+      --green:#5fd598; --green-bg:#0d3524;
+      --shadow:0 10px 30px rgba(0,0,0,.45);
+    }
+    body{
+      background:
+        radial-gradient(1100px 520px at 50% -180px, #12325e 0%, transparent 60%),
+        linear-gradient(180deg,var(--bg2),var(--bg) 340px);
+    }
+    /* Header pills + hero */
+    .pill{background:var(--panel2)}
+    .pill.live{border-color:#1e5c3f}
+    .pill.live .dot{background:#34c759}
+    .pill.error{background:#3a1712;border-color:#7a2d22;color:#ffb4a6}
+    .pill.error .dot{background:#ff6b5e}
+    .hero{background:var(--panel2)}
+    .freehit{background:#c81e1e;color:#ffffff}
+    .dls-head,.dls-tile .dls-k{color:#4cc3e6}
+    .dls-sub.ahead{color:#6db0ff}
+    .dls-sub.behind{color:#ff8a7a}
+    /* Ball pills: four keeps a deep fill (white numeral), six
+       bright blue, wicket red, extras ringed on the card. */
+    .chip.four,.mom-ball.four{background:#274b7d;border-color:#7db3f5;color:#ffffff}
+    .chip.six,.mom-ball.six{background:#0b63e5;border-color:#4a90f5;color:#ffffff}
+    .chip.w,.mom-ball.w{background:#c81e1e;border-color:#ff8a7a;color:#ffffff}
+    .chip.extra,.mom-ball.extra{background:var(--tile);color:var(--accent);border-color:var(--accent)}
+    .hero-over-pills .chip:last-child{box-shadow:0 0 0 2px var(--panel2),0 0 0 4px var(--accent)}
+    /* Tabs, filters, toggles, links */
+    .tabs{background:rgba(13,33,64,.94)}
+    .tab-btn[aria-selected="true"],
+    .tab-btn[aria-selected="true"]:hover,
+    .tab-btn[aria-selected="true"]:active,
+    .tab-btn[aria-selected="true"]:focus{
+      background:#1450b4;border-color:#4a90f5;
+      color:#ffffff;-webkit-text-fill-color:#ffffff;
+    }
+    .sort-btn,.sel-btn,.sound-toggle,.domain-links a,.player-back{background:var(--panel2)}
+    .sort-btn[aria-pressed="true"],.sel-btn[aria-pressed="true"],
+    .sort-btn[aria-pressed="true"]:hover,.sel-btn[aria-pressed="true"]:hover,
+    .sort-btn[aria-pressed="true"]:active,.sel-btn[aria-pressed="true"]:active,
+    .sort-btn[aria-pressed="true"]:focus,.sel-btn[aria-pressed="true"]:focus{
+      background:#1450b4;border-color:#4a90f5;
+      color:#ffffff;-webkit-text-fill-color:#ffffff;
+    }
+    .sound-toggle[aria-pressed="true"]{background:#0b63e5;border-color:#4a90f5}
+    .sound-toggle[aria-pressed="true"]:hover,
+    .sound-toggle[aria-pressed="true"]:active,
+    .sound-toggle[aria-pressed="true"]:focus{background:#1450b4;border-color:#4a90f5}
+    .domain-links a:hover{background:var(--tile2)}
+    .player-link:hover{color:#9cc4ff}
+    .player-card.selected{background:#14305c}
+    .badge{background:#1450b4;color:#ffffff}
+    .badge.blue{background:#0b63e5;color:#ffffff}
+    .privacy-link:hover{color:var(--ink)}
+    .env-ribbon{border-color:#7db3f5}
+    .env-ribbon:focus-visible{outline-color:#9cc4ff}
+    /* Commentary kinds */
+    .comm-item.k-four{background:rgba(125,179,245,.10)}
+    .comm-item.k-four .comm-over,.comm-kind.k-four{background:#274b7d;color:#ffffff}
+    .comm-item.k-six .comm-over,.comm-kind.k-six,
+    .comm-item.k-milestone .comm-over,.comm-kind.k-milestone,
+    .comm-item.k-ai .comm-over,.comm-kind.k-ai,
+    .comm-kind.k-latest{background:#0b63e5;color:#ffffff}
+    .comm-item.k-wicket .comm-over,.comm-kind.k-wicket{background:#c81e1e;color:#ffffff}
+    .comm-item.k-dls .comm-over,.comm-kind.k-dls{background:#0e7490;color:#ffffff}
+    .comm-item.k-innings,.comm-item.k-result{background:rgba(125,179,245,.07)}
+    .comm-more{background:rgba(125,179,245,.05)}
+    .comm-more:hover{background:rgba(11,99,229,.18)}
+    /* Meters, bars, tiles that tinted with navy in light mode */
+    .tracker-tile,.mini-cell,.impact,.a-stat,.cmp-row,.bnd-row,.wk-chip{
+      background:rgba(125,179,245,.08);
+    }
+    .contrib-bar,.stand-bar,.bnd-meter{background:rgba(125,179,245,.14)}
+    .mom-bar{background:rgba(125,179,245,.10)}
+    .mom-bar .mom-fill.bowl{background:linear-gradient(90deg,#3d6aa8,#274b7d)}
+    .contrib-row.second .contrib-bar i{background:linear-gradient(90deg,#3d6aa8,#274b7d)}
+    .wp-labels .wp-a{color:#9cc4ff}
+    .wp-bar{background:#24466e}
+    .wp-bar .wp-fill-b{background:#33507c}
+    .bnd-meter .seg-four{background:linear-gradient(90deg,#3d6aa8,#7db3f5)}
+    .bnd-meter .seg-rest{background:#1c3a63}
+    .bnd-ticker-copy .bnd-six-txt,.bnd.flash-six .bnd-flash-msg,
+    .bnd.flash-both .bnd-flash-msg,.bnd-tile.six b,.bnd-row .bnd-fig .s{color:#6db0ff}
+    .motm-points{background:#0b63e5;color:#ffffff}
+    .spinner{border-color:rgba(125,179,245,.25);border-top-color:var(--accent)}
+    /* Popups: event splashes (incl. toss), banner, boundary card */
+    .fx-splash,.fx-banner{background:#0d2140;border-color:rgba(125,179,245,.55);
+      box-shadow:0 24px 60px rgba(0,0,0,.55)}
+    .fx-wicket .fx-splash{background:#2a1215}
+    .fx-wicket .fx-word{color:#ff8a7a}
+    .fx-stump{background:linear-gradient(180deg,#6db0ff,#274b7d)}
+    .fx-bail{background:#9cc4ff}
+    .bndpop-card{background:#0d2140;box-shadow:0 28px 70px rgba(0,0,0,.6)}
+    .bndpop-stage.six .bndpop-word{color:#6db0ff}
+    .bndpop-tile.four{border-color:rgba(125,179,245,.6)}
+    .bndpop-tile.hit.four{box-shadow:0 0 0 2px rgba(125,179,245,.55)}
+    .bndpop-tile.runs b{color:var(--ink)}
+    .bndpop-tile.hit.runs{border-color:rgba(125,179,245,.6)}
+    .bndpop-meter{background:#1c3a63}
+    .bndpop-meter .seg-four{background:linear-gradient(90deg,#3d6aa8,#7db3f5)}
+    .bndpop-legend{color:var(--ink)}
+    .bndpop-timer{background:rgba(125,179,245,.2)}
+    /* Privacy dialog + update banner */
+    .privacy-backdrop{background:rgba(2,8,20,.68)}
+    .privacy-dialog{background:#0d2140;box-shadow:0 24px 60px rgba(0,0,0,.55)}
+    .privacy-body{color:#c3d5ef}
+    .privacy-close:hover{background:var(--tile2)}
+    .privacy-done{background:#0b63e5}
+    .privacy-done:hover{background:#1450b4}
+    .update-banner{background:#12325e;border:1px solid var(--line)}
+    /* Graph legend markers drawn in navy */
+    .graph-legend .gl-wicket{background:#274b7d;border-color:#ff8a7a;color:#ffffff}
+    .wk-chip .wk-n{background:#274b7d;color:#ffffff}
+    .legend .sw{border-color:rgba(169,192,222,.5)}
+    .legend .sw[style*="#0a2a5e"],.graph-legend .gl-line[style*="#0a2a5e"],
+    .wk-dot[style*="#0a2a5e"]{background:#9cc4ff !important}
+    .legend .sw[style*="#0b63e5"],.graph-legend .gl-line[style*="#0b63e5"],
+    .wk-dot[style*="#0b63e5"]{background:#6db0ff !important}
+    .wk-chip .wk-n[style*="#0a2a5e"]{border-color:#9cc4ff !important}
+    .wk-chip .wk-n[style*="#0b63e5"]{border-color:#6db0ff !important}
+    .legend .sw[style*="91,113,146"]{background:rgba(169,192,222,.55) !important}
+    /* Shot map, pitch map, worm/manhattan/win-probability SVGs:
+       navy ink becomes pale blue, the pale ground becomes deep
+       navy, outcome colours brighten. White stays only where it
+       sits on a coloured disc (the W, graph dots, the ball). */
+    svg [fill^="rgba(10,42,94"]{fill:#a9c0de}
+    svg [stroke^="rgba(10,42,94"]{stroke:rgba(169,192,222,.45)}
+    svg [fill="rgba(10,42,94,.06)"]{fill:rgba(125,179,245,.12)}
+    svg [fill="#eaf2fd"]{fill:#10294d}
+    svg rect[fill="#ffffff"]{fill:#1c3a63}
+    svg text[fill="#0a2a5e"],svg rect[fill="#0a2a5e"]{fill:#9cc4ff}
+    svg circle[fill="#0a2a5e"]{fill:#274b7d}
+    svg circle[fill="#0a2a5e"][fill-opacity],
+    svg circle[fill="#0a2a5e"][stroke^="rgba"]{fill:#9cc4ff}
+    svg [stroke="#0a2a5e"]{stroke:#9cc4ff}
+    svg text[fill="#0b63e5"]{fill:#6db0ff}
+    svg rect[fill="#0b63e5"],svg circle[fill="#0b63e5"]{fill:#4a90f5}
+    svg [stroke="#0b63e5"]{stroke:#6db0ff}
+    svg text[fill="#d92d20"]{fill:#ff8a7a}
+    svg circle[fill="#d92d20"]{fill:#e5484d}
+    svg [fill="#7c3aed"]{fill:#b79cff}
+    svg [stroke="#7c3aed"]{stroke:#b79cff}
+    svg [fill="#ea580c"]{fill:#ff9a4d}
+    svg [stroke="#ea580c"]{stroke:#ff9a4d}
+    svg [fill="#0284c7"]{fill:#38bdf8}
+    svg [stroke="#0284c7"]{stroke:#38bdf8}
+    svg [fill="#5b8cc0"]{fill:#8fb8e8}
+    svg [stroke="#5b8cc0"]{stroke:#8fb8e8}
+    svg [fill^="rgba(91,113,146"]{fill:rgba(169,192,222,.55)}
+    svg [stroke^="rgba(91,113,146"]{stroke:rgba(169,192,222,.55)}
+    svg [stroke="rgba(3,20,43,.65)"]{stroke:rgba(234,242,255,.5)}
+  }
 </style>
 </head>
 <body>
@@ -1572,7 +1742,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.38";
+  var APP_VERSION = "v1.39";
   var APP_VERSION_DATE = "Dec 15, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -4108,8 +4278,23 @@
     toss:        { word: "Toss!",    confetti: 36,  ms: 5000 },
     result:      { word: "Match Won!", confetti: 160, ms: 5000 }
   };
-  var CONFETTI_COLORS = ["#0a2a5e", "#0b63e5", "#38bdf8", "#12a150"];
-  var WICKET_COLORS = ["#d92d20", "#0a2a5e", "#0b63e5"];
+  /* Confetti swaps navy for pale blue in dark mode, where navy
+     pieces would vanish against the dark page. Checked per burst,
+     so toggling the phone theme mid-match is picked up. */
+  function darkMode() {
+    return !!(window.matchMedia &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches);
+  }
+  function confettiColors() {
+    return darkMode()
+      ? ["#9cc4ff", "#4a90f5", "#38bdf8", "#34c759"]
+      : ["#0a2a5e", "#0b63e5", "#38bdf8", "#12a150"];
+  }
+  function wicketColors() {
+    return darkMode()
+      ? ["#ff8a7a", "#9cc4ff", "#4a90f5"]
+      : ["#d92d20", "#0a2a5e", "#0b63e5"];
+  }
 
   function reducedMotion() {
     return !!(window.matchMedia &&
@@ -4276,7 +4461,7 @@
 
     // Confetti burst from the splash (wicket gets a smaller red/white burst).
     var count = kind === "wicket" ? 26 : conf.confetti;
-    var colors = kind === "wicket" ? WICKET_COLORS : CONFETTI_COLORS;
+    var colors = kind === "wicket" ? wicketColors() : confettiColors();
     var frag = document.createDocumentFragment();
     for (var i = 0; i < count; i++) {
       var p = document.createElement("span");
@@ -5952,9 +6137,7 @@
 
     if (!reduced) {
       /* Confetti burst, white/sky for a four, blue for a six. */
-      var colors = item.kind === "six"
-        ? ["#0b63e5", "#38bdf8", "#0a2a5e", "#12a150"]
-        : ["#0a2a5e", "#0b63e5", "#38bdf8", "#12a150"];
+      var colors = confettiColors();
       var frag = document.createDocumentFragment();
       for (var i = 0; i < 34; i++) {
         var p = document.createElement("span");
