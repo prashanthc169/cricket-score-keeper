@@ -875,13 +875,19 @@
   .winprob-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
   .winprob-head h2{margin:0;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
   .winprob-head .wp-note{color:var(--muted);font-size:12.5px}
-  .wp-labels{display:flex;justify-content:space-between;gap:12px;margin-top:12px;font-weight:800;font-size:15px}
-  .wp-labels .wp-a{color:#0a2a5e;min-width:0;overflow-wrap:anywhere}
-  .wp-labels .wp-b{color:var(--accent);text-align:right;min-width:0;overflow-wrap:anywhere}
-  .wp-labels .wp-pct{font-variant-numeric:tabular-nums}
-  .wp-bar{display:flex;height:16px;border-radius:999px;overflow:hidden;margin-top:7px;background:#cfe3fb;border:1px solid var(--line)}
-  .wp-bar .wp-fill-a{background:linear-gradient(90deg,#2f83f0,var(--accent));height:100%;transition:width .8s ease}
-  .wp-bar .wp-fill-b{background:#cfe3fb;height:100%;transition:width .8s ease}
+  /* Labels sit in fixed halves above the bar (never inside a segment),
+     so a 90/10 split can't squeeze or cover the trailing team; each
+     label's colour matches its own segment below. Both segments are
+     saturated — bright blue vs deep navy — so even a 10% sliver stays
+     clearly visible instead of washing into the card. */
+  .wp-labels{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:12px;font-weight:800;font-size:15px}
+  .wp-labels .wp-a{color:var(--accent);display:flex;align-items:baseline;gap:6px;min-width:0}
+  .wp-labels .wp-b{color:#0a2a5e;display:flex;align-items:baseline;justify-content:flex-end;gap:6px;text-align:right;min-width:0}
+  .wp-labels .wp-name{min-width:0;overflow-wrap:anywhere}
+  .wp-labels .wp-pct{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .wp-bar{display:flex;height:18px;border-radius:999px;overflow:hidden;margin-top:7px;background:var(--panel2);border:1px solid var(--line)}
+  .wp-bar .wp-fill-a{background:linear-gradient(90deg,#2f83f0,var(--accent));height:100%;flex:none;transition:width .8s ease}
+  .wp-bar .wp-fill-b{background:linear-gradient(90deg,#163a73,#0a2a5e);height:100%;flex:none;transition:width .8s ease}
   @media (prefers-reduced-motion:reduce){.wp-bar .wp-fill-a,.wp-bar .wp-fill-b{transition:none}}
   .worm{margin-top:12px}
   .worm svg{display:block;width:100%;height:auto}
@@ -1592,9 +1598,14 @@
     .mom-bar{background:rgba(125,179,245,.10)}
     .mom-bar .mom-fill.bowl{background:linear-gradient(90deg,#3d6aa8,#274b7d)}
     .contrib-row.second .contrib-bar i{background:linear-gradient(90deg,#3d6aa8,#274b7d)}
-    .wp-labels .wp-a{color:#9cc4ff}
+    .wp-labels .wp-a{color:#6db0ff}
+    .wp-labels .wp-b{color:#9cc4ff}
     .wp-bar{background:#24466e}
-    .wp-bar .wp-fill-b{background:#33507c}
+    .wp-bar .wp-fill-a{background:linear-gradient(90deg,#4a90f5,#2f83f0)}
+    /* Team B flips to pale blue in dark mode (its label colour), the
+       mirror of its navy segment in light mode — maximum contrast
+       against the card either way, so a small share never vanishes. */
+    .wp-bar .wp-fill-b{background:linear-gradient(90deg,#9cc4ff,#cfe3fb)}
     .bnd-meter .seg-four{background:linear-gradient(90deg,#3d6aa8,#7db3f5)}
     .bnd-meter .seg-rest{background:#1c3a63}
     .bnd-ticker-copy .bnd-six-txt,.bnd.flash-six .bnd-flash-msg,
@@ -1742,7 +1753,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.39";
+  var APP_VERSION = "v1.41";
   var APP_VERSION_DATE = "Dec 15, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -5358,9 +5369,9 @@
         'stroke-linejoin="round" stroke-linecap="round"/>' +
         '<circle cx="' + x(points.length - 1).toFixed(1) + '" cy="' + y(lastPt.p).toFixed(1) +
         '" r="5.5" fill="#0b63e5" stroke="#ffffff" stroke-width="2"/>' +
-        '<text x="' + (padL + 4) + '" y="' + (padT + 12) + '" fill="#0a2a5e" font-size="12" font-weight="700">' +
+        '<text x="' + (padL + 4) + '" y="' + (padT + 12) + '" fill="#0b63e5" font-size="12" font-weight="700">' +
         esc(nameA) + '</text>' +
-        '<text x="' + (padL + 4) + '" y="' + (H - padB - 6) + '" fill="#0b63e5" font-size="12" font-weight="700">' +
+        '<text x="' + (padL + 4) + '" y="' + (H - padB - 6) + '" fill="#0a2a5e" font-size="12" font-weight="700">' +
         esc(nameB) + "</text></svg>" +
         '<div class="worm-cap"><span>' + esc(points[0].over ? "Over " + points[0].over : "Start") +
         "</span><span>Win % worm</span><span>" +
@@ -5369,9 +5380,10 @@
     return '<section class="winprob" aria-label="Win probability">' +
       '<div class="winprob-head"><h2>Win Probability</h2>' +
       '<span class="wp-note">Live estimate, ball by ball</span></div>' +
-      '<div class="wp-labels"><span class="wp-a">' + esc(nameA) +
-      ' <span class="wp-pct">' + pctA + '%</span></span>' +
-      '<span class="wp-b"><span class="wp-pct">' + pctB + "%</span> " + esc(nameB) + "</span></div>" +
+      '<div class="wp-labels"><span class="wp-a"><span class="wp-name">' + esc(nameA) +
+      '</span><span class="wp-pct">' + pctA + '%</span></span>' +
+      '<span class="wp-b"><span class="wp-pct">' + pctB + '%</span><span class="wp-name">' +
+      esc(nameB) + "</span></span></div>" +
       '<div class="wp-bar" role="img" aria-label="' + esc(nameA) + " " + pctA + " percent, " +
       esc(nameB) + " " + pctB + ' percent">' +
       '<div class="wp-fill-a" style="width:' + pctA + '%"></div>' +
