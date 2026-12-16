@@ -1655,6 +1655,38 @@ body{background:linear-gradient(180deg,#f4f8fd 0,var(--bg) 220px)}
   .views-pill{background:#ffffff;color:#0a2a52;
     -webkit-text-fill-color:#0a2a52;border-color:#d7e4f2}
 }
+/* Circular swap-strike (v2.56): the ⇄ button sits centred on the
+   seam between the two batsman tiles, overlapping (touching)
+   both, instead of taking its own row under This Over — so the
+   ball-by-ball pills get the full width and the scorebug is a
+   row shorter. The tiles' inner padding grows when the button
+   is present so names/figures never run underneath it. Explicit
+   blue/white like the views pill, readable in both modes. */
+.scorebug .bat-grid{position:relative}
+.scorebug .bat-grid.has-swap .bat:first-child{padding-right:38px}
+.scorebug .bat-grid.has-swap .bat:nth-child(2){padding-left:38px}
+.scorebug .swap-circle{position:absolute;left:50%;top:50%;z-index:2;
+  transform:translate(-50%,-50%);width:52px;height:52px;min-height:52px;
+  margin:0;padding:0;border-radius:50%;border:3px solid #ffffff;
+  background:#0a5fd0;color:#ffffff;-webkit-text-fill-color:#ffffff;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:0;line-height:1;box-shadow:0 4px 14px rgba(10,62,120,.35)}
+.scorebug .swap-circle .swap-ico{font-size:21px;font-weight:900;line-height:1}
+.scorebug .swap-circle .swap-lbl{font-size:8px;font-weight:900;
+  letter-spacing:.12em;line-height:1.2;opacity:1}
+.scorebug .swap-circle:active{transform:translate(-50%,-50%) scale(.93)}
+@media (prefers-color-scheme:dark){
+  .scorebug .swap-circle{background:#0a5fd0;color:#ffffff;
+    -webkit-text-fill-color:#ffffff;border-color:#ffffff}
+}
+@media (max-width:699px) and (orientation:portrait){
+  .scorebug .bat-grid.has-swap .bat:first-child{padding-right:34px}
+  .scorebug .bat-grid.has-swap .bat:nth-child(2){padding-left:34px}
+  .scorebug .swap-circle{width:48px;height:48px;min-height:48px}
+  /* No swap row in the foot any more: This Over owns the row. */
+  .scorebug-foot{flex-direction:row;align-items:center;gap:0}
+  .scorebug-foot .this-over{flex:1;width:auto}
+}
 </style>
 </head>
 <body>
@@ -1699,7 +1731,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.55";
+var APP_VERSION = "v2.56";
 var APP_VERSION_DATE = "Dec 15, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -14943,9 +14975,23 @@ function scorebugHtml(d, current) {
       "</span></span>";
   }
   var pship = current.partnerships[current.partnerships.length - 1];
-  h += '<div class="pair tnum"><div class="bat-grid">' +
+  /* Swap strike (v2.56): a circular ⇄ button centred between
+     the two batsman tiles, overlapping both — no separate row,
+     so This Over below gets the full width. */
+  var canSwap = state.phase === "live" && !current.complete &&
+    !isLockedOut() && scorerLock.mode !== "checking";
+  h += '<div class="pair tnum"><div class="bat-grid' +
+    (canSwap ? " has-swap" : "") + '">' +
     batCell(current.striker, strikerFig, true) +
-    batCell(current.nonStriker, nonFig, false) + "</div>" +
+    batCell(current.nonStriker, nonFig, false) +
+    (canSwap
+      ? '<button type="button" class="swap-btn swap-circle" data-act="swap-strike" ' +
+        'title="Swap strike" aria-label="Swap strike — switch batsmen sides, ' +
+        esc(displayName(current.nonStriker)) +
+        ' to face"><span class="swap-ico" aria-hidden="true">⇄</span>' +
+        '<span class="swap-lbl" aria-hidden="true">SWAP</span></button>'
+      : "") +
+    "</div>" +
     '<p class="bowl-line"><span><span class="cap2">BOWLER</span>' +
     (state.currentBowler
       ? nameHtml(state.currentBowler) + " " + (bowlerFig
@@ -14955,11 +15001,10 @@ function scorebugHtml(d, current) {
     (pship ? '<span class="pship"><span class="cap2">PARTNERSHIP</span>' + pship.runs + " (" + pship.balls +
       "b" + partnershipTimeHtml(pship) + ")</span>" : "") +
     "</p>" + overTimeLineHtml(d, current) + "</div>";
-  /* This-over pills (one horizontal line) with swap below them
-     in portrait, beside them when wide; always rendered while
-     live so scoring a ball never shifts layout. */
-  if (state.phase === "live" && !current.complete &&
-      !isLockedOut() && scorerLock.mode !== "checking") {
+  /* This-over pills on their own full-width row (swap strike
+     moved up between the batsman tiles, v2.56); always rendered
+     while live so scoring a ball never shifts layout. */
+  if (canSwap) {
     h += '<div class="scorebug-foot"><div class="this-over" aria-label="This over">' +
       '<span class="cap">THIS OVER</span>' +
       (current.thisOver.length > 0
@@ -14968,12 +15013,7 @@ function scorebugHtml(d, current) {
             return '<span class="ball-pill tnum' + cls + '">' + esc(b) + "</span>";
           }).join("")
         : '<span class="ball-pill tnum" aria-hidden="true">·</span>') +
-      "</div>" +
-      '<button type="button" class="swap-btn" data-act="swap-strike" aria-label="Swap strike — switch batsmen sides, ' +
-      esc(displayName(current.nonStriker)) +
-      ' to face">⇄ Swap strike <span>' +
-      nameHtml(current.nonStriker) +
-      " to face</span></button></div>";
+      "</div></div>";
   } else if (current.thisOver.length > 0) {
     h += '<div class="scorebug-foot"><div class="this-over" aria-label="This over">' +
       '<span class="cap">THIS OVER</span>' +
