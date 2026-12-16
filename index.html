@@ -1030,6 +1030,13 @@ td,th{overflow-wrap:anywhere}
 .live-pill.is-live{color:var(--wicket);border-color:var(--wicket)}
 .live-pill.is-publishing{color:var(--text);border-color:var(--sky)}
 .live-pill.is-failed{color:#fff;background:var(--wicket);border-color:var(--wicket)}
+/* Live view counter (v2.55): read-only twin of the live page's
+   views pill, sitting beside the Live pill in the scorer header. */
+.views-pill{flex-shrink:0;display:inline-flex;align-items:center;
+  border:1px solid var(--border);background:var(--surface);
+  border-radius:999px;padding:6px 12px;min-height:44px;
+  font-family:var(--font-display);font-weight:800;font-size:13px;
+  color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
 .small-actions{display:flex;flex-wrap:wrap;gap:2px 20px;margin-top:4px}
 .small-actions.center{justify-content:center}
 .text-btn{min-height:44px;padding:8px 2px;font-weight:700;font-size:14px;
@@ -1640,6 +1647,14 @@ body{background:linear-gradient(180deg,#f4f8fd 0,var(--bg) 220px)}
   .legend{color:#3d5a78;-webkit-text-fill-color:#3d5a78}
   .legend .dot{border-color:#64798e}
 }
+/* Views pill (v2.55): explicit white ground + navy lettering in
+   both system modes, same guard as the coin faces above. */
+.views-pill{background:#ffffff;color:#0a2a52;
+  -webkit-text-fill-color:#0a2a52;border-color:#d7e4f2}
+@media (prefers-color-scheme:dark){
+  .views-pill{background:#ffffff;color:#0a2a52;
+    -webkit-text-fill-color:#0a2a52;border-color:#d7e4f2}
+}
 </style>
 </head>
 <body>
@@ -1684,7 +1699,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.54";
+var APP_VERSION = "v2.55";
 var APP_VERSION_DATE = "Dec 15, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -6246,6 +6261,85 @@ function refreshLiveIndicator() {
     pills[j].textContent = liveIndicatorLabel();
   }
 }
+/* Live view counter (v2.55): the same \u{1F441} N the live page
+   shows, beside the Live pill in the scorer header. Read-only —
+   scoring never counts as a view. The live page counts each
+   viewer device once per match in the sheet's "views" tab
+   (payload matchId "_views", one device set per matchId); here
+   we only read that tab back (fetchLivePayload asks gviz for
+   the sanitized "views" tab and rejects the first-tab fallback
+   by matchId) and show this match's set size, refreshed every
+   ~30s. A failed read keeps the last count (or \u2026 before
+   the first one lands); totals only grow, so a lagging read
+   never drops the display. */
+var liveViews = {
+  matchId: "",      // match the count belongs to
+  count: null,      // displayed total (null = not read yet)
+  inFlight: false,
+  lastFetchAt: 0,
+};
+function viewsPillLabel() {
+  return liveViews.count == null
+    ? "\u{1F441} \u2026"
+    : "\u{1F441} " + liveViews.count;
+}
+function viewsPillAria() {
+  return liveViews.count == null
+    ? "Live views loading"
+    : liveViews.count + (liveViews.count === 1
+        ? " live view" : " live views");
+}
+function viewsPillHtml() {
+  /* Never show the previous match's count on a new match. */
+  if (match && match.matchId && liveViews.matchId !== match.matchId) {
+    liveViews.matchId = match.matchId;
+    liveViews.count = null;
+    liveViews.lastFetchAt = 0;
+  }
+  /* Queue the first read for just after this render lands; the
+     30s guard in pollLiveViews makes repeat renders no-ops. */
+  setTimeout(pollLiveViews, 0);
+  return '<span class="views-pill" data-views-pill role="status" ' +
+    'title="Live views \u2014 counted once per device/browser ' +
+    'per match on the live page" aria-label="' + viewsPillAria() +
+    '">' + viewsPillLabel() + "</span>";
+}
+function refreshViewsPill() {
+  var nodes = document.querySelectorAll("[data-views-pill]");
+  for (var i = 0; i < nodes.length; i++) {
+    nodes[i].textContent = viewsPillLabel();
+    nodes[i].setAttribute("aria-label", viewsPillAria());
+  }
+}
+function pollLiveViews() {
+  if (!match || !match.matchId) return;
+  var key = match.matchId;
+  if (liveViews.matchId !== key) {
+    liveViews.matchId = key;
+    liveViews.count = null;
+    liveViews.lastFetchAt = 0;
+    refreshViewsPill();
+  }
+  if (liveViews.inFlight) return;
+  if (Date.now() - liveViews.lastFetchAt < 30000) return;
+  liveViews.inFlight = true;
+  liveViews.lastFetchAt = Date.now();
+  fetchLivePayload("_views", function (payload, failed) {
+    liveViews.inFlight = false;
+    if (failed || liveViews.matchId !== key) return;
+    var entry = payload && payload.matches &&
+      typeof payload.matches === "object"
+      ? payload.matches[key] : null;
+    var devices = entry && (entry.devices || entry.sessions);
+    var n = Array.isArray(devices)
+      ? devices.filter(function (d) {
+          return typeof d === "string" && d !== "";
+        }).length
+      : 0;
+    liveViews.count = Math.max(n, liveViews.count || 0);
+    refreshViewsPill();
+  });
+}
 function stopLiveSharing() {
   if (!match || isLockedOut()) return; // watcher can't stop the scorer's feed
   livePub.stopped = true;
@@ -7220,6 +7314,7 @@ function beginLockCheck() {
 }
 
 setInterval(pollScorerLock, LOCK_POLL_MS);
+setInterval(pollLiveViews, 30000);
 setInterval(function () {
   /* Heartbeat: the active scorer republishes every 30s so the
      watching phone knows the lock is alive and its score is
@@ -7232,7 +7327,10 @@ setInterval(function () {
   }
 }, LOCK_HEARTBEAT_MS);
 document.addEventListener("visibilitychange", function () {
-  if (document.visibilityState === "visible") pollScorerLock();
+  if (document.visibilityState === "visible") {
+    pollScorerLock();
+    pollLiveViews();
+  }
 });
 
 function lockAgoText() {
@@ -17049,7 +17147,7 @@ function matchHtml() {
     '<div class="glance"><div class="pane pane-head"><div class="topbar">' +
     brandHomeHtml(null, "brand-pill") +
     "<h1>" + esc(state.teamA) + " vs " + esc(state.teamB) + "</h1>" +
-    ppeRibbonHtml() + liveIndicatorHtml() + "</div>";
+    ppeRibbonHtml() + viewsPillHtml() + liveIndicatorHtml() + "</div>";
 
   h += scorebugHtml(d, current);
 
