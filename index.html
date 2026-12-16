@@ -1687,6 +1687,34 @@ body{background:linear-gradient(180deg,#f4f8fd 0,var(--bg) 220px)}
   .scorebug-foot{flex-direction:row;align-items:center;gap:0}
   .scorebug-foot .this-over{flex:1;width:auto}
 }
+/* Win % bar (v2.57): same fix as the live view — at extreme
+   percentages the trailing team's segment used to shrink below
+   its own padding + label, so the dominant colour swallowed it
+   and its % was clipped away. winBarHtml now clamps each
+   segment to a 14% minimum (the printed numbers stay exact),
+   the % itself never shrinks (only the team name ellipsises),
+   and both segments carry explicit colours +
+   -webkit-text-fill-color so they read the same in light and
+   dark system modes. This block is last so no earlier theme
+   rule can override it. */
+.winbar-track{background:#d3e5f8;forced-color-adjust:none}
+.winbar-a{background:#0a5fd0;color:#ffffff;
+  -webkit-text-fill-color:#ffffff;flex:none;padding:0 8px;gap:5px;
+  box-shadow:inset -2px 0 0 #ffffff}
+.winbar-b{background:#d3e5f8;color:#0a2a52;
+  -webkit-text-fill-color:#0a2a52;flex:none;padding:0 8px;gap:5px}
+.winbar .wb-name{min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.winbar .wb-pct{flex:none;white-space:nowrap}
+.winbar-cap{color:#3d5a78;-webkit-text-fill-color:#3d5a78}
+@media (prefers-color-scheme:dark){
+  .winbar-track{background:#d3e5f8;forced-color-adjust:none}
+  .winbar-a{background:#0a5fd0;color:#ffffff;
+    -webkit-text-fill-color:#ffffff;box-shadow:inset -2px 0 0 #ffffff}
+  .winbar-b{background:#d3e5f8;color:#0a2a52;
+    -webkit-text-fill-color:#0a2a52}
+  .winbar-cap{color:#3d5a78;-webkit-text-fill-color:#3d5a78}
+}
 </style>
 </head>
 <body>
@@ -1731,7 +1759,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.56";
+var APP_VERSION = "v2.57";
 var APP_VERSION_DATE = "Dec 15, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -16604,15 +16632,24 @@ function winBarHtml(state, wp) {
   } else if (wp.projectedScore != null) {
     cap = "Projected " + wp.projectedScore + " · par " + wp.parScore;
   } else cap = "Win probability";
+  /* v2.57: clamp the drawn segments to 14%–86% so at extremes
+     (e.g. 97/3) the trailing team's colour and % stay visible
+     instead of being swallowed by the dominant segment; the
+     printed percentages and aria-label remain the exact values.
+     The % never shrinks — a long team name ellipsises instead. */
+  var b = 100 - a;
+  var aVis = Math.max(14, Math.min(86, a));
   return '<div class="winbar" aria-label="Win probability: ' +
     esc(state.teamA) + " " + a + " percent, " + esc(state.teamB) + " " +
-    (100 - a) + ' percent">' +
+    b + ' percent">' +
     '<div class="winbar-track">' +
-    '<span class="winbar-a" style="width:' + a + '%">' +
-    (a >= 18 ? esc(state.teamA) + " " + a + "%" : a + "%") + "</span>" +
-    '<span class="winbar-b" style="width:' + (100 - a) + '%">' +
-    (100 - a >= 18 ? (100 - a) + "% " + esc(state.teamB)
-      : (100 - a) + "%") + "</span></div>" +
+    '<span class="winbar-a" style="width:' + aVis + '%">' +
+    (a >= 20 ? '<span class="wb-name">' + esc(state.teamA) + "</span>" : "") +
+    '<span class="wb-pct">' + a + "%</span></span>" +
+    '<span class="winbar-b" style="width:' + (100 - aVis) + '%">' +
+    '<span class="wb-pct">' + b + "%</span>" +
+    (b >= 20 ? '<span class="wb-name">' + esc(state.teamB) + "</span>" : "") +
+    "</span></div>" +
     '<div class="winbar-cap"><span class="who">🏆 Win %</span>' +
     '<span class="tnum">' + esc(cap) + "</span></div></div>";
 }
