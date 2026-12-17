@@ -1753,8 +1753,8 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.41";
-  var APP_VERSION_DATE = "Dec 15, 2026";
+  var APP_VERSION = "v1.42";
+  var APP_VERSION_DATE = "Dec 16, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
   /* The one uniform logo, embedded in the page itself: the approved
@@ -2203,6 +2203,9 @@
   var fxPrimed = false;          // first load records lastEvent, never replays it
   var lastEventTs = null;        // newest lastEvent.ts we've acted on (ms)
   var motmCelebratedKey = null;  // Man of the Match already celebrated
+                                 // this page load (the lasting once-per-
+                                 // match/device guard is in localStorage,
+                                 // see motmPopupAlreadyShown below)
   var fxTimer = null;
   var activeTab = "live";        // live | scorecard | teams | players (in memory)
   var playerSort = "impact";     // impact | runs | wickets | sr | economy
@@ -4340,6 +4343,47 @@
     return String(payload.result);
   }
 
+  /* Man of the Match popup: once per match per device, ever.
+     The guard lives in localStorage (same pattern as the view
+     counter's per-match flag, under its own key so views are
+     untouched), so reopening an already-completed match — or
+     hopping to the Scorecard tab and back — never replays the
+     trophy splash. The inline Man of the Match card on the page
+     is unaffected and always shows. A different match (different
+     match id, or PPE vs live) gets its own first showing. If
+     localStorage is unavailable, motmCelebratedKey still limits
+     it to once per page load. */
+  function motmMatchKey(payload) {
+    var match = obj(payload && payload.match);
+    return String(MATCH_ID || (payload && payload.matchId) ||
+      match.matchId || "legacy").slice(0, 64);
+  }
+  function motmGuardKey(payload) {
+    return "fc-motm-shown:" + APP_ENV + ":" + motmMatchKey(payload);
+  }
+  function motmPopupAlreadyShown(payload, motmName) {
+    var stored = null;
+    try { stored = window.localStorage.getItem(motmGuardKey(payload)); }
+    catch (e) { stored = null; }
+    if (!stored) return false;
+    /* The legacy link has no match id and its tab can be reused
+       for a later match, so there the stored name must match:
+       a new match with a different Man of the Match still gets
+       its one showing. ("1" = shown via a lastEvent that carried
+       no name yet.) */
+    if (motmMatchKey(payload) === "legacy" && motmName &&
+        stored !== "1") {
+      return stored === String(motmName);
+    }
+    return true;
+  }
+  function markMotmPopupShown(payload, motmName) {
+    try {
+      window.localStorage.setItem(motmGuardKey(payload),
+        String(motmName || "1"));
+    } catch (e) { /* in-memory guard still applies this load */ }
+  }
+
   function maybeTriggerFx(payload) {
     var ev = payload && payload.match ? obj(payload.lastEvent) : null;
     var kind = ev ? normalizeKind(ev.kind) : "";
@@ -4367,8 +4411,24 @@
            counts didn't move (data lag), the splash shows as before. */
         var bndCovered = (kind === "four" || kind === "six") &&
           Date.now() < bndPopCover[kind];
-        if (FX[kind] && !bndCovered) showFx(kind, ev.text || "");
-        playEventSound(kind, ev.text || "");
+        /* A Man of the Match lastEvent is the same one-time popup
+           as the trophy block below: if this device already saw it
+           for this match, neither splash nor applause replays. */
+        var motmEv = kind === "motm"
+          ? obj(payload.manOfTheMatch) : null;
+        var motmRepeat = kind === "motm" &&
+          motmPopupAlreadyShown(payload, motmEv && motmEv.name);
+        if (kind === "motm" && !motmRepeat) {
+          markMotmPopupShown(payload, motmEv && motmEv.name);
+          if (motmEv && motmEv.name) {
+            motmCelebratedKey = String(motmEv.name) + "|" +
+              String(motmEv.summary || "");
+          }
+        }
+        if (FX[kind] && !bndCovered && !motmRepeat) {
+          showFx(kind, ev.text || "");
+        }
+        if (!motmRepeat) playEventSound(kind, ev.text || "");
         if (kind === "toss") handledToss = true;
         if (kind === "result") handledResult = true;
         if (kind === "motm") handledMotm = true;
@@ -4392,23 +4452,31 @@
       }
     }
 
-    // Man of the Match: celebrate once, the first time it appears.
-    // Runs after the ball-event check so the trophy moment wins if
-    // both land in the same update.
+    // Man of the Match: celebrate once per match on this device —
+    // the first time it appears, whether the match finishes while
+    // watching or is opened already completed. Reopening it (or
+    // revisiting the Scorecard) after that shows no popup; the
+    // inline trophy card still does. Runs after the ball-event
+    // check so the trophy moment wins if both land together.
     var motm = payload && payload.match && payload.status === "finished"
       ? obj(payload.manOfTheMatch) : null;
     if (motm && motm.name) {
       var key = String(motm.name) + "|" + String(motm.summary || "");
       if (key !== motmCelebratedKey) {
         motmCelebratedKey = key;
-        showFx("motm", motm.name + (motm.summary ? " — " + motm.summary : ""));
-        // Applause only when it newly appears while viewing (queued
-        // after the fanfare if both land together). Opening an
-        // already-finished match shows the trophy but stays quiet.
-        if (wasPrimed && !handledMotm) {
-          playEventSound("motm",
-            "Man of the Match: " + motm.name +
-            (motm.summary ? ". " + motm.summary : ""));
+        if (!motmPopupAlreadyShown(payload, motm.name)) {
+          // Mark before showing, so no poll or tab revisit in
+          // between can slip a second popup in.
+          markMotmPopupShown(payload, motm.name);
+          showFx("motm", motm.name + (motm.summary ? " — " + motm.summary : ""));
+          // Applause only when it newly appears while viewing (queued
+          // after the fanfare if both land together). Opening an
+          // already-finished match shows the trophy but stays quiet.
+          if (wasPrimed && !handledMotm) {
+            playEventSound("motm",
+              "Man of the Match: " + motm.name +
+              (motm.summary ? ". " + motm.summary : ""));
+          }
         }
       }
     }
