@@ -1460,6 +1460,54 @@ html.kb-open .sheet-wicket.wk-roomy .pick-chips{
 .tile-result{display:block;font-weight:800;color:var(--accent);
   margin-top:2px;overflow-wrap:anywhere}
 .view-more-btn{margin-top:12px}
+/* Live ticker (v2.61): when a match is in progress, a scrolling
+   ticker sits at the very top of home so anyone landing on the
+   site sees it first. Every live match is its own separated,
+   clickable message (teams + score + Watch live) linking to
+   that match's public live page; a diamond separator sits
+   between messages so two simultaneous matches never blur into
+   one line. The track holds two identical groups and slides
+   -50% for a seamless loop; it pauses on hover/focus/press so
+   the moving message can actually be tapped, and stands still
+   (wrapped, no duplicate) under prefers-reduced-motion. */
+.live-ticker{margin-top:16px;display:flex;align-items:stretch;
+  overflow:hidden;border-radius:999px;background:var(--text);
+  color:#ffffff;box-shadow:var(--shadow)}
+.live-ticker-label{flex-shrink:0;display:flex;align-items:center;
+  gap:7px;padding:0 14px;background:var(--live-text);color:#ffffff;
+  font-family:var(--font-display);font-weight:900;font-size:13px;
+  letter-spacing:.08em}
+.live-ticker-dot{width:9px;height:9px;border-radius:999px;
+  background:#ffffff;animation:live-ticker-pulse 1.6s ease-in-out infinite}
+@keyframes live-ticker-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.live-ticker-viewport{flex:1;min-width:0;overflow:hidden;
+  display:flex;align-items:center}
+.live-ticker-track{display:flex;width:max-content;
+  animation-name:live-ticker-scroll;animation-timing-function:linear;
+  animation-iteration-count:infinite;will-change:transform}
+.live-ticker:hover .live-ticker-track,
+.live-ticker:focus-within .live-ticker-track,
+.live-ticker:active .live-ticker-track{animation-play-state:paused}
+@keyframes live-ticker-scroll{
+  from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.live-ticker-group{display:flex;align-items:center}
+.live-ticker-item{display:inline-flex;align-items:center;gap:9px;
+  min-height:48px;padding:10px 16px;color:#ffffff;
+  text-decoration:none;white-space:nowrap;font-size:15px}
+.live-ticker-item:focus-visible{outline:3px solid #9ec9f5;
+  outline-offset:-3px;border-radius:999px}
+.live-ticker-teams{font-family:var(--font-display);font-weight:800}
+.live-ticker-score{opacity:.88;font-weight:600}
+.live-ticker-watch{color:#9ec9f5;font-weight:800;white-space:nowrap}
+.live-ticker-sep{color:#5b8fd6;font-size:11px;flex-shrink:0}
+@media (prefers-reduced-motion:reduce){
+  .live-ticker{border-radius:22px}
+  .live-ticker-dot{animation:none}
+  .live-ticker-track{animation:none;width:auto;flex-wrap:wrap}
+  .live-ticker-group{flex-wrap:wrap}
+  .live-ticker-group[aria-hidden="true"]{display:none}
+  .live-ticker-item{white-space:normal}
+}
 .sheet-back.menu-back{align-items:stretch;justify-content:flex-end}
 .sheet.menu-drawer{width:min(440px,94vw);max-width:440px;
   height:var(--vv-height,100dvh);max-height:var(--vv-height,100dvh);
@@ -1759,7 +1807,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.60";
+var APP_VERSION = "v2.61";
 var APP_VERSION_DATE = "Dec 17, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -13956,6 +14004,112 @@ function allMatchesHtml() {
   }
   return h + "</section>";
 }
+/* ------------------------------------------- live ticker (v2.61)
+   Anyone landing on home while a match is in progress gets a
+   scrolling ticker at the very top: one separated, clickable
+   message per live match (teams + current score), each linking
+   straight to that match's public live page
+   (live.html?m=<matchId>), so a visitor can tap and watch
+   without hunting through the match list. Two matches running
+   at once are two messages, diamond-separated, never merged
+   into one line. A match only counts as live while it is
+   unfinished AND its directory line was updated within the
+   last 12 hours — an abandoned in-progress match from a
+   previous day must not ticker as LIVE forever; scoring again
+   refreshes its line and brings it back. While home stays
+   open the shared directory is re-read every minute (the
+   scorer refreshes its line about that often), so a match
+   starting, scoring or finishing appears / updates / drops
+   off the ticker without a reload. */
+var LIVE_TICKER_FRESH_MS = 12 * 60 * 60 * 1000;
+function liveTickerEntries() {
+  var now = Date.now();
+  return allMatchesEntries().filter(function (entry) {
+    if (entry.phase === "finished") return false;
+    var updated = Date.parse(entry.updatedAt || "");
+    if (!isNaN(updated)) {
+      return now - updated <= LIVE_TICKER_FRESH_MS;
+    }
+    /* No usable timestamp: only today's match counts as live. */
+    return !!entry.date &&
+      entry.date === new Date(now).toISOString().slice(0, 10);
+  });
+}
+function liveTickerHtml() {
+  var entries = liveTickerEntries();
+  if (!entries.length) return "";
+  var totalChars = 0;
+  var group = function (duplicate) {
+    return '<div class="live-ticker-group"' +
+      (duplicate ? ' aria-hidden="true"' : "") + ">" +
+      entries.map(function (entry) {
+        var teams = (entry.teamA || "Team A") + " vs " +
+          (entry.teamB || "Team B");
+        var score = (entry.summary || "").trim() ||
+          (entry.phase === "inningsBreak"
+            ? "Innings break" : "Match in progress");
+        if (!duplicate) {
+          totalChars += teams.length + score.length + 12;
+        }
+        var href = siteBaseUrl() + "live.html?m=" +
+          entry.matchId + envQuerySuffix("&");
+        return '<a class="live-ticker-item" href="' + esc(href) +
+          '"' + (duplicate ? ' tabindex="-1"' : "") +
+          ' aria-label="Watch live: ' + esc(teams) + ", " +
+          esc(score) + '">' +
+          '<span class="live-ticker-teams">' + esc(teams) +
+          '</span><span class="live-ticker-score tnum">' +
+          esc(score) + '</span>' +
+          '<span class="live-ticker-watch">Watch live \u203a</span></a>' +
+          '<span class="live-ticker-sep" aria-hidden="true">\u25c6</span>';
+      }).join("") + "</div>";
+  };
+  var items = group(false);
+  /* Slow enough to read and tap (~45px/s at ticker type size);
+     longer / more matches simply take longer per loop. */
+  var seconds = Math.max(16, Math.min(120,
+    Math.round(totalChars / 6)));
+  return '<nav class="live-ticker" aria-label="Live match' +
+    (entries.length === 1 ? "" : "es") + " (" + entries.length +
+    ') \u2014 tap a match to watch it live">' +
+    '<span class="live-ticker-label">' +
+    '<span class="live-ticker-dot" aria-hidden="true"></span>LIVE</span>' +
+    '<div class="live-ticker-viewport">' +
+    '<div class="live-ticker-track" style="animation-duration:' +
+    seconds + 's">' + items + group(true) +
+    "</div></div></nav>";
+}
+var liveTickerPollInFlight = false;
+function pollLiveTicker() {
+  if (ui.view !== "home" || liveTickerPollInFlight ||
+      playerSync.loading ||
+      document.visibilityState !== "visible" ||
+      (ui.sheet && ui.sheet.kind !== "none")) return;
+  var active = document.activeElement;
+  if (active && active.getAttribute &&
+      active.getAttribute("data-field")) return;
+  liveTickerPollInFlight = true;
+  fetchSheetTab("_matches").then(function (res) {
+    liveTickerPollInFlight = false;
+    if (res.failed || !res.payload ||
+        !Array.isArray(res.payload.matches)) return;
+    var before = JSON.stringify(matchDirectory);
+    mergeMatchDirectory(res.payload.matches);
+    if (JSON.stringify(matchDirectory) === before) return;
+    saveLocal();
+    /* Re-render only home, and never over an open sheet/menu
+       or a field being typed in (Continue scoring PIN form). */
+    var nowActive = document.activeElement;
+    if (ui.view === "home" &&
+        (!ui.sheet || ui.sheet.kind === "none") &&
+        !(nowActive && nowActive.getAttribute &&
+          nowActive.getAttribute("data-field"))) {
+      render();
+    }
+  }).catch(function () { liveTickerPollInFlight = false; });
+}
+setInterval(pollLiveTicker, 60000);
+
 /** Open any shared match: fetch its published snapshot (full
  *  state), keep whichever copy has more balls, then open it —
  *  the lock check decides watching vs scoring. Falls back to
@@ -14467,6 +14621,10 @@ function homeHtml() {
      refresh/sync, sharing — lives in the hamburger menu
      (menuDrawerHtml), which keeps its own install entry too. */
   var h = '<main class="wrap home-wrap">';
+  /* Live ticker first (v2.61): a match in progress is the
+     first thing a visitor sees, above the hero. Empty string
+     when nothing is live, so home is unchanged then. */
+  h += liveTickerHtml();
   h += '<section class="pitch hero"><div class="hero-head">' +
     '<div class="hero-text"><h1>' + brandHomeHtml() + "</h1>" +
     "<p>Score ball-by-ball · share live · track stats.</p></div>" +
