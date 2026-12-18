@@ -742,7 +742,7 @@ td,th{overflow-wrap:anywhere}
   .home-wrap{max-width:1120px;display:grid;grid-template-columns:1fr 1fr;
     gap:16px;padding-top:16px;align-items:start}
   .home-wrap>*{margin-top:0 !important}
-  .home-wrap .hero,.home-wrap .new-match-card,.home-wrap .install-card,.home-wrap .install-home,.home-wrap .saved-card,.home-wrap .all-matches-card,.home-wrap .player-stats-card,
+  .home-wrap .live-ticker,.home-wrap .hero,.home-wrap .new-match-card,.home-wrap .install-card,.home-wrap .install-home,.home-wrap .saved-card,.home-wrap .all-matches-card,.home-wrap .player-stats-card,
   .home-wrap .backup-card,
   .home-wrap .notice,.home-wrap>p:last-child,.home-wrap .site-footer{grid-column:1/-1}
   .wiz-wrap{max-width:840px}
@@ -816,7 +816,7 @@ td,th{overflow-wrap:anywhere}
     grid-template-columns:1fr 1fr;
     grid-template-columns:calc(var(--seg0w) - var(--gutter)) 1fr;
     column-gap:calc(max(var(--hinge),0px) + var(--gutter))}
-  .home-wrap .hero,.home-wrap .new-match-card,.home-wrap .install-card,
+  .home-wrap .live-ticker,.home-wrap .hero,.home-wrap .new-match-card,.home-wrap .install-card,
   .home-wrap .install-home,
   .home-wrap .notice,.home-wrap>p:last-child{grid-column:auto}
   .wiz-wrap{max-width:var(--seg0w);margin-left:0;margin-right:auto}
@@ -1466,13 +1466,18 @@ html.kb-open .sheet-wicket.wk-roomy .pick-chips{
    clickable message (teams + score + Watch live) linking to
    that match's public live page; a diamond separator sits
    between messages so two simultaneous matches never blur into
-   one line. The track holds two identical groups and slides
+   one line. Full width in every orientation (v2.62): it spans
+   both columns of the wide home grid like the hero, so in
+   landscape/desktop it stretches with the page instead of
+   sitting in one half; only foldable book posture keeps it in
+   one segment, clear of the hinge. The track holds two
+   identical groups and slides
    -50% for a seamless loop; it pauses on hover/focus/press so
    the moving message can actually be tapped, and stands still
    (wrapped, no duplicate) under prefers-reduced-motion. */
-.live-ticker{margin-top:16px;display:flex;align-items:stretch;
-  overflow:hidden;border-radius:999px;background:var(--text);
-  color:#ffffff;box-shadow:var(--shadow)}
+.live-ticker{margin-top:16px;width:100%;min-width:0;display:flex;
+  align-items:stretch;overflow:hidden;border-radius:999px;
+  background:var(--text);color:#ffffff;box-shadow:var(--shadow)}
 .live-ticker-label{flex-shrink:0;display:flex;align-items:center;
   gap:7px;padding:0 14px;background:var(--live-text);color:#ffffff;
   font-family:var(--font-display);font-weight:900;font-size:13px;
@@ -1807,7 +1812,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.61";
+var APP_VERSION = "v2.62";
 var APP_VERSION_DATE = "Dec 17, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
