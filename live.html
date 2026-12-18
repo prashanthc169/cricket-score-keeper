@@ -296,6 +296,40 @@
     background:rgba(11,99,229,.13);border:1px solid rgba(11,99,229,.4);
   }
   .need b{color:var(--accent)}
+  /* Live ticker along the bottom edge of the score tile: last
+     wicket, current partnership, milestones and (in a chase) the
+     required rate, scrolling horizontally on a navy strip flush
+     with the card's bottom corners. The strip is duplicated and
+     looped by -50% for a seamless scroll; the script gives it a
+     negative animation-delay from the clock so the 10-second
+     re-renders never restart it. Hover pauses it; reduced-motion
+     shows it as one static, wrapped line. */
+  .hero-ticker{
+    grid-column:1/-1;
+    margin:14px calc(-1 * clamp(14px,3vw,20px)) -16px;
+    padding:10px 0;overflow:hidden;white-space:nowrap;
+    background:linear-gradient(90deg,#0a2a5e,#0d3d82 50%,#0a2a5e);
+    border-top:1px solid rgba(11,99,229,.5);
+    border-radius:0 0 24px 24px;
+    -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);
+    mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);
+  }
+  .hero-ticker-track{display:inline-flex;width:max-content;animation:hero-ticker-scroll 36s linear infinite;will-change:transform}
+  .hero-ticker:hover .hero-ticker-track{animation-play-state:paused}
+  .hero-ticker-copy{display:inline-block;padding-right:8px;font-size:14px;color:#ffffff;font-variant-numeric:tabular-nums}
+  .hero-ticker-copy .ht-label{
+    font-weight:850;font-size:11.5px;letter-spacing:.09em;text-transform:uppercase;
+    color:#8fc0ff;margin-right:7px;
+  }
+  .hero-ticker-copy .ht-sep{color:#5b8fd6;margin:0 16px}
+  .hero-ticker-copy b{font-weight:850}
+  @keyframes hero-ticker-scroll{to{transform:translateX(-50%)}}
+  @media (prefers-reduced-motion:reduce){
+    .hero-ticker{white-space:normal;-webkit-mask-image:none;mask-image:none;padding:10px 14px}
+    .hero-ticker-track{animation:none;width:auto}
+    .hero-ticker-copy{white-space:normal;line-height:1.55}
+    .hero-ticker-copy.copy2{display:none}
+  }
   /* DLS panel: revised target + live par score after an overs cut */
   .dls{
     margin-top:12px;padding:13px 14px;border-radius:14px;
@@ -1538,6 +1572,7 @@
     .pill.error{background:#3a1712;border-color:#7a2d22;color:#ffb4a6}
     .pill.error .dot{background:#ff6b5e}
     .hero{background:var(--panel2)}
+    .hero-ticker{background:linear-gradient(90deg,#081c3d,#0d2f66 50%,#081c3d)}
     .freehit{background:#c81e1e;color:#ffffff}
     .dls-head,.dls-tile .dls-k{color:#4cc3e6}
     .dls-sub.ahead{color:#6db0ff}
@@ -1753,8 +1788,8 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.42";
-  var APP_VERSION_DATE = "Dec 16, 2026";
+  var APP_VERSION = "v1.43";
+  var APP_VERSION_DATE = "Dec 17, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
   /* The one uniform logo, embedded in the page itself: the approved
@@ -5984,8 +6019,7 @@
   /* Milestone watch: approaching 25/50/100, one wicket from a
      3-/5-wicket haul, a stand closing on 50/100 — and a celebration
      line for one just reached. */
-  function milestoneSection(cur, atCrease, bowlers, finished) {
-    if (finished) return "";
+  function milestoneLines(cur, atCrease, bowlers) {
     var lines = [];
     var marks = [[25, "25"], [50, "fifty"], [100, "century"]];
     atCrease.forEach(function (b) {
@@ -6035,11 +6069,174 @@
         }
       });
     }
+    return lines;
+  }
+  function milestoneSection(cur, atCrease, bowlers, finished) {
+    if (finished) return "";
+    var lines = milestoneLines(cur, atCrease, bowlers);
     if (!lines.length) return "";
     return '<section class="milestones" aria-label="Milestone watch">' +
       "<h2>⭐ Milestone watch</h2><ul>" +
       lines.map(function (l) { return "<li>" + l + "</li>"; }).join("") +
       "</ul></section>";
+  }
+
+  /* Live ticker for the bottom of the score tile: last wicket,
+     current partnership, milestones and — in a chase — the
+     required rate, scrolling horizontally. Each item is only
+     included when it applies (no required rate in the 1st
+     innings, no partnership before a ball is bowled); when no
+     milestone is in reach yet, the nearest one still shows so
+     the strip always carries all four. The copy is duplicated
+     and looped by -50%, with a clock-based negative delay so
+     re-renders on each poll keep the scroll continuous. */
+  function heroTicker(d, cur, atCrease, bowlers, finished, effTarget, ballsLeft) {
+    var items = []; // {label, html, text}
+    var balls = num(cur.balls);
+
+    /* Last wicket, from the fall of wickets. */
+    var fow = arr(cur.fallOfWickets).map(obj)
+      .filter(function (f) { return f.name || f.score != null; })
+      .sort(function (a, b) { return num(a.wicket) - num(b.wicket); });
+    if (fow.length) {
+      var last = fow[fow.length - 1];
+      var outBat = arr(cur.batsmen).map(obj).filter(function (b) {
+        return String(b.name || "") === String(last.name || "");
+      })[0];
+      var fig = outBat ? " " + num(outBat.runs) + " (" + num(outBat.balls) + ")" : "";
+      var dismissal = outBat && outBat.dismissal && outBat.dismissal !== "out"
+        ? String(outBat.dismissal) : "";
+      var atScore = num(last.wicket) + "-" + num(last.score) +
+        (last.over ? " (" + last.over + " ov)" : "");
+      items.push({
+        label: "Last wicket",
+        html: playerNameHtml(last.name, outBat) + esc(fig) +
+          (dismissal ? " — " + shortenNamesInHtml(dismissal) : "") +
+          " · " + esc(atScore),
+        text: String(last.name || "") + fig +
+          (dismissal ? " — " + dismissal : "") + " · " + atScore
+      });
+    } else if (balls > 0) {
+      items.push({ label: "Last wicket", html: "none yet — openers still together",
+        text: "none yet — openers still together" });
+    }
+
+    /* Current partnership. */
+    var atNames = atCrease.map(function (b) { return String(b.name || ""); })
+      .filter(Boolean);
+    var stands = balls > 0 ? partnershipsFor(cur, atNames) : [];
+    var current = stands.filter(function (s) { return s.current; })[0] ||
+      stands[stands.length - 1];
+    /* A finished innings only ended unbroken if both batters are
+       still there; bowled out, the derived "current" stand is a
+       phantom 0 after the last wicket, so show the real final
+       partnership instead and never call it unbroken. */
+    var unbroken = !!(current && current.current &&
+      (!finished || atCrease.length >= 2));
+    if (finished && !unbroken && current && current.current &&
+        current.runs === 0 && !current.balls && stands.length > 1) {
+      current = stands[stands.length - 2];
+    }
+    if (current) {
+      var standFig = current.runs + (finished ? "" : "*") +
+        (current.balls != null ? " off " + current.balls + " balls" : "") +
+        (current.balls > 0
+          ? " · RR " + fmt2(current.runs / (current.balls / 6)) : "") +
+        (finished ? (unbroken ? " · unbroken" : " · final partnership") : "");
+      items.push({
+        label: "Partnership",
+        html: "<b>" + esc(standFig) + "</b>" +
+          (current.players.length
+            ? " · " + joinPlayerNames(current.players) : ""),
+        text: standFig + (current.players.length
+          ? " · " + current.players.join(" & ") : "")
+      });
+    }
+
+    /* Milestones: the milestone-watch lines (reached ones only
+       once the match is finished), else the nearest one ahead. */
+    var mLines = milestoneLines(cur, atCrease, bowlers);
+    if (finished) {
+      mLines = mLines.filter(function (l) { return l.indexOf("🎉") === 0; });
+    }
+    mLines.forEach(function (l) {
+      items.push({
+        label: "Milestone",
+        html: l.replace(/^[🏏🎯🎉🤝]\s*/u, ""),
+        text: l.replace(/^[🏏🎯🎉🤝]\s*/u, "")
+          .replace(/<span class="pname-short">[^<]*<\/span>/g, "")
+          .replace(/<[^>]+>/g, "")
+      });
+    });
+    if (!mLines.length && !finished && balls > 0) {
+      var nearest = null;
+      atCrease.forEach(function (b) {
+        var runs = num(b.runs), name = String(b.name || "");
+        if (!name) return;
+        [25, 50, 100].forEach(function (mark) {
+          var need = mark - runs;
+          if (need > 0 && (!nearest || need < nearest.need)) {
+            nearest = { need: need,
+              html: playerNameHtml(name, b) + " needs <b>" + need + "</b> for " +
+                (mark === 25 ? "25" : mark === 50 ? "a fifty" : "a century") +
+                " (" + runs + " off " + num(b.balls) + "b)",
+              text: name + " needs " + need + " for " +
+                (mark === 25 ? "25" : mark === 50 ? "a fifty" : "a century") +
+                " (" + runs + " off " + num(b.balls) + "b)" };
+          }
+        });
+      });
+      if (current && current.runs > 0) {
+        [50, 100].forEach(function (mark) {
+          var need = mark - current.runs;
+          if (need > 0 && (!nearest || need < nearest.need)) {
+            nearest = { need: need,
+              html: "this partnership needs <b>" + need + "</b> for a " +
+                mark + "-run stand (" + current.runs + ")",
+              text: "this partnership needs " + need + " for a " +
+                mark + "-run stand (" + current.runs + ")" };
+          }
+        });
+      }
+      if (nearest) {
+        items.push({ label: "Milestone", html: nearest.html, text: nearest.text });
+      }
+    }
+
+    /* Required rate — chase only, DLS-aware via effTarget. */
+    if (!finished && effTarget != null && num(d.currentInnings) >= 2 &&
+        ballsLeft != null && ballsLeft > 0) {
+      var runsNeeded = Math.max(0, effTarget - num(cur.runs));
+      if (runsNeeded > 0) {
+        var req = fmt2(runsNeeded / (ballsLeft / 6));
+        var needText = "need " + runsNeeded +
+          (runsNeeded === 1 ? " run" : " runs") + " off " + ballsLeft +
+          (ballsLeft === 1 ? " ball" : " balls");
+        items.push({
+          label: "Required rate",
+          html: "<b>" + req + "</b> · " + esc(needText),
+          text: req + " · " + needText
+        });
+      }
+    }
+
+    if (!items.length) return "";
+    var copy = items.map(function (it) {
+      return '<span class="ht-label">' + esc(it.label) + "</span>" + it.html;
+    }).join('<span class="ht-sep">•</span>') + '<span class="ht-sep">•</span>';
+    var plain = items.map(function (it) {
+      return it.label + ": " + it.text;
+    }).join(". ");
+    /* Slower for longer strips, so the scroll stays readable. */
+    var duration = Math.round(Math.min(48, Math.max(24, plain.length * 0.16)));
+    var delay = -((Date.now() / 1000) % duration).toFixed(2);
+    return '<div class="hero-ticker" role="marquee" aria-label="' +
+      esc(plain) + '">' +
+      '<div class="hero-ticker-track" aria-hidden="true" style="animation-duration:' +
+      duration + "s;animation-delay:" + delay + 's">' +
+      '<span class="hero-ticker-copy">' + copy + "</span>" +
+      '<span class="hero-ticker-copy copy2">' + copy + "</span>" +
+      "</div></div>";
   }
 
   /* Boundary meter: total 4s and 6s for the match, split by
@@ -6615,7 +6812,9 @@
       '<span class="overs">(' + esc(oversText(cur)) + (effAlloc ? " / " + effAlloc : "") + " ov)</span></div>" +
       '<div class="rates">' + rates + "</div>" +
       heroCrease +
-      dlsPanel(dls, d, match, cur, finished) + need + "</section>";
+      dlsPanel(dls, d, match, cur, finished) + need +
+      heroTicker(d, cur, atCrease, bowlers, finished, effTarget, ballsLeftNow) +
+      "</section>";
 
     var result = finished && d.result
       ? '<div class="result-banner">' + esc(d.result) + "</div>" : "";
