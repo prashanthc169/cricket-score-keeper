@@ -902,7 +902,8 @@ td,th{overflow-wrap:anywhere}
 /* The short/full spans must not inherit the smaller "team" span
    styling inside the Man-of-the-Match name. */
 .motm .name .pname span{font-size:inherit;font-weight:inherit;opacity:1}
-/* First / last name fields side by side (registration, admin add). */
+/* First / last name fields side by side (registration, admin
+   add, admin rename v2.66). */
 .name-row{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
 @media (max-width:360px){.name-row{grid-template-columns:1fr}}
 .scorebug .bat.on .nm{color:var(--sky)}
@@ -1826,7 +1827,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.65";
+var APP_VERSION = "v2.66";
 var APP_VERSION_DATE = "Dec 18, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -5565,7 +5566,10 @@ var ui = {
   newPlayerFirst: "",
   newPlayerLast: "",
   newPlayerNickname: "",
-  renamePlayerName: "",
+  renamePlayerFirst: "", // admin rename fields (v2.66)
+  renamePlayerLast: "",
+  renamePlayerNickname: "",
+  renamePlayerKey: "",   // player key the rename fields were seeded for
   mergeConfirmId: "",
   deletePlayerConfirm: false,
   playersStatus: "",
@@ -11368,11 +11372,59 @@ function addRegisteredPlayer(name, nickname, battingStyle,
   flushSyncQueue();
   return { player: player };
 }
-function renameRegisteredPlayer(id, newName) {
+/** Another player who already owns a nickname: it is their
+    registered nickname, or it resolves to them as their name /
+    an old name / nickname alias. Null when the nickname is free
+    (or already this player's own). */
+function nicknameOwner(nickname, excludeId) {
+  var key = playerKey(nickname || "");
+  if (!key) return null;
+  for (var i = 0; i < playerRegistry.length; i++) {
+    var other = playerRegistry[i];
+    if (other.id !== excludeId &&
+        playerKey(other.nickname || "") === key) return other;
+  }
+  var found = findRegistered(nickname);
+  return found && found.id !== excludeId ? found : null;
+}
+/** Admin rename (v2.66): first + last name (the full name is
+    the two joined, each part kept as typed so a multi-word
+    first or last name survives) plus an optional nickname —
+    blank clears it. Same player id, so stats/history/archives
+    stay attached; the old name (and old nickname) stay as
+    aliases that still find them. A changed full name may not
+    turn one player into a look-alike of another (merge or
+    distinguish instead), but a nickname-only / split-only edit
+    is never blocked by a look-alike who already exists
+    (Chaithanya / Chaithnya stay separate): only a nickname
+    another player already owns is refused. */
+function renameRegisteredPlayer(id, newName, opts) {
+  opts = opts || {};
   var player = registeredById(id);
-  var clean = normPlayerName(newName);
   if (!player) return "That player is no longer registered.";
+  var hasParts = opts.firstName !== undefined ||
+    opts.lastName !== undefined;
+  var first = normPlayerName(opts.firstName || "");
+  var last = normPlayerName(opts.lastName || "");
+  if (hasParts && (!first || !last)) {
+    return "Enter the player's first and last name.";
+  }
+  var clean = hasParts
+    ? normPlayerName(first + " " + last)
+    : normPlayerName(newName);
   if (clean.length < 2) return "Enter the player's full name.";
+  var hasNickname = opts.nickname !== undefined;
+  var nick = hasNickname ? normPlayerName(opts.nickname || "") : "";
+  /* A nickname that is just the full name again is no nickname. */
+  if (nick && playerKey(nick) === playerKey(clean)) nick = "";
+  if (nick) {
+    var owner = nicknameOwner(nick, player.id);
+    if (owner) {
+      return "The nickname \u201c" + nick + "\u201d is already " +
+        "used by " + owner.name + " — change the nickname " +
+        "to distinguish this player, or leave it blank.";
+    }
+  }
   if (playerKey(clean) !== playerKey(player.name)) {
     /* A rename may not turn one player into a look-alike of
        another: suggest Merge, or a distinguishing name. */
@@ -11384,12 +11436,27 @@ function renameRegisteredPlayer(id, newName) {
         "person, or change the name to distinguish them. " +
         "No duplicate was created.";
     }
-    playerAliases[playerKey(player.name)] = player.id;
+    /* Old name still finds them — unless it is another player's
+       name or nickname, whose alias must not be stolen. */
+    var oldKey = playerKey(player.name);
+    var oldTaken = playerRegistry.some(function (other) {
+      return other.id !== player.id &&
+        (playerKey(other.name) === oldKey ||
+         playerKey(other.nickname || "") === oldKey);
+    });
+    if (!oldTaken) playerAliases[oldKey] = player.id;
   }
   player.name = clean;
-  player.firstName = firstWordOf(clean);
-  player.lastName =
-    normPlayerName(clean.slice(firstWordOf(clean).length));
+  player.firstName = hasParts ? first : firstWordOf(clean);
+  player.lastName = hasParts ? last
+    : normPlayerName(clean.slice(firstWordOf(clean).length));
+  if (hasNickname) {
+    player.nickname = nick;
+    if (nick) playerAliases[playerKey(nick)] = player.id;
+  }
+  if (playerAliases[playerKey(clean)] === player.id) {
+    delete playerAliases[playerKey(clean)];
+  }
   player.updatedAt = new Date().toISOString();
   playerRegistry.sort(function (a, b) {
     return a.name.localeCompare(b.name);
@@ -11880,32 +11947,88 @@ function fmtArchiveDate(archive) {
     day: "numeric", month: "short", year: "numeric",
   });
 }
+/** Seed the admin rename fields (v2.66) from a registered
+    player, or from an archive-only name split into first +
+    rest. Registered first/last/nickname win; older records
+    without them split the full name. renamePlayerKey records
+    whose fields these are, so a re-render never overwrites
+    what the admin is typing, and opening another player (or
+    reloading onto a player page) re-seeds from that player. */
+function seedRenameFields(player, fallbackName, key) {
+  var name = normPlayerName(player ? player.name
+    : (fallbackName || ""));
+  var first = player ? normPlayerName(player.firstName || "") : "";
+  var last = player ? normPlayerName(player.lastName || "") : "";
+  if (!first) {
+    first = firstWordOf(name);
+    if (!last) {
+      last = normPlayerName(name.slice(first.length));
+    }
+  } else if (!last &&
+      playerKey(name).indexOf(playerKey(first) + " ") === 0) {
+    last = normPlayerName(name.slice(first.length));
+  }
+  var nick = player ? normPlayerName(player.nickname || "") : "";
+  ui.renamePlayerFirst = first;
+  ui.renamePlayerLast = last;
+  ui.renamePlayerNickname =
+    nick && playerKey(nick) !== playerKey(name) ? nick : "";
+  ui.renamePlayerKey = key ||
+    (player ? player.id : "name:" + playerKey(name));
+}
 /** Admin rename box, shown right under the stats tile on a
     player's page (v2.64) so updating a name is findable from
     Player stats — via the ✏️ Rename pill in the list or the
-    pencil beside the name. Registered player: same id, so
-    every stat/history/archive stays attached and the old name
-    becomes an alias. Archive-only name: registers the
-    corrected name with the old name as its alias, so past
-    matches resolve to it and stats are preserved. */
+    pencil beside the name. First name, last name and nickname
+    fields (v2.66), prefilled with the player's current values,
+    the same fields as registration / admin add. Registered
+    player: same id, so every stat/history/archive stays
+    attached and the old name becomes an alias. Archive-only
+    name: registers the corrected name with the old name as its
+    alias, so past matches resolve to it and stats are
+    preserved. */
 function renamePlayerCardHtml(c) {
   if (!isAdminUnlocked()) return "";
   var p = c.player;
-  var value = ui.renamePlayerName || c.name;
+  if (ui.renamePlayerKey !== c.key) {
+    seedRenameFields(p, c.name, c.key);
+  }
+  var fieldAttrs = 'autocomplete="off" autocorrect="off" ' +
+    'autocapitalize="words" spellcheck="false" ' +
+    'data-lpignore="true" data-1p-ignore="true"';
   return '<section class="card" id="rename-player-card" ' +
     'style="margin-top:14px;padding-top:14px;padding-bottom:16px">' +
-    '<h2 style="font-size:17px">✏️ Update player name</h2>' +
-    '<p class="small dim">Admin only. Renaming keeps all ' +
-    "stats, match history and archives with this player, and " +
-    "the old name still finds them.</p>" +
-    '<label class="small" for="rename-player" ' +
-    'style="font-weight:600">Player name</label>' +
-    '<input type="text" class="text-input" id="rename-player" ' +
-    'name="player-x-rename" data-field="renamePlayerName" value="' +
-    esc(value) + '" autocomplete="off" autocorrect="off" ' +
-    'autocapitalize="words" spellcheck="false" ' +
-    'enterkeyhint="done" data-lpignore="true" ' +
-    'data-1p-ignore="true">' +
+    '<h2 style="font-size:17px">\u270f\ufe0f Update player name</h2>' +
+    '<p class="small dim">Admin only. First + last name is ' +
+    "the full name; the nickname is the short name shown " +
+    "where space is tight. Saving keeps all stats, match " +
+    "history and archives with this player, and the old " +
+    "name still finds them.</p>" +
+    '<div class="name-row">' +
+    '<div class="name-field">' +
+    '<label for="rename-player-first">First name *</label>' +
+    '<input type="text" class="text-input" ' +
+    'id="rename-player-first" name="player-x-rename-first" ' +
+    'data-field="renamePlayerFirst" value="' +
+    esc(ui.renamePlayerFirst || "") +
+    '" placeholder="e.g. Prashanth" enterkeyhint="next" ' +
+    fieldAttrs + '></div>' +
+    '<div class="name-field">' +
+    '<label for="rename-player-last">Last name *</label>' +
+    '<input type="text" class="text-input" ' +
+    'id="rename-player-last" name="player-x-rename-last" ' +
+    'data-field="renamePlayerLast" value="' +
+    esc(ui.renamePlayerLast || "") +
+    '" placeholder="e.g. Kumar" enterkeyhint="next" ' +
+    fieldAttrs + '></div></div>' +
+    '<div class="name-field">' +
+    '<label for="rename-player-nick">Nickname (optional)</label>' +
+    '<input type="text" class="text-input" ' +
+    'id="rename-player-nick" name="player-x-rename-nick" ' +
+    'data-field="renamePlayerNickname" value="' +
+    esc(ui.renamePlayerNickname || "") +
+    '" placeholder="What the group calls them" ' +
+    'enterkeyhint="done" ' + fieldAttrs + '></div>' +
     '<button type="button" class="btn btn-accent btn-block" ' +
     'style="margin-top:10px" data-act="' +
     (p ? "player-rename" : "player-rename-archive") + '" ' +
@@ -11923,7 +12046,7 @@ function renamePlayerCardHtml(c) {
     somewhere useful). */
 function focusRenameBox() {
   setTimeout(function () {
-    var input = document.getElementById("rename-player");
+    var input = document.getElementById("rename-player-first");
     var card = document.getElementById("rename-player-card");
     var target = input || card;
     if (!target) return;
@@ -20162,7 +20285,7 @@ document.addEventListener("click", function (e) {
         if (ui.playerDetailId ===
             "name:" + playerKey(submitItem.name)) {
           ui.playerDetailId = changeResult.player.id;
-          ui.renamePlayerName = changeResult.player.name;
+          seedRenameFields(changeResult.player);
         }
       }
       saveLocal();
@@ -20205,7 +20328,7 @@ document.addEventListener("click", function (e) {
         if (ui.playerDetailId ===
             "name:" + playerKey(claimItem.name)) {
           ui.playerDetailId = claimResult.player.id;
-          ui.renamePlayerName = claimResult.player.name;
+          seedRenameFields(claimResult.player);
         }
       }
       saveLocal();
@@ -20217,8 +20340,8 @@ document.addEventListener("click", function (e) {
     case "player-rename-open": {
       ui.playerDetailId = el.getAttribute("data-id") || "";
       var opened = registeredById(ui.playerDetailId);
-      ui.renamePlayerName = opened ? opened.name
-        : (el.getAttribute("data-name") || "");
+      seedRenameFields(opened,
+        el.getAttribute("data-name") || "", ui.playerDetailId);
       ui.mergeConfirmId = "";
       ui.deletePlayerConfirm = false;
       ui.playersStatus = "";
@@ -20229,13 +20352,15 @@ document.addEventListener("click", function (e) {
       break;
     }
     case "player-rename-focus":
-      if (!ui.renamePlayerName) {
-        ui.renamePlayerName = el.getAttribute("data-name") || "";
+      if (ui.renamePlayerKey !== ui.playerDetailId) {
+        seedRenameFields(registeredById(ui.playerDetailId),
+          el.getAttribute("data-name") || "", ui.playerDetailId);
       }
       focusRenameBox();
       break;
     case "player-back":
       ui.playerDetailId = ""; ui.mergeConfirmId = "";
+      ui.renamePlayerKey = "";
       ui.deletePlayerConfirm = false;
       ui.playerShareStatus = ""; render(); break;
     case "player-share-card": {
@@ -20257,7 +20382,7 @@ document.addEventListener("click", function (e) {
       var nowReg = findRegistered(regName);
       if (nowReg) {
         ui.playerDetailId = nowReg.id;
-        ui.renamePlayerName = nowReg.name;
+        seedRenameFields(nowReg);
       }
       render(); break;
     }
@@ -20266,14 +20391,27 @@ document.addEventListener("click", function (e) {
         ui.playersStatus = "🔐 Unlock admin to save players.";
         render(); break;
       }
+      var renameFirst = normPlayerName(fieldDomValue(
+        "renamePlayerFirst", ui.renamePlayerFirst || ""));
+      var renameLast = normPlayerName(fieldDomValue(
+        "renamePlayerLast", ui.renamePlayerLast || ""));
+      var renameNick = normPlayerName(fieldDomValue(
+        "renamePlayerNickname", ui.renamePlayerNickname || ""));
+      if (!renameFirst || !renameLast) {
+        ui.playersStatus =
+          "Enter the player's first and last name.";
+        render(); break;
+      }
       var renameErr = renameRegisteredPlayer(
         el.getAttribute("data-id"),
-        fieldDomValue("renamePlayerName", ui.renamePlayerName));
+        renameFirst + " " + renameLast,
+        { firstName: renameFirst, lastName: renameLast,
+          nickname: renameNick });
       ui.playersStatus = renameErr ||
         "✓ Name saved — stats stay with this player.";
       if (!renameErr) {
         var renamed = registeredById(el.getAttribute("data-id"));
-        if (renamed) ui.renamePlayerName = renamed.name;
+        if (renamed) seedRenameFields(renamed);
       }
       render(); break;
     }
@@ -20286,10 +20424,30 @@ document.addEventListener("click", function (e) {
         render(); break;
       }
       var oldArchiveName = el.getAttribute("data-name") || "";
-      var newArchiveName = normPlayerName(fieldDomValue(
-        "renamePlayerName", ui.renamePlayerName));
-      if (newArchiveName.length < 2) {
-        ui.playersStatus = "Enter the player's full name.";
+      var archiveFirst = normPlayerName(fieldDomValue(
+        "renamePlayerFirst", ui.renamePlayerFirst || ""));
+      var archiveLast = normPlayerName(fieldDomValue(
+        "renamePlayerLast", ui.renamePlayerLast || ""));
+      var archiveNick = normPlayerName(fieldDomValue(
+        "renamePlayerNickname", ui.renamePlayerNickname || ""));
+      if (!archiveFirst || !archiveLast) {
+        ui.playersStatus =
+          "Enter the player's first and last name.";
+        render(); break;
+      }
+      var newArchiveName = normPlayerName(
+        archiveFirst + " " + archiveLast);
+      if (archiveNick &&
+          playerKey(archiveNick) === playerKey(newArchiveName)) {
+        archiveNick = "";
+      }
+      var archiveNickOwner = archiveNick
+        ? nicknameOwner(archiveNick, "") : null;
+      if (archiveNickOwner) {
+        ui.playersStatus = "The nickname \u201c" + archiveNick +
+          "\u201d is already used by " + archiveNickOwner.name +
+          " — change the nickname to distinguish this " +
+          "player, or leave it blank.";
         render(); break;
       }
       if (playerKey(newArchiveName) ===
@@ -20297,23 +20455,40 @@ document.addEventListener("click", function (e) {
         ensureRegisteredPlayers([oldArchiveName]);
         var sameReg = findRegistered(oldArchiveName);
         if (sameReg) {
+          /* Registered under the same name: now save the
+             first/last split and nickname on that record. */
+          var sameErr = renameRegisteredPlayer(sameReg.id,
+            newArchiveName,
+            { firstName: archiveFirst, lastName: archiveLast,
+              nickname: archiveNick });
           ui.playerDetailId = sameReg.id;
-          ui.renamePlayerName = sameReg.name;
-          ui.playersStatus = "✓ Registered as " + sameReg.name +
+          seedRenameFields(sameReg);
+          ui.playersStatus = sameErr ||
+            "✓ Registered as " + sameReg.name +
             " — stats stay with this player.";
         }
         render(); break;
       }
+      /* Nickname is set on the new record below, not passed to
+         addRegisteredPlayer: its duplicate prompt would refuse
+         a nickname that is merely another player's first name,
+         while the exact-owner check above is the admin rule. */
       var archiveResult = addRegisteredPlayer(newArchiveName,
-        "", "", "", { aliasFrom: oldArchiveName });
+        "", "", "", { aliasFrom: oldArchiveName,
+          firstName: archiveFirst, lastName: archiveLast });
       if (archiveResult && archiveResult.player) {
+        archiveResult.player.nickname = archiveNick;
+        if (archiveNick) {
+          playerAliases[playerKey(archiveNick)] =
+            archiveResult.player.id;
+        }
         playerAliases[playerKey(oldArchiveName)] =
           archiveResult.player.id;
         queueSync("registry", "_players", null);
         saveLocal();
         flushSyncQueue();
         ui.playerDetailId = archiveResult.player.id;
-        ui.renamePlayerName = archiveResult.player.name;
+        seedRenameFields(archiveResult.player);
         ui.playersStatus = "✓ Name saved as " +
           archiveResult.player.name +
           " — stats stay with this player, and \u201c" +
@@ -20356,7 +20531,7 @@ document.addEventListener("click", function (e) {
       if (mergeSource && mergeTarget &&
           mergeRegisteredPlayers(mergeSource.id, mergeTarget.id)) {
         ui.playerDetailId = mergeTarget.id;
-        ui.renamePlayerName = mergeTarget.name;
+        seedRenameFields(mergeTarget);
         ui.playersStatus = "✓ " + mergeSource.name +
           " merged into " + mergeTarget.name +
           " — stats combined.";
