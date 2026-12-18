@@ -990,6 +990,35 @@
   .stand-row.current .stand-bar i{background:var(--blue)}
   .stand-row .stand-live{color:var(--accent);font-weight:850;font-size:11px;letter-spacing:.07em;text-transform:uppercase}
   .tracker-note{color:var(--muted);font-size:12.5px;margin-top:10px;line-height:1.45}
+  /* AI next-over prediction (Live tab): expected runs, wicket and
+     boundary chance for the rest of this over / the next over,
+     with the reasoning behind the numbers. */
+  .ai-pred{margin-top:12px;background:linear-gradient(160deg,rgba(11,99,229,.14),var(--panel2) 55%,rgba(11,99,229,.08));
+    border:1px solid rgba(11,99,229,.55);border-radius:var(--radius);padding:14px 16px;box-shadow:var(--shadow)}
+  .ai-pred-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .ai-pred-head h2{margin:0;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .ai-pred-head .ai-note{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+  .ai-verdict{margin-top:10px;font-size:clamp(19px,4.8vw,24px);font-weight:850;line-height:1.25;overflow-wrap:anywhere}
+  .ai-verdict .ai-sub{display:block;margin-top:3px;font-size:14px;font-weight:650;color:var(--muted)}
+  .ai-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px;align-items:stretch}
+  .ai-tile{display:flex;flex-direction:column;justify-content:center;background:var(--tile);
+    border:1px solid var(--line);border-radius:14px;padding:11px 8px;text-align:center;min-width:0}
+  .ai-tile b{display:block;font-size:clamp(26px,7.5vw,38px);line-height:1.05;font-weight:900;font-variant-numeric:tabular-nums}
+  .ai-tile .ai-k{display:block;margin-top:3px;font-size:10.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .ai-tile .ai-range{display:block;margin-top:4px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;line-height:1.35}
+  .ai-tile.wicket b{color:var(--red)}
+  .ai-tile.boundary b{color:var(--accent)}
+  .ai-bar{height:8px;border-radius:999px;background:rgba(10,42,94,.1);overflow:hidden;margin-top:9px}
+  .ai-bar i{display:block;height:100%;border-radius:999px;transition:width .8s ease}
+  .ai-tile.wicket .ai-bar i{background:linear-gradient(90deg,#f0735f,var(--red))}
+  .ai-tile.boundary .ai-bar i{background:linear-gradient(90deg,#2f83f0,var(--accent))}
+  @media (prefers-reduced-motion:reduce){.ai-bar i{transition:none}}
+  .ai-why{margin:12px 0 0;padding:0;list-style:none;display:grid;gap:7px}
+  .ai-why li{padding:9px 12px;border-radius:12px;background:rgba(10,42,94,.05);
+    border:1px solid var(--line);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+  .ai-why b{color:var(--accent);font-variant-numeric:tabular-nums}
+  .ai-foot{margin-top:10px;color:var(--muted);font-size:12.5px;line-height:1.45}
+  @media(max-width:420px){.ai-pred{padding:12px 13px}.ai-tiles{gap:6px}.ai-tile{padding:9px 4px}}
   .cmp-rows{margin-top:12px;display:grid;gap:8px}
   .cmp-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;
     padding:10px 12px;border-radius:12px;background:rgba(10,42,94,.05);border:1px solid var(--line)}
@@ -1626,9 +1655,10 @@
     .comm-more{background:rgba(125,179,245,.05)}
     .comm-more:hover{background:rgba(11,99,229,.18)}
     /* Meters, bars, tiles that tinted with navy in light mode */
-    .tracker-tile,.mini-cell,.impact,.a-stat,.cmp-row,.bnd-row,.wk-chip{
+    .tracker-tile,.mini-cell,.impact,.a-stat,.cmp-row,.bnd-row,.wk-chip,.ai-why li{
       background:rgba(125,179,245,.08);
     }
+    .ai-bar{background:rgba(125,179,245,.16)}
     .contrib-bar,.stand-bar,.bnd-meter{background:rgba(125,179,245,.14)}
     .mom-bar{background:rgba(125,179,245,.10)}
     .mom-bar .mom-fill.bowl{background:linear-gradient(90deg,#3d6aa8,#274b7d)}
@@ -1788,7 +1818,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.43";
+  var APP_VERSION = "v1.44";
   var APP_VERSION_DATE = "Dec 17, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -6016,6 +6046,240 @@
       "</div></section>";
   }
 
+  /* AI next-over prediction: expected runs, wicket chance and
+     boundary chance for the rest of the current over (or the next
+     over at an over break), modelled live from the innings and
+     recent run rates, the batters at the crease, the bowler,
+     wickets in hand, match phase and — in a chase — the required
+     rate. Every input is a published figure from this match; the
+     reasoning lines quote the numbers that drove the prediction.
+     Hidden once the match is finished or the innings is over. */
+  function nextOverPredictionSection(d, match, cur, curIdx, atCrease,
+      bowler, finished, effTarget, effAlloc, ballsLeft) {
+    if (finished) return "";
+    var balls = num(cur.balls), runs = num(cur.runs),
+      wickets = num(cur.wickets);
+    var maxWk = match.playersPerTeam
+      ? Math.max(1, num(match.playersPerTeam) - 1) : 10;
+    if (wickets >= maxWk) return "";
+    if (ballsLeft != null && ballsLeft <= 0) return "";
+    var inOver = balls % 6;
+    var n = inOver ? 6 - inOver : 6; // legal balls being predicted
+    if (ballsLeft != null) n = Math.min(n, ballsLeft);
+    if (n < 1) return "";
+    var overNo = Math.floor(balls / 6) + 1;
+    var scope = balls === 0 ? "Over 1 · first " + n + " balls"
+      : inOver ? "Rest of over " + overNo + " · " + n +
+          (n === 1 ? " ball" : " balls") + " left"
+      : "Over " + overNo + " · next " + n + " balls";
+    var batName = teamName(match, cur.battingTeam);
+    var wicketsInHand = maxWk - wickets;
+    var allocBalls = effAlloc ? effAlloc * 6 : 120;
+    var progress = clamp(balls / allocBalls, 0, 1);
+    var phase = progress >= 0.75 ? "death" : progress <= 0.3 ? "early" : "middle";
+    var freeHit = !!cur.freeHit;
+    var chasing = effTarget != null && num(d.currentInnings) >= 2;
+    var runsNeeded = chasing ? Math.max(0, effTarget - runs) : null;
+    if (chasing && runsNeeded === 0) return "";
+    var reqRR = chasing && ballsLeft > 0
+      ? runsNeeded / (ballsLeft / 6) : null;
+
+    /* --- expected runs: weighted blend of scoring rates --- */
+    var innRR = balls > 0 ? runs / (balls / 6) : null;
+    var recent = balls >= 6 ? momentumWindow(d, cur, curIdx) : null;
+    var recentRR = recent && recent.balls > 0
+      ? recent.runs / (recent.balls / 6) : null;
+    var batRuns = 0, batBalls = 0, batBounds = 0, minBatBalls = null;
+    atCrease.slice(0, 2).forEach(function (b) {
+      batRuns += num(b.runs); batBalls += num(b.balls);
+      batBounds += num(b.fours) + num(b.sixes);
+      if (minBatBalls == null || num(b.balls) < minBatBalls) {
+        minBatBalls = num(b.balls);
+      }
+    });
+    var newBatter = balls >= 12 && minBatBalls != null && minBatBalls <= 3;
+    var parts = [[7.2, 0.6]]; // typical scoring prior, fades as data grows
+    if (innRR != null && balls >= 6) parts.push([innRR, 1.2]);
+    if (recentRR != null) parts.push([recentRR, 1.6]);
+    if (batBalls >= 6) parts.push([batRuns / batBalls * 6, 0.9]);
+    if (bowler && num(bowler.balls) >= 6) {
+      /* Mid-over the bowler is known; at a break he cannot continue,
+         so his figures only hint at conditions. */
+      parts.push([num(bowler.runs) / num(bowler.balls) * 6,
+        inOver ? 0.9 : 0.25]);
+    }
+    var wSum = 0, rrSum = 0;
+    parts.forEach(function (p) { rrSum += p[0] * p[1]; wSum += p[1]; });
+    var predRR = rrSum / wSum;
+    if (phase === "death") predRR += 0.7;
+    else if (phase === "early") predRR += 0.3;
+    if (wicketsInHand >= 7) predRR += 0.3;
+    else if (wicketsInHand <= 2) predRR -= 0.9;
+    else if (wicketsInHand <= 3) predRR -= 0.6;
+    if (reqRR != null) {
+      if (reqRR >= predRR + 2) predRR += 0.5; // must attack
+      else if (reqRR < 4) predRR -= 0.5;      // can cruise
+    }
+    if (newBatter) predRR -= 0.4;
+    predRR = clamp(predRR, 2.5, 16.5);
+    var expected = predRR / 6 * n + (freeHit ? 0.8 : 0);
+    var expPer6 = expected / n * 6;
+    if (runsNeeded != null) expected = Math.min(expected, runsNeeded);
+    var spread = Math.max(1.5, Math.sqrt(n) * 1.7);
+    var rangeLo = Math.max(0, Math.floor(expected - spread));
+    var rangeHi = Math.ceil(expected + spread);
+    if (runsNeeded != null) rangeHi = Math.min(rangeHi, runsNeeded);
+    if (rangeHi < rangeLo) rangeHi = rangeLo;
+
+    /* --- wicket chance: per-ball rate, Bayesian-smoothed --- */
+    var pWk = (wickets + 1.35) / (balls + 30);
+    if (bowler && num(bowler.balls) >= 12) {
+      var bowlerPWk = (num(bowler.wickets) + 0.54) / (num(bowler.balls) + 12);
+      var bw = inOver ? 0.35 : 0.1;
+      pWk = pWk * (1 - bw) + bowlerPWk * bw;
+    }
+    if (recent) {
+      var recentPWk = (recent.wickets + 0.45) / (recent.balls + 10);
+      pWk = pWk * 0.75 + recentPWk * 0.25;
+    }
+    if (phase === "death") pWk *= 1.25;
+    else if (phase === "early") pWk *= 1.1;
+    if (reqRR != null && reqRR >= 10) pWk *= 1.3;
+    else if (reqRR != null && reqRR >= 8) pWk *= 1.15;
+    if (newBatter) pWk *= 1.35;
+    else if (minBatBalls != null && minBatBalls >= 20) pWk *= 0.85;
+    if (wicketsInHand <= 2) pWk *= 1.2; // tail exposed
+    pWk = clamp(pWk, 0.008, 0.2);
+    var wicketChance = freeHit
+      ? 1 - (1 - pWk * 0.15) * Math.pow(1 - pWk, n - 1)
+      : 1 - Math.pow(1 - pWk, n);
+    var wicketPct = Math.round(clamp(wicketChance * 100, 1, 92));
+    var wicketRisk = wicketPct >= 45 ? "High risk"
+      : wicketPct >= 30 ? "Real risk"
+      : wicketPct >= 18 ? "Moderate risk" : "Low risk";
+
+    /* --- boundary chance: at least one 4 or 6 --- */
+    var innBounds = inningsBoundaries(cur);
+    var totalBounds = innBounds.fours + innBounds.sixes;
+    var pBd = (totalBounds + 3.6) / (balls + 30);
+    if (batBalls >= 12) {
+      pBd = pBd * 0.7 + (batBounds / batBalls) * 0.3;
+    }
+    if (recent && recent.boundaries != null) {
+      pBd = pBd * 0.7 + ((recent.boundaries + 1.2) / (recent.balls + 10)) * 0.3;
+    }
+    if (phase === "death") pBd *= 1.15;
+    else if (phase === "early") pBd *= 1.1;
+    if (reqRR != null && reqRR >= 8) pBd *= 1.15;
+    if (newBatter) pBd *= 0.85;
+    if (freeHit) pBd *= 1.2;
+    pBd = clamp(pBd, 0.02, 0.42);
+    var boundaryPct = Math.round(clamp((1 - Math.pow(1 - pBd, n)) * 100, 2, 97));
+    var expBounds = pBd * n;
+
+    var verdict = expPer6 >= 11 ? "🔥 Big over brewing"
+      : expPer6 >= 8.5 ? "🏏 Batters favoured"
+      : expPer6 >= 6.5 ? "⚖️ Evenly balanced over"
+      : expPer6 >= 4.5 ? "🎯 Bowler's over likely"
+      : "🧱 Tight over expected";
+    if (wicketPct >= 40 && expPer6 >= 6.5) {
+      verdict += " — but wicket risk is real";
+    }
+    var confidence = balls < 12 ? "Low" : balls < 36 ? "Medium" : "High";
+
+    /* --- reasoning: the numbers behind the call --- */
+    var why = [];
+    if (recent) {
+      why.push("<b>" + recent.runs + (recent.wickets ? "/" + recent.wickets : "") +
+        " off the last " + recent.balls + " balls</b> — " + esc(batName) +
+        " scoring at " + fmt2(recentRR) + " an over recently" +
+        (recent.boundaries != null
+          ? ", with " + recent.boundaries +
+            (recent.boundaries === 1 ? " boundary" : " boundaries")
+          : "") + ".");
+    } else if (innRR != null && balls >= 6) {
+      why.push("<b>" + runs + "/" + wickets + " at " + fmt2(innRR) +
+        " an over</b> so far this innings sets the scoring baseline.");
+    } else {
+      why.push("<b>Early in the innings</b> — the model leans on typical " +
+        "scoring until this match builds its own pattern.");
+    }
+    var striker = atCrease[0];
+    if (striker && num(striker.balls) >= 4) {
+      why.push("<b>" + playerNameHtml(striker.name, striker) + " " +
+        num(striker.runs) + " (" + num(striker.balls) + ")</b> at strike rate " +
+        strikeRate(num(striker.runs), num(striker.balls)) +
+        (num(striker.fours) + num(striker.sixes) > 0
+          ? " with " + num(striker.fours) + "×4 and " + num(striker.sixes) + "×6"
+          : "") + " is set to face the first ball.");
+    }
+    if (bowler && num(bowler.balls) >= 6 && inOver) {
+      why.push("<b>" + playerNameHtml(bowler.name, bowler) + "</b> is bowling " +
+        "at economy " + economy(num(bowler.runs), num(bowler.balls)) +
+        " with " + num(bowler.wickets) +
+        (num(bowler.wickets) === 1 ? " wicket" : " wickets") + " so far.");
+    } else if (bowler && balls > 0 && !inOver) {
+      why.push("<b>New bowler next</b> — " +
+        playerNameHtml(bowler.name, bowler) +
+        " has just finished an over and cannot bowl two in a row.");
+    }
+    if (freeHit) {
+      why.push("<b>Free hit</b> — the next ball cannot dismiss the batter " +
+        "(run out aside), so expect a full swing.");
+    } else if (reqRR != null) {
+      why.push("<b>Required rate " + fmt2(reqRR) + "</b> — " + runsNeeded +
+        (runsNeeded === 1 ? " run" : " runs") + " needed off " + ballsLeft +
+        (ballsLeft === 1 ? " ball" : " balls") +
+        (reqRR >= 8 ? ", so the batters have to attack."
+          : reqRR < 4 ? ", so there is no need to take risks."
+          : ", keeping the chase finely balanced."));
+    } else if (newBatter) {
+      why.push("<b>New batter at the crease</b> — early balls usually mean " +
+        "a look first, and a higher wicket risk.");
+    } else if (phase === "death") {
+      why.push("<b>Death overs</b> with " + wicketsInHand +
+        (wicketsInHand === 1 ? " wicket" : " wickets") +
+        " in hand — expect the batters to go hard.");
+    } else {
+      why.push("<b>" + wicketsInHand +
+        (wicketsInHand === 1 ? " wicket" : " wickets") + " in hand</b> in the " +
+        phase + " overs — " +
+        (wicketsInHand >= 7 ? "plenty of batting to come, so freedom to attack."
+          : wicketsInHand <= 3 ? "the tail is close, so caution creeps in."
+          : "a platform to build on, without needing to gamble yet."));
+    }
+
+    var expectedText = (Math.round(expected * 10) / 10).toFixed(1);
+    return '<section class="ai-pred" aria-label="AI next-over prediction: ' +
+      esc(scope) + ", expected " + expectedText + " runs, wicket chance " +
+      wicketPct + " percent, boundary chance " + boundaryPct + ' percent">' +
+      '<div class="ai-pred-head"><h2>🤖 AI next-over prediction</h2>' +
+      '<span class="ai-note">' + esc(scope) + "</span></div>" +
+      '<div class="ai-verdict">' + esc(verdict) +
+      '<span class="ai-sub">For ' + esc(batName) +
+      " · updates ball by ball</span></div>" +
+      '<div class="ai-tiles">' +
+      '<div class="ai-tile runs"><b>' + expectedText + '</b>' +
+      '<span class="ai-k">Expected runs</span>' +
+      '<span class="ai-range">likely ' + rangeLo + "–" + rangeHi + " runs</span></div>" +
+      '<div class="ai-tile wicket"><b>' + wicketPct + '%</b>' +
+      '<span class="ai-k">Wicket chance</span>' +
+      '<span class="ai-bar"><i style="width:' + wicketPct + '%"></i></span>' +
+      '<span class="ai-range">' + wicketRisk + "</span></div>" +
+      '<div class="ai-tile boundary"><b>' + boundaryPct + '%</b>' +
+      '<span class="ai-k">Boundary chance</span>' +
+      '<span class="ai-bar"><i style="width:' + boundaryPct + '%"></i></span>' +
+      '<span class="ai-range">≈' + expBounds.toFixed(1) +
+      " boundaries expected</span></div>" +
+      "</div>" +
+      '<ul class="ai-why">' +
+      why.slice(0, 4).map(function (w) { return "<li>" + w + "</li>"; }).join("") +
+      "</ul>" +
+      '<div class="ai-foot">Model confidence: ' + confidence +
+      " · based on this match's scoring, form and match situation.</div>" +
+      "</section>";
+  }
+
   /* Milestone watch: approaching 25/50/100, one wicket from a
      3-/5-wicket haul, a stand closing on 50/100 — and a celebration
      line for one just reached. */
@@ -6880,6 +7144,8 @@
       commentary +
       (finished ? "" : result + motmSection(d, match)) +
       winProbSection(d, match) +
+      nextOverPredictionSection(d, match, cur, curIdx, atCrease, bowler,
+        finished, effTarget, effAlloc, ballsLeftNow) +
       now + boundarySection(d, match, innings, finished) +
       momentumSection(d, match, cur, curIdx, finished) +
       comparisonSection(d, match, innings, cur, curIdx, finished) +
