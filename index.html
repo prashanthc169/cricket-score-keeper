@@ -1360,6 +1360,20 @@ html.kb-open .sheet-wicket.wk-roomy .pick-chips{
 .player-line{display:block;font-size:13px;margin-top:1px;
   overflow-wrap:anywhere}
 .player-chev{flex-shrink:0;font-size:22px;color:var(--dim)}
+/* Admin rename (v2.64): a Rename pill beside each player in
+   the stats list, and a pencil beside the name on the player
+   page — both jump to the rename box under the stats tile. */
+.player-row-wrap{display:flex;align-items:center;gap:8px}
+.player-row-wrap .player-row{flex:1;min-width:0;width:auto}
+.player-rename-btn{flex-shrink:0;min-height:44px;padding:8px 12px;
+  border-radius:999px;background:var(--sky);color:#ffffff;
+  font-weight:800;font-size:13px;white-space:nowrap}
+.player-rename-btn:active{filter:brightness(.94)}
+.player-edit-icon{flex-shrink:0;width:44px;height:44px;
+  min-height:44px;border-radius:999px;background:var(--surface-2);
+  color:var(--text);display:flex;align-items:center;
+  justify-content:center;font-size:19px}
+.player-edit-icon:active{filter:brightness(.94)}
 .stat-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 8px}
 .stat-tile{background:var(--surface-2);border-radius:var(--radius);
   padding:10px 6px;text-align:center;min-width:0}
@@ -1812,8 +1826,8 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.63";
-var APP_VERSION_DATE = "Dec 17, 2026";
+var APP_VERSION = "v2.64";
+var APP_VERSION_DATE = "Dec 18, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
 }
@@ -11791,8 +11805,10 @@ function playersListHtml() {
       playerKey(c.player.nickname) !== playerKey(c.name)
       ? ' <span class="dim">“' + esc(c.player.nickname) +
         "”</span>" : "";
-    return '<li><button type="button" class="player-row" ' +
-      'data-act="player-open" data-id="' + esc(c.key) + '">' +
+    return '<li class="player-row-wrap">' +
+      '<button type="button" class="player-row" ' +
+      'data-act="player-open" data-id="' + esc(c.key) +
+      '" data-name="' + esc(c.name) + '">' +
       '<span class="player-rank tnum">' + (i + 1) + "</span>" +
       '<span class="player-main"><span class="player-name">' +
       esc(c.name) + nick +
@@ -11804,7 +11820,14 @@ function playersListHtml() {
       " won" + (c.motm ? " · 🏆 " + c.motm + "× Man of the Match" : "") +
       "</span></span>" +
       '<span class="player-chev" aria-hidden="true">›</span>' +
-      "</button></li>";
+      "</button>" +
+      (isAdminUnlocked()
+        ? '<button type="button" class="player-rename-btn" ' +
+          'data-act="player-rename-open" data-id="' + esc(c.key) +
+          '" data-name="' + esc(c.name) + '" aria-label="Rename ' +
+          esc(c.name) + ' (admin)">✏️ Rename</button>'
+        : "") +
+      "</li>";
   }).join("") + "</ol>";
 }
 function homePlayersCardHtml() {
@@ -11857,6 +11880,64 @@ function fmtArchiveDate(archive) {
     day: "numeric", month: "short", year: "numeric",
   });
 }
+/** Admin rename box, shown right under the stats tile on a
+    player's page (v2.64) so updating a name is findable from
+    Player stats — via the ✏️ Rename pill in the list or the
+    pencil beside the name. Registered player: same id, so
+    every stat/history/archive stays attached and the old name
+    becomes an alias. Archive-only name: registers the
+    corrected name with the old name as its alias, so past
+    matches resolve to it and stats are preserved. */
+function renamePlayerCardHtml(c) {
+  if (!isAdminUnlocked()) return "";
+  var p = c.player;
+  var value = ui.renamePlayerName || c.name;
+  return '<section class="card" id="rename-player-card" ' +
+    'style="margin-top:14px;padding-top:14px;padding-bottom:16px">' +
+    '<h2 style="font-size:17px">✏️ Update player name</h2>' +
+    '<p class="small dim">Admin only. Renaming keeps all ' +
+    "stats, match history and archives with this player, and " +
+    "the old name still finds them.</p>" +
+    '<label class="small" for="rename-player" ' +
+    'style="font-weight:600">Player name</label>' +
+    '<input type="text" class="text-input" id="rename-player" ' +
+    'name="player-x-rename" data-field="renamePlayerName" value="' +
+    esc(value) + '" autocomplete="off" autocorrect="off" ' +
+    'autocapitalize="words" spellcheck="false" ' +
+    'enterkeyhint="done" data-lpignore="true" ' +
+    'data-1p-ignore="true">' +
+    '<button type="button" class="btn btn-accent btn-block" ' +
+    'style="margin-top:10px" data-act="' +
+    (p ? "player-rename" : "player-rename-archive") + '" ' +
+    (p ? 'data-id="' + esc(p.id) + '"'
+       : 'data-name="' + esc(c.name) + '"') +
+    ">Save name</button>" +
+    (ui.playersStatus
+      ? '<p class="small" role="status" ' +
+        'style="margin:10px 0 0;font-weight:700">' +
+        esc(ui.playersStatus) + "</p>" : "") +
+    "</section>";
+}
+/** Scroll the rename box into view and focus its field (or
+    the admin gate when locked, so the pencil still lands
+    somewhere useful). */
+function focusRenameBox() {
+  setTimeout(function () {
+    var input = document.getElementById("rename-player");
+    var card = document.getElementById("rename-player-card");
+    var target = input || card;
+    if (!target) return;
+    try {
+      target.scrollIntoView({ behavior: "smooth",
+        block: "center" });
+    } catch (e) { target.scrollIntoView(); }
+    if (input) {
+      try { input.focus({ preventScroll: true }); }
+      catch (e) { input.focus(); }
+      try { input.select(); } catch (e) { /* no-op */ }
+    }
+  }, 60);
+}
 function playerDetailHtml(c) {
   var avg = careerAverages(c);
   var p = c.player;
@@ -11882,6 +11963,10 @@ function playerDetailHtml(c) {
     (p && p.nickname && playerKey(p.nickname) !== playerKey(c.name)
       ? '<span class="player-card-nick">“' +
         esc(p.nickname) + "”</span>" : "") + "</h1>" +
+    '<button type="button" class="player-edit-icon" ' +
+    'data-act="player-rename-focus" data-name="' + esc(c.name) +
+    '" aria-label="Update ' + esc(c.name) +
+    ' name (admin)" title="Update name (admin)">✏️</button>' +
     '<button type="button" class="player-share-icon" ' +
     'data-act="player-share-card" data-id="' + esc(c.key) +
     '" aria-label="Share ' + esc(c.name) +
@@ -11925,18 +12010,27 @@ function playerDetailHtml(c) {
     }).join("") + "</div>" +
     '<p class="small dim tnum" style="margin:10px 0 0">' +
     c.notOuts + " not out</p></section>";
-  if (!p) {
-    if (isAdminUnlocked()) {
-      h += '<button type="button" class="btn btn-accent ' +
-        'btn-block" style="margin-top:14px" ' +
+  /* Rename sits right under the stats tile (v2.64): unlocked
+     admin gets the ✏️ Update player name box here; locked,
+     the gate says unlocking is how the name gets updated. */
+  if (isAdminUnlocked()) {
+    h += renamePlayerCardHtml(c);
+    if (!p) {
+      h += '<button type="button" class="btn btn-ghost ' +
+        'btn-block" style="margin-top:10px" ' +
         'data-act="player-register-name" data-name="' +
-        esc(c.name) + '">Register ' + esc(c.name) + "</button>";
-    } else {
-      h += '<section class="card" style="margin-top:14px;' +
-        'padding-top:14px;padding-bottom:16px">' +
-        '<h2 style="font-size:17px">🔐 Admin</h2>' +
-        adminGateHtml() + "</section>";
+        esc(c.name) + '">Register as ' + esc(c.name) +
+        " (keep this name)</button>";
     }
+  } else {
+    h += '<section class="card" id="rename-player-card" ' +
+      'style="margin-top:14px;padding-top:14px;' +
+      'padding-bottom:16px">' +
+      '<h2 style="font-size:17px">🔐 Admin — update ' +
+      "player name</h2>" +
+      '<p class="small dim">Unlock admin to rename this ' +
+      "player. Renaming keeps all their stats.</p>" +
+      adminGateHtml() + "</section>";
   }
   h += '<section class="card" style="margin-top:14px;padding-top:14px;' +
     'padding-bottom:8px"><h2 style="font-size:17px">Match history</h2>';
@@ -11979,29 +12073,13 @@ function playerDetailHtml(c) {
     }).join("") + "</ul>";
   }
   h += "</section>";
-  if (p && !isAdminUnlocked()) {
-    h += '<section class="card" style="margin-top:14px;' +
-      'padding-top:14px;padding-bottom:16px">' +
-      '<h2 style="font-size:17px">🔐 Admin</h2>' +
-      adminGateHtml() + "</section>";
-  }
   if (p && isAdminUnlocked()) {
     h += '<section class="card" style="margin-top:14px;padding-top:14px;' +
       'padding-bottom:16px"><h2 style="font-size:17px">Admin</h2>' +
       adminGateHtml() +
-      '<p class="small dim">Rename keeps all stats (the old name ' +
-      "still finds this player). Merge combines a duplicate " +
+      '<p class="small dim">Update the name in the ✏️ box ' +
+      "under the stats above. Merge combines a duplicate " +
       "registration into another player.</p>" +
-      '<label class="small" for="rename-player" ' +
-      'style="font-weight:600">Player name</label>' +
-      '<input type="text" class="text-input" id="rename-player" ' +
-      'name="player-x-rename" data-field="renamePlayerName" value="' +
-      esc(ui.renamePlayerName) + '" autocomplete="off" ' +
-      'autocorrect="off" autocapitalize="words" spellcheck="false" ' +
-      'data-lpignore="true" data-1p-ignore="true">' +
-      '<button type="button" class="btn btn-accent btn-block" ' +
-      'style="margin-top:10px" data-act="player-rename" data-id="' +
-      esc(p.id) + '">Save name</button>' +
       '<p class="pick-label">Batting style</p>' +
       styleChipsHtml("battingStyle", BATTING_STYLES,
         p.battingStyle, "player-style", p.id) +
@@ -12313,8 +12391,14 @@ function playersHtml() {
     'spellcheck="false" data-lpignore="true" data-1p-ignore="true" ' +
     'aria-label="Search players" style="margin-top:12px">' +
     '<div data-players-list>' + playersListHtml() + "</div>" +
-    '<p class="small dim">Tap a player for full career stats, ' +
-    "match history, rename and merge.</p></section>";
+    '<p class="small dim">Tap a player for full career stats ' +
+    "and match history." +
+    (isAdminUnlocked()
+      ? " Admin: tap ✏️ Rename beside any player to update " +
+        "their name — stats stay with them."
+      : " Admin: unlock above, then ✏️ Rename appears beside " +
+        "every player to update their name.") +
+    "</p></section>";
   h += appVersionFooterHtml() + "</main>";
   return h;
 }
@@ -20129,17 +20213,27 @@ document.addEventListener("click", function (e) {
     }
     case "players-sort":
       ui.playersSort = el.getAttribute("data-value"); render(); break;
-    case "player-open": {
+    case "player-open":
+    case "player-rename-open": {
       ui.playerDetailId = el.getAttribute("data-id") || "";
       var opened = registeredById(ui.playerDetailId);
-      ui.renamePlayerName = opened ? opened.name : "";
+      ui.renamePlayerName = opened ? opened.name
+        : (el.getAttribute("data-name") || "");
       ui.mergeConfirmId = "";
       ui.deletePlayerConfirm = false;
       ui.playersStatus = "";
       ui.playerShareStatus = "";
       scrollTopPending = true;
-      render(); break;
+      render();
+      if (act === "player-rename-open") focusRenameBox();
+      break;
     }
+    case "player-rename-focus":
+      if (!ui.renamePlayerName) {
+        ui.renamePlayerName = el.getAttribute("data-name") || "";
+      }
+      focusRenameBox();
+      break;
     case "player-back":
       ui.playerDetailId = ""; ui.mergeConfirmId = "";
       ui.deletePlayerConfirm = false;
@@ -20180,6 +20274,61 @@ document.addEventListener("click", function (e) {
       if (!renameErr) {
         var renamed = registeredById(el.getAttribute("data-id"));
         if (renamed) ui.renamePlayerName = renamed.name;
+      }
+      render(); break;
+    }
+    case "player-rename-archive": {
+      /* Archive-only name (not registered yet): register the
+         corrected name with the old name as an alias, so all
+         past matches/stats resolve to the new name. */
+      if (!isAdminUnlocked()) {
+        ui.playersStatus = "🔐 Unlock admin to save players.";
+        render(); break;
+      }
+      var oldArchiveName = el.getAttribute("data-name") || "";
+      var newArchiveName = normPlayerName(fieldDomValue(
+        "renamePlayerName", ui.renamePlayerName));
+      if (newArchiveName.length < 2) {
+        ui.playersStatus = "Enter the player's full name.";
+        render(); break;
+      }
+      if (playerKey(newArchiveName) ===
+          playerKey(oldArchiveName)) {
+        ensureRegisteredPlayers([oldArchiveName]);
+        var sameReg = findRegistered(oldArchiveName);
+        if (sameReg) {
+          ui.playerDetailId = sameReg.id;
+          ui.renamePlayerName = sameReg.name;
+          ui.playersStatus = "✓ Registered as " + sameReg.name +
+            " — stats stay with this player.";
+        }
+        render(); break;
+      }
+      var archiveResult = addRegisteredPlayer(newArchiveName,
+        "", "", "", { aliasFrom: oldArchiveName });
+      if (archiveResult && archiveResult.player) {
+        playerAliases[playerKey(oldArchiveName)] =
+          archiveResult.player.id;
+        queueSync("registry", "_players", null);
+        saveLocal();
+        flushSyncQueue();
+        ui.playerDetailId = archiveResult.player.id;
+        ui.renamePlayerName = archiveResult.player.name;
+        ui.playersStatus = "✓ Name saved as " +
+          archiveResult.player.name +
+          " — stats stay with this player, and \u201c" +
+          oldArchiveName + "\u201d still finds them.";
+      } else if (archiveResult &&
+          archiveResult.claimCandidates &&
+          archiveResult.claimCandidates.length) {
+        ui.playersStatus = "That looks like existing " +
+          archiveResult.claimCandidates[0].name +
+          " — merge the two players if they are the same " +
+          "person, or change the name to distinguish them. " +
+          "No duplicate was created.";
+      } else {
+        ui.playersStatus = (archiveResult &&
+          archiveResult.error) || "That name could not be saved.";
       }
       render(); break;
     }
