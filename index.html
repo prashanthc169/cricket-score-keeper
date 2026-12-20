@@ -1939,7 +1939,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.86";
+var APP_VERSION = "v2.87";
 var APP_VERSION_DATE = "Dec 20, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -2865,7 +2865,11 @@ function deriveInnings(state, inn, target) {
   const ensureBowl = (name) => {
     let b = bowlByName.get(name);
     if (!b) {
-      b = { name, balls: 0, oversText: "0.0", maidens: 0, runs: 0, wickets: 0, wides: 0, noBalls: 0, current: false };
+      /* limitOvers counts overs this bowler started as their own
+         (for the max-overs cap); reliefBalls are legal balls bowled
+         continuing an injured bowler's over (v2.87) — they show in
+         the figures but never use up the replacement's overs. */
+      b = { name, balls: 0, limitOvers: 0, reliefBalls: 0, oversText: "0.0", maidens: 0, runs: 0, wickets: 0, wides: 0, noBalls: 0, current: false };
       bowlByName.set(name, b);
       bowlers.push(b);
     }
@@ -2902,6 +2906,15 @@ function deriveInnings(state, inn, target) {
   let lastOverBowler = null;
   let overBowlerRuns = 0;
   let overBowler = inn.openingBowler;
+  /* Mid-over injury (v2.87): the over stays the injured bowler's.
+     overOwner started it; a replacement who comes in mid-over is
+     only continuing it (reliefBowler), so those balls don't count
+     toward the replacement's overs limit and don't bar them from
+     bowling the next over as their own. Retiring before a ball of
+     the over is bowled hands the whole over to the replacement. */
+  let overOwner = null;
+  let reliefBowler = null;
+  let reliefPending = false;
   const retiredBowlers = new Set;
   const overBowlers = [];
   const lastBowledAt = new Map;
@@ -3031,6 +3044,16 @@ function deriveInnings(state, inn, target) {
         ensureBowl(ev.replacement);
         retiredBowlers.delete(ev.replacement);
       }
+      if (thisOver.length > 0) {
+        /* Mid-over: replacement continues the injured bowler's over. */
+        reliefPending = true;
+        reliefBowler = ev.replacement || null;
+      } else {
+        /* No ball bowled yet: the replacement owns the coming over. */
+        overOwner = null;
+        reliefPending = false;
+        reliefBowler = null;
+      }
       return;
     }
     const e = ev;
@@ -3064,6 +3087,10 @@ function deriveInnings(state, inn, target) {
       };
       overTimes.push(currentOverTime);
       pendingOverPenalty = 0;
+      overOwner = e.bowler;
+      reliefPending = false;
+      reliefBowler = null;
+      ensureBowl(e.bowler).limitOvers += 1;
     }
     if (currentOverTime.bowlers.indexOf(e.bowler) === -1) {
       currentOverTime.bowlers.push(e.bowler);
@@ -3131,6 +3158,9 @@ function deriveInnings(state, inn, target) {
     if (legal) {
       legalBalls += 1;
       bowl.balls += 1;
+      if (reliefPending && overOwner && e.bowler !== overOwner &&
+          (!reliefBowler || e.bowler === reliefBowler))
+        bowl.reliefBalls += 1;
       currentOverTime.balls += 1;
     }
     thisOver.push(ballLabel(e));
@@ -3175,6 +3205,8 @@ function deriveInnings(state, inn, target) {
     else if (legal)
       freeHit = false;
     if (legal && legalBalls % 6 === 0) {
+      var splitOver = !!(currentOverTime &&
+        currentOverTime.bowlers.length > 1);
       if (currentOverTime) {
         currentOverTime.complete = true;
         currentOverTime.inProgress = false;
@@ -3185,11 +3217,20 @@ function deriveInnings(state, inn, target) {
             : null;
         currentOverTime = null;
       }
-      if (overBowlerRuns === 0)
-        ensureBowl(overBowler).maidens += 1;
+      /* A split over is nobody's maiden: the replacement only
+         continued it, and the injured bowler didn't finish it. */
+      if (overBowlerRuns === 0 && !splitOver &&
+          overOwner && e.bowler === overOwner)
+        ensureBowl(overOwner).maidens += 1;
       overBowlerRuns = 0;
-      lastOverBowler = e.bowler;
-      overBowlers.push(e.bowler);
+      /* Consecutive-overs bar falls on the over's owner, not on a
+         replacement who merely continued it — the replacement may
+         bowl the next over as their own (v2.87). */
+      lastOverBowler = overOwner || e.bowler;
+      overBowlers.push(lastOverBowler);
+      overOwner = null;
+      reliefPending = false;
+      reliefBowler = null;
       thisOver = [];
       [striker, nonStriker] = [nonStriker, striker];
     }
@@ -4419,7 +4460,7 @@ function buildCommentary(state) {
               " " + batting + " " + runs + "/" + wickets + ".";
         } else {
           text = "🏥 " + displayName(ev.name) + " can't continue bowling." +
-            (ev.replacement ? " " + displayName(ev.replacement) + " will complete the over." : "");
+            (ev.replacement ? " " + displayName(ev.replacement) + " will continue the over — it stays " + displayName(ev.name) + "'s over, not " + displayName(ev.replacement) + "'s." : "");
         }
         if (ev.type === "retireBatsman" && retireCreaseSec != null) {
           text += " \u23f1 At the crease for " +
@@ -13910,7 +13951,7 @@ function describeEvent(state, innIdx, ev, overLabel) {
     case "retireBowler":
       return where + displayName(ev.name) + " retired from bowling" +
         (ev.replacement
-          ? ", " + displayName(ev.replacement) + " to finish the over" : "");
+          ? ", " + displayName(ev.replacement) + " to continue the over" : "");
     case "swapStrike":
       return where + "strike swapped \u2014 " +
         displayName(ev.striker) + " to face";
@@ -16851,8 +16892,11 @@ function bowlerChipNote(current, name) {
   if (current.retiredBowlers.some(function (r) {
     return r.toLowerCase() === name.toLowerCase();
   })) bits.push("🏥 retired");
+  if (fig && fig.reliefBalls)
+    bits.push(fig.reliefBalls + " relief ball" +
+      (fig.reliefBalls === 1 ? "" : "s") + " — not toward max");
   if (fig && bowlerLimitEnabled(match) &&
-      fig.balls >= match.maxOversPerBowler * 6) {
+      (fig.limitOvers || 0) >= match.maxOversPerBowler) {
     bits.push("max " + match.maxOversPerBowler + " overs bowled");
   }
   return bits.join(" · ");
@@ -17034,7 +17078,7 @@ function nbPick(candidate) {
       current.lastOverBowler.toLowerCase() === trimmed.toLowerCase()) {
     problem = trimmed + " bowled the last over — a bowler can't bowl consecutive overs.";
   } else if (bowlerLimitEnabled(state) && fig &&
-      fig.balls >= state.maxOversPerBowler * 6) {
+      (fig.limitOvers || 0) >= state.maxOversPerBowler) {
     problem = trimmed + " has bowled the maximum " + state.maxOversPerBowler + " overs.";
   }
   if (problem && state.strictBowlingLimits) {
@@ -19588,11 +19632,24 @@ function retireSheetHtml() {
   }
 
   if (retireBowler && state.currentBowler) {
+    /* Mid-over injury (v2.87): the replacement only continues the
+       injured bowler's over — it is not the replacement's over, so
+       it doesn't use up their overs limit and they may bowl the
+       next over as their own. Before a ball of the over, the
+       replacement takes the whole over as their own. */
+    var midOver = current.thisOver.length > 0;
     body += '<div style="margin-top:16px"><p class="small dim">' +
       nameHtml(state.currentBowler) +
       " is marked unavailable for the rest of this innings (typing their name " +
-      "in the bowler picker later can bring them back). The replacement completes this over; the partial over " +
-      "counts toward their overs.</p>";
+      "in the bowler picker later can bring them back). " +
+      (midOver
+        ? "The replacement only continues " +
+          nameHtml(state.currentBowler) + "'s over — it does not count " +
+          "as the replacement's over, so it doesn't use up their overs " +
+          "limit and they can still bowl the next over."
+        : "No ball has been bowled in this over yet, so the " +
+          "replacement bowls it as their own over.") +
+      "</p>";
     /* No returning-bowler list upfront (v2.67): type 3+ letters
        and only matching players appear, with their figures. */
     body += regNameField({
@@ -19607,7 +19664,8 @@ function retireSheetHtml() {
       'style="margin-top:12px;padding:14px;font-size:17px">Retire ' +
       nameHtml(state.currentBowler) +
       (ret.replacement.trim()
-        ? " — " + nameHtml(ret.replacement.trim()) + " to bowl" : "") +
+        ? " — " + nameHtml(ret.replacement.trim()) +
+          (midOver ? " to continue the over" : " to bowl") : "") +
       "</button></div>";
   }
   return sheetShell(retireBowler ? "Retire bowler" : "Retire batsman",
@@ -19636,8 +19694,18 @@ function retireConfirmBatsman() {
 function retireConfirmBowler() {
   var current = currentInn(derivedNow());
   var ret = ui.ret;
+  /* Mid-over (v2.87) the replacement only continues the injured
+     bowler's over: it isn't their over, so neither the max-overs
+     cap nor the consecutive-overs bar stops them — even the
+     previous over's bowler, or one already at the cap, can step
+     in for the remaining balls. Before a ball of the over, the
+     replacement owns the over and both limits apply as usual. */
+  var midOver = current.thisOver.length > 0;
   if (!ret.replacement.trim()) {
-    ret.error = "Name the replacement bowler to complete the over."; render(); return;
+    ret.error = midOver
+      ? "Name the replacement bowler to continue the over."
+      : "Name the replacement bowler to bowl the over.";
+    render(); return;
   }
   if (ret.replacement.trim().toLowerCase() === match.currentBowler.toLowerCase()) {
     ret.error = "The replacement must be a different bowler."; render(); return;
@@ -19645,8 +19713,16 @@ function retireConfirmBowler() {
   var fig = current.bowlers.filter(function (b) {
     return b.name.toLowerCase() === ret.replacement.trim().toLowerCase();
   })[0];
-  if (bowlerLimitEnabled(match) && match.strictBowlingLimits && fig &&
-      fig.balls >= match.maxOversPerBowler * 6) {
+  if (!midOver && match.strictBowlingLimits && current.lastOverBowler &&
+      ret.replacement.trim().toLowerCase() ===
+        current.lastOverBowler.toLowerCase()) {
+    ret.error = ret.replacement.trim() +
+      " bowled the last over — a bowler can't bowl consecutive overs.";
+    render(); return;
+  }
+  if (!midOver && bowlerLimitEnabled(match) &&
+      match.strictBowlingLimits && fig &&
+      (fig.limitOvers || 0) >= match.maxOversPerBowler) {
     ret.error = ret.replacement.trim() + " has bowled the maximum " +
       match.maxOversPerBowler + " overs.";
     render(); return;
@@ -20244,7 +20320,7 @@ function settingsSheetHtml() {
     }
     var overMax = pCur && bowlerLimitEnabled(preview)
       ? pCur.bowlers.filter(function (b) {
-          return b.balls > preview.maxOversPerBowler * 6;
+          return (b.limitOvers || 0) > preview.maxOversPerBowler;
         }) : [];
     if (overMax.length) {
       h += '<p class="small" style="font-weight:700">⚠️ ' +
