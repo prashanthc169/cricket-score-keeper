@@ -333,11 +333,25 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
 .pad .extras{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}
 .pad .extras button{border-radius:var(--radius);border:1px solid var(--border);background:var(--surface-2);
   padding:14px 2px;font-family:var(--font-display);font-weight:800;min-height:52px}
-.pad .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px}
-.pad .row3 button{border-radius:var(--radius);padding:16px 4px;font-family:var(--font-display);font-weight:800;min-height:56px}
+/* Wicket / overthrow / Undo / Redo share one row (v2.69) so the
+   pad height — and the one-screen portrait layout — is unchanged. */
+.pad .row3{display:grid;grid-template-columns:1.1fr 1.15fr .8fr .8fr;gap:8px;margin-top:8px}
+.pad .row3 button{border-radius:var(--radius);padding:16px 2px;font-family:var(--font-display);font-weight:800;min-height:56px;line-height:1.15}
 .pad .wicket-btn{background:var(--wicket);color:#fff;font-size:17px}
-.pad .plain-btn{border:1px solid var(--border);background:var(--surface)}
+.pad .plain-btn{border:1px solid var(--border);background:var(--surface);font-size:14.5px}
 .pad .plain-btn:disabled{opacity:.4}
+/* Redo waiting: unmistakable, so an accidental multi-undo is
+   spotted and reversed at a glance. */
+.pad .redo-btn:not(:disabled){border-color:var(--accent);background:var(--surface-2);color:var(--accent)}
+.btn.redo-btn:not(:disabled){border-color:var(--accent);background:var(--surface-2);color:var(--accent)}
+/* Scoring-history sheet (v2.69): newest first, time + what happened. */
+.history-list{list-style:none;margin:10px 0 0;padding:0}
+.history-list li{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--border);font-size:14px}
+.history-list li:first-child{border-top:none}
+.history-list .htime{flex-shrink:0;color:var(--dim);font-variant-numeric:tabular-nums;font-weight:700}
+.history-list .htext{min-width:0;overflow-wrap:anywhere}
+.history-list li.undo .htext{color:var(--wicket);font-weight:700}
+.history-list li.redo .htext{color:var(--accent);font-weight:700}
 /* Retire pair sits directly above the scoring keypad, in the
    row the old single dashed button occupied at the pad's foot,
    so the single-glance portrait height is unchanged. Solid
@@ -1852,7 +1866,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.68";
+var APP_VERSION = "v2.69";
 var APP_VERSION_DATE = "Dec 19, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -5340,6 +5354,66 @@ function normalizeMatchState(value) {
     delete value.scorerPin;
   }
   delete value.scorerPinPlain;
+  /* Redo stack + scoring history (v2.69): kept only in the exact
+     shape redo()/the history sheet replay and render — anything
+     malformed is dropped, never guessed. Caps mirror the writers
+     so a hand-edited or runaway state can't bloat storage or the
+     published payload. */
+  value.redoStack = (Array.isArray(value.redoStack)
+    ? value.redoStack : []).filter(isPlainObject)
+    .filter(function (r) {
+      return isPlainObject(r.ev) && Array.isArray(r.lens) &&
+        r.lens.length >= 1 && r.lens.length <= 2 &&
+        r.lens.every(function (n) {
+          return isFinite(Number(n)) && Number(n) >= 0;
+        });
+    }).slice(-400).map(function (r) {
+      var entry = {
+        inn: r.inn === 1 ? 1 : 0,
+        ev: r.ev,
+        lens: r.lens.map(function (n) { return Math.round(Number(n)); }),
+        phase: ["live", "inningsBreak", "finished"].indexOf(r.phase) !== -1
+          ? r.phase : "live",
+        result: typeof r.result === "string" ? r.result : null,
+        currentBowler: typeof r.currentBowler === "string"
+          ? r.currentBowler : null,
+        ended: isPlainObject(r.ended) ? r.ended : null,
+        finalizedAt: typeof r.finalizedAt === "string" && r.finalizedAt
+          ? r.finalizedAt : null,
+      };
+      sanitizeBallShot(entry.ev);
+      sanitizeOverthrow(entry.ev);
+      if (isPlainObject(r.shell)) {
+        entry.shell = {
+          number: 2,
+          battingTeam: r.shell.battingTeam === "B" ? "B" : "A",
+          bowlingTeam: r.shell.battingTeam === "B" ? "A" : "B",
+          openers: [
+            Array.isArray(r.shell.openers) &&
+              typeof r.shell.openers[0] === "string"
+              ? r.shell.openers[0] : "",
+            Array.isArray(r.shell.openers) &&
+              typeof r.shell.openers[1] === "string"
+              ? r.shell.openers[1] : "",
+          ],
+          openingBowler: typeof r.shell.openingBowler === "string"
+            ? r.shell.openingBowler : "",
+          events: [],
+        };
+      }
+      if (isPlainObject(r.cfg)) entry.cfg = r.cfg;
+      return entry;
+    });
+  value.historyLog = (Array.isArray(value.historyLog)
+    ? value.historyLog : []).filter(isPlainObject)
+    .filter(function (h) { return typeof h.text === "string" && h.text; })
+    .slice(-800).map(function (h) {
+      return {
+        at: typeof h.at === "string" ? h.at : "",
+        kind: typeof h.kind === "string" ? h.kind.slice(0, 24) : "ball",
+        text: h.text.slice(0, 240),
+      };
+    });
   return value;
 }
 function parseMatchState(json) {
@@ -5817,7 +5891,7 @@ function restoreUiSnapshot(snap) {
   var kind = isPlainObject(snap.sheet) ? snap.sheet.kind : "none";
   var kinds = ["none", "wide", "noball", "bye", "legbye", "custom",
     "wicket", "bowler", "retire", "penalty", "declare", "end", "transfer",
-    "share", "shot", "settings", "deleteMatch"];
+    "share", "shot", "settings", "deleteMatch", "history"];
   ui.sheet = { kind: kinds.indexOf(kind) !== -1 ? kind : "none" };
   restoreTransferSheet = ui.sheet.kind === "transfer";
   ui.confirmNew = !!snap.confirmNew;
@@ -13059,6 +13133,127 @@ function scrollToScoringTop() {
   scrollTopPending = true;
 }
 
+/* ------------------------------------------------- redo + history (v2.69)
+   Undo used to delete the popped event for good: an accidental
+   run of undos (overs 5–7 of Chaitanya vs Shashikanth, Dec 19)
+   was unrecoverable — the sheet only ever held the latest state.
+   Now both live INSIDE the match state, so they autosave on the
+   scorer's phone, travel in transfer links, and ride the
+   published scorerState into the Google Sheet on every change:
+   - state.redoStack: one compact entry per undo — the popped
+     event plus the exact phase / result / current bowler (and,
+     for a settings change, the config; for an undo that removed
+     an empty 2nd innings, its shell) to restore on Redo. Each
+     entry also fingerprints the innings event counts it expects,
+     so a stack left stale by an older app version scoring on is
+     detected and dropped instead of replayed onto a diverged
+     match. Any new scoring action clears the stack (the undone
+     entries stay readable in the history, so they can still be
+     rescored by hand).
+   - state.historyLog: an append-only audit line per scoring
+     action — ball, wicket, penalty, retire, swap, declare,
+     settings, bowler pick, innings start, end / resume, and
+     every undo / redo — with the score it left. Capped so a
+     50-over match stays well inside storage / publish budgets. */
+var HISTORY_CAP = 800;
+var REDO_CAP = 400;
+function redoStackOf(state) {
+  return state && Array.isArray(state.redoStack) ? state.redoStack : [];
+}
+function redoCount(state) { return redoStackOf(state || match).length; }
+function historyLogOf(state) {
+  return state && Array.isArray(state.historyLog) ? state.historyLog : [];
+}
+function pushHistory(state, kind, text) {
+  if (!state) return;
+  if (!Array.isArray(state.historyLog)) state.historyLog = [];
+  state.historyLog.push({
+    at: new Date().toISOString(), kind: kind,
+    text: String(text || "").slice(0, 240),
+  });
+  if (state.historyLog.length > HISTORY_CAP)
+    state.historyLog = state.historyLog.slice(-HISTORY_CAP);
+}
+/** A brand-new scoring action: the redo future no longer applies. */
+function noteScoringAction(state, kind, text) {
+  if (!state) return;
+  state.redoStack = [];
+  pushHistory(state, kind, text);
+}
+/** " → 18/0 (4.0 ov)" for one innings of a derived state. */
+function scoreSuffix(state, innIdx) {
+  var d = deriveMatch(state);
+  var inn = d.innings[innIdx] || currentInn(d);
+  if (!inn) return "";
+  return " \u2192 " + inn.runs + "/" + inn.wickets +
+    " (" + inn.oversText + " ov)";
+}
+/** One-line description of an innings event, for history / toasts.
+    overLabel ("5.3") is the ball's over.ball where known. */
+function describeEvent(state, innIdx, ev, overLabel) {
+  var inn = state.innings[innIdx] || {};
+  var where = "Inn " + (innIdx + 1) +
+    (overLabel ? " \u00b7 " + overLabel + " ov" : "") + " \u00b7 ";
+  if (!ev) return where + "entry";
+  switch (ev.type) {
+    case "penaltyRuns":
+      return where + penaltyRunsOf(ev) + " penalty runs to " +
+        teamName(state, penaltyTeamOf(ev, inn)) +
+        (ev.reason ? " (" + ev.reason + ")" : "");
+    case "retireBatsman":
+      return where + displayName(ev.name) +
+        (ev.mode === "out" ? " retired out" : " retired hurt") +
+        (ev.newBatsman ? ", " + displayName(ev.newBatsman) + " in" : "");
+    case "retireBowler":
+      return where + displayName(ev.name) + " retired from bowling" +
+        (ev.replacement
+          ? ", " + displayName(ev.replacement) + " to finish the over" : "");
+    case "swapStrike":
+      return where + "strike swapped \u2014 " +
+        displayName(ev.striker) + " to face";
+    case "declareInnings":
+      return where + teamName(state, ev.team || inn.battingTeam) +
+        " declared at " + ev.runs + "/" + ev.wickets +
+        " (" + ev.overs + " ov)";
+    case "configChange":
+      return where + (ev.summary || "Match settings changed.");
+    default: {
+      var line = where + displayName(ev.bowler) + " to " +
+        displayName(ev.striker) + " \u2014 " + ballLabel(ev);
+      if (ev.wicket) {
+        line += " WICKET (" +
+          (dismissalText(ev.wicket, ev.bowler) || ev.wicket.type) + ")" +
+          (ev.wicket.newBatsman
+            ? ", " + displayName(ev.wicket.newBatsman) + " in" : "");
+      }
+      return line;
+    }
+  }
+}
+function configSnapshot(state) {
+  return {
+    inningsOvers: cloneState(state.inningsOvers || []),
+    scheduledOvers: state.scheduledOvers,
+    oversPerInnings: state.oversPerInnings,
+    maxOversPerBowler: state.maxOversPerBowler,
+    bowlerLimitEnabled: state.bowlerLimitEnabled,
+    strictBowlingLimits: state.strictBowlingLimits,
+    playersPerTeam: state.playersPerTeam,
+    dls: cloneState(state.dls || null),
+  };
+}
+function applyConfigSnapshot(state, cfg) {
+  if (!isPlainObject(cfg)) return;
+  if (Array.isArray(cfg.inningsOvers))
+    state.inningsOvers = cloneState(cfg.inningsOvers);
+  ["scheduledOvers", "oversPerInnings", "maxOversPerBowler",
+    "bowlerLimitEnabled", "strictBowlingLimits", "playersPerTeam",
+  ].forEach(function (k) {
+    if (cfg[k] !== undefined) state[k] = cfg[k];
+  });
+  if (isPlainObject(cfg.dls)) state.dls = cloneState(cfg.dls);
+}
+
 function applyBall(partial) {
   if (!match || match.phase !== "live") return;
   var d0 = derivedNow();
@@ -13131,6 +13326,10 @@ function applyBall(partial) {
   /* Wicket + new batsman chosen: back to the top to keep scoring
      (behind the shot-map / bowler sheet if one follows). */
   if (partial.wicket && partial.wicket.newBatsman) scrollToScoringTop();
+  noteScoringAction(next, "ball",
+    describeEvent(next, next.innings.length - 1, ev,
+      (Math.floor(current.balls / 6) + 1) + "." + (current.balls % 6 + 1)) +
+    scoreSuffix(next, next.innings.length - 1));
   haptic(partial.wicket ? HAPTIC.wicket
     : overDone ? HAPTIC.over
     : partial.batRuns >= 4 || partial.extraRuns >= 4 ? HAPTIC.boundary
@@ -13200,6 +13399,9 @@ function applyRetireBatsman(name, mode, newBatsman) {
   ui.sheet = { kind: "none" };
   /* Replacement batsman chosen: back to the top to keep scoring. */
   scrollToScoringTop();
+  noteScoringAction(next, "retire",
+    describeEvent(next, next.innings.length - 1, ev) +
+    scoreSuffix(next, next.innings.length - 1));
   update(next);
 }
 
@@ -13219,6 +13421,9 @@ function applyRetireBowler(name, replacement) {
   ui.sheet = { kind: !replacement && needsBowlerNow() ? "bowler" : "none" };
   /* Replacement bowler chosen: back to the top to keep scoring. */
   if (replacement) scrollToScoringTop();
+  noteScoringAction(next, "retire",
+    describeEvent(next, next.innings.length - 1, ev) +
+    scoreSuffix(next, next.innings.length - 1));
   update(next);
 }
 
@@ -13261,6 +13466,9 @@ function applyPenaltyRuns() {
   showToast("\u2696\uFE0F " + runs + " penalty run" +
     (runs === 1 ? "" : "s") + " awarded to " +
     teamName(next, team) + ".");
+  noteScoringAction(next, "penalty",
+    describeEvent(next, next.innings.length - 1, ev) +
+    scoreSuffix(next, next.innings.length - 1));
   update(next); // autosaves + republishes live JSON
 }
 
@@ -13271,11 +13479,15 @@ function applySwapStrike() {
   var next = cloneState(match);
   var inn = next.innings[next.innings.length - 1];
   if (!inn) return;
-  inn.events.push({
+  var ev = {
     type: "swapStrike",
     striker: current.nonStriker,
     ts: new Date().toISOString(),
-  });
+  };
+  inn.events.push(ev);
+  noteScoringAction(next, "swap",
+    describeEvent(next, next.innings.length - 1, ev) +
+    scoreSuffix(next, next.innings.length - 1));
   update(next);
 }
 
@@ -13298,14 +13510,15 @@ function applyDeclareInnings() {
   var next = cloneState(match);
   var inn = next.innings[next.innings.length - 1];
   if (!inn) return;
-  inn.events.push({
+  var ev = {
     type: "declareInnings",
     team: inn.battingTeam,
     runs: current.runs,
     wickets: current.wickets,
     overs: current.oversText,
     ts: new Date().toISOString(),
-  });
+  };
+  inn.events.push(ev);
   var d = deriveMatch(next);
   if (d.matchComplete) {
     next.phase = "finished";
@@ -13316,6 +13529,9 @@ function applyDeclareInnings() {
     next.phase = "inningsBreak";
   }
   ui.sheet = { kind: "none" };
+  noteScoringAction(next, "declare",
+    describeEvent(next, next.innings.length - 1, ev) +
+    scoreSuffix(next, next.innings.length - 1));
   update(next);
 }
 
@@ -13325,12 +13541,23 @@ function undo() {
      match — admin-only. Undo while scoring stays open. */
   if (adminBlocksFinishedEdit()) return;
   var next = cloneState(match);
+  /* Capture the exact state Redo must restore before anything
+     is popped (v2.69): phase / result / bowler / ended stamp,
+     plus the config for a settings change and the shell of an
+     empty 2nd innings this undo removes. */
+  var pre = {
+    phase: next.phase, result: next.result,
+    currentBowler: next.currentBowler, ended: cloneState(next.ended),
+    finalizedAt: next.finalizedAt,
+  };
   var inn = next.innings[next.innings.length - 1];
+  var shell = null;
   if (inn && inn.events.length === 0 && next.innings.length > 1) {
-    next.innings.pop();
+    shell = next.innings.pop();
     inn = next.innings[next.innings.length - 1];
   }
   if (!inn || inn.events.length === 0) return;
+  var innIdx = next.innings.length - 1;
   var popped = inn.events.pop();
   if (!popped) return;
   next.phase = "live";
@@ -13375,11 +13602,134 @@ function undo() {
       next.currentBowler = popped.bowler;
     }
   }
+  /* Park the popped event on the redo stack instead of deleting
+     it: Redo replays it exactly, however many undos deep, even
+     after a refresh, a transfer, or the match ending. */
+  if (!Array.isArray(next.redoStack)) next.redoStack = [];
+  var entry = {
+    inn: innIdx, ev: popped,
+    lens: next.innings.map(function (i) { return i.events.length; }),
+    phase: pre.phase, result: pre.result,
+    currentBowler: pre.currentBowler, ended: pre.ended,
+    finalizedAt: pre.finalizedAt,
+  };
+  if (shell) entry.shell = shell;
+  if (popped.type === "configChange")
+    entry.cfg = configSnapshot(match);
+  next.redoStack.push(entry);
+  if (next.redoStack.length > REDO_CAP)
+    next.redoStack = next.redoStack.slice(-REDO_CAP);
   var curAfter = currentInn(deriveMatch(next));
-  ui.sheet = { kind: next.phase === "live" && next.currentBowler === null &&
-    curAfter && !curAfter.complete ? "bowler" : "none" };
+  var overLabel = !popped.type && curAfter
+    ? (Math.floor(curAfter.balls / 6) + 1) + "." + (curAfter.balls % 6 + 1)
+    : "";
+  var label = describeEvent(next, innIdx, popped, overLabel);
+  pushHistory(next, "undo", "Undid: " + label +
+    scoreSuffix(next, innIdx) +
+    (shell ? " (2nd innings start also taken back)" : ""));
+  if (ui.sheet.kind !== "history") {
+    ui.sheet = { kind: next.phase === "live" &&
+      next.currentBowler === null && curAfter && !curAfter.complete
+      ? "bowler" : "none" };
+  }
   ui.shot = null;
   update(next);
+  showToast("\u21A9 Undid \u2014 tap \u21AA Redo" +
+    (next.redoStack.length > 1
+      ? " (" + next.redoStack.length + " waiting)" : "") +
+    " to restore.");
+}
+
+/** Replay one redo entry onto a cloned state. Returns its label,
+    or null when the entry no longer fits this match (scoring
+    moved on without clearing it — e.g. an older app version):
+    the caller then drops the stack rather than corrupt the score. */
+function applyRedoEntry(next) {
+  var stack = redoStackOf(next);
+  var entry = stack[stack.length - 1];
+  if (!entry) return null;
+  var lens = next.innings.map(function (i) { return i.events.length; });
+  var fits = lens.length === entry.lens.length &&
+    lens.every(function (n, i) { return n === entry.lens[i]; }) &&
+    next.innings[entry.inn];
+  if (!fits) return null;
+  stack.pop();
+  var curBefore = currentInn(deriveMatch(next));
+  var overLabel = !entry.ev.type && curBefore
+    ? (Math.floor(curBefore.balls / 6) + 1) + "." +
+      (curBefore.balls % 6 + 1)
+    : "";
+  var inn = next.innings[entry.inn];
+  inn.events.push(entry.ev);
+  if (entry.shell) next.innings.push(entry.shell);
+  if (entry.cfg) applyConfigSnapshot(next, entry.cfg);
+  next.phase = entry.phase;
+  next.result = entry.result;
+  next.ended = cloneState(entry.ended);
+  next.finalizedAt = entry.finalizedAt;
+  next.currentBowler = entry.currentBowler;
+  /* Anyone the event brought in stays registered (undo never
+     removed them, but a shell restore / old state may differ). */
+  var ev = entry.ev;
+  if (ev.wicket && ev.wicket.fielder)
+    registerPlayer(next, inn.bowlingTeam, ev.wicket.fielder);
+  if (ev.wicket && ev.wicket.newBatsman)
+    registerPlayer(next, inn.battingTeam, ev.wicket.newBatsman);
+  if (ev.type === "retireBatsman" && ev.newBatsman)
+    registerPlayer(next, inn.battingTeam, ev.newBatsman);
+  if (ev.type === "retireBowler" && ev.replacement)
+    registerPlayer(next, inn.bowlingTeam, ev.replacement);
+  var label = describeEvent(next, entry.inn, ev, overLabel);
+  pushHistory(next, "redo", "Redid: " + label +
+    scoreSuffix(next, entry.inn) +
+    (entry.shell ? " (2nd innings restarted)" : ""));
+  return label;
+}
+
+/** Redo the most recently undone entry — or, with all=true,
+    every waiting entry in order (the accidental-multi-undo
+    recovery: overs 5–7 back in one tap). */
+function redo(all) {
+  if (!match || redoCount(match) === 0) return;
+  /* Redoing into / within a finished match alters an ended
+     match — admin-only, like undo there. */
+  if (adminBlocksFinishedEdit()) return;
+  var next = cloneState(match);
+  var done = 0;
+  var lastLabel = "";
+  while (redoCount(next) > 0) {
+    var label = applyRedoEntry(next);
+    if (label === null) break;
+    done += 1;
+    lastLabel = label;
+    if (!all) break;
+  }
+  if (done === 0) {
+    /* Stale stack: scoring moved on elsewhere. Drop it (the
+       history still shows what was undone) and say so. */
+    next.redoStack = [];
+    pushHistory(next, "redo",
+      "Redo cleared \u2014 scoring had moved on; undone entries " +
+      "above can be rescored by hand.");
+    update(next);
+    showToast("\u21AA Redo no longer fits this score \u2014 " +
+      "see Scoring history to rescore by hand.");
+    return;
+  }
+  var curAfter = currentInn(deriveMatch(next));
+  if (ui.sheet.kind !== "history") {
+    ui.sheet = { kind: next.phase === "live" &&
+      next.currentBowler === null && curAfter && !curAfter.complete
+      ? "bowler" : "none" };
+  }
+  ui.shot = null;
+  haptic(HAPTIC.tap);
+  update(next);
+  showToast(all && done > 1
+    ? "\u21AA Redid " + done + " entries \u2014 score restored."
+    : "\u21AA Redid" +
+      (redoCount(next) > 0
+        ? " \u2014 " + redoCount(next) + " more waiting." : "."));
 }
 
 function startSecondInnings(s, ns, bw) {
@@ -13423,6 +13773,10 @@ function startSecondInnings(s, ns, bw) {
     document.activeElement.blur();
   }
   scrollToScoringTop();
+  noteScoringAction(next, "innings",
+    "Inn 2 \u00b7 " + teamName(next, battingTeam) + " innings started \u2014 " +
+    displayName(s) + " & " + displayName(ns) + " to bat, " +
+    displayName(bw) + " to bowl" + scoreSuffix(next, 1));
   update(next);
 }
 
@@ -13439,8 +13793,17 @@ function pickNextBowler(name) {
      "Map / edit last ball" stays available by hand anytime. */
   ui.shot = null;
   ui.sheet = { kind: "none" };
-  /* New bowler chosen: back to the top to keep scoring. */
+  /* New bowler chosen: back to the top to keep scoring. Picking
+     a bowler is a divergent action — any waiting redo (the next
+     over as previously bowled) no longer applies, though the
+     history keeps those balls readable for rescoring by hand. */
   scrollToScoringTop();
+  var curPick = currentInn(derivedNow());
+  noteScoringAction(next, "bowler",
+    "Inn " + (next.innings.length) + " \u00b7 Over " +
+    (curPick ? Math.floor(curPick.balls / 6) + 1 : "?") + ": " +
+    displayName(name) + " to bowl" +
+    scoreSuffix(next, next.innings.length - 1));
   update(next);
 }
 
@@ -13684,6 +14047,8 @@ function confirmSettings(closeNow) {
   ui.cfg = null;
   ui.tab = "score";
   haptic(HAPTIC.over);
+  noteScoringAction(next, "settings",
+    "Inn " + next.innings.length + " \u00b7 " + summary);
   update(next);
   showToast("🌧️ " + summary);
 }
@@ -13819,6 +14184,8 @@ function confirmEndMatch() {
   ui.end = null;
   ui.pdfStatus = "";
   ui.tab = "score";
+  pushHistory(next, "end", "Match ended early \u2014 " + next.result +
+    scoreSuffix(next, next.innings.length - 1));
   update(next);
 }
 
@@ -13838,6 +14205,8 @@ function resumeMatch() {
   ui.pdfStatus = "";
   ui.sheet = { kind: "none" };
   ui.tab = "score";
+  pushHistory(next, "resume", "Match resumed \u2014 scoring reopened" +
+    scoreSuffix(next, next.innings.length - 1));
   update(next);
 }
 
@@ -13865,6 +14234,9 @@ function finishCompletedMatch() {
   next.finalizedAt = new Date().toISOString();
   ui.sheet = { kind: "none" };
   ui.pdfStatus = "";
+  pushHistory(next, "end", "Match ended \u2014 " +
+    (next.result || "result saved") +
+    scoreSuffix(next, next.innings.length - 1));
   update(next); // autosave + archive/stats + directory + live queue
   flushSyncQueue(); // archive / index / directory out now
   setLockMode(match.matchId, "released", scorerId(), Date.now(), true);
@@ -15542,6 +15914,19 @@ function scorebugHtml(d, current) {
   return h;
 }
 
+/** Redo button (v2.69) with the waiting count; disabled when
+    nothing is undone. Shared by the pad, bowler popup, innings
+    break and finished card so the recovery is always in reach. */
+function redoBtnHtml(cls, style) {
+  var n = redoCount(match);
+  return '<button type="button" class="' + cls + ' redo-btn" ' +
+    'data-act="redo"' + (style ? ' style="' + style + '"' : "") +
+    ' aria-label="Redo last undone entry' +
+    (n > 0 ? " \u2014 " + n + " waiting" : "") + '"' +
+    (n > 0 ? "" : " disabled") + ">\u21AA Redo" +
+    (n > 0 ? " " + n : "") + "</button>";
+}
+
 function scoringPadHtml(current, totalEvents) {
   var h = '<section class="pad" aria-label="Score this ball">';
   if (current.freeHit) {
@@ -15578,7 +15963,8 @@ function scoringPadHtml(current, totalEvents) {
     '<button type="button" class="plain-btn" data-act="sheet" data-sheet="custom">Overthrow / 7+…</button>' +
     '<button type="button" class="plain-btn" data-act="undo" ' +
     'aria-label="Undo last ball or penalty award"' +
-    (totalEvents > 0 ? "" : " disabled") + ">↩ Undo ball</button></div>";
+    (totalEvents > 0 ? "" : " disabled") + ">↩ Undo</button>" +
+    redoBtnHtml("plain-btn") + "</div>";
   h += "</section>";
   return h;
 }
@@ -15732,7 +16118,15 @@ function bowlerSheetHtml() {
     '<button type="button" class="btn btn-accent" style="flex:1" data-act="nb-confirm"' +
     (nb.name.trim() ? "" : " disabled") + ">Bowl " +
     (nameHtml(nb.name.trim()) || "…") + "</button>" +
-    '<button type="button" class="btn btn-ghost" data-act="undo">↩ Undo ball</button></div>';
+    '<button type="button" class="btn btn-ghost" style="padding:12px 14px" data-act="undo">↩ Undo</button>' +
+    redoBtnHtml("btn btn-ghost", "padding:12px 14px") + "</div>" +
+    (redoCount(match) > 0
+      ? '<p class="small dim" style="margin:6px 0 0">\u21AA ' +
+        redoCount(match) + " undone entr" +
+        (redoCount(match) === 1 ? "y" : "ies") +
+        " waiting \u2014 Redo restores the next over as bowled, " +
+        "or pick a bowler to score it differently.</p>"
+      : "");
   h += "</section>";
   return sheetShell("Over " + overDone + " done — who bowls next?", h);
 }
@@ -15756,7 +16150,8 @@ function nbPlaceholderHtml(current) {
     " for " + esc(teamName(match, current.bowlingTeam)) + ".</p>" +
     '<div class="nb-actions">' +
     '<button type="button" class="btn btn-accent" style="flex:1" data-act="open-bowler">Choose next bowler</button>' +
-    '<button type="button" class="btn btn-ghost" data-act="undo">↩ Undo ball</button>' +
+    '<button type="button" class="btn btn-ghost" style="padding:12px 14px" data-act="undo">↩ Undo</button>' +
+    redoBtnHtml("btn btn-ghost", "padding:12px 14px") +
     "</div></section>";
 }
 
@@ -15842,7 +16237,9 @@ function secondInningsHtml(current) {
   if (si.error) h += '<p class="err" role="alert">' + esc(si.error) + "</p>";
   h += '<div style="display:flex;gap:8px;margin-top:8px">' +
     '<button type="button" class="btn btn-accent" style="flex:1" data-act="si-start">Start 2nd innings</button>' +
-    '<button type="button" class="btn btn-ghost" data-act="undo">↩ Undo</button></div></section>';
+    '<button type="button" class="btn btn-ghost" style="padding:12px 14px" data-act="undo">↩ Undo</button>' +
+    redoBtnHtml("btn btn-ghost", "padding:12px 14px") +
+    "</div></section>";
   return h;
 }
 
@@ -16647,14 +17044,38 @@ function finishedHtml(d) {
     (ui.pdfStatus
       ? '<p class="small dim" role="status" style="margin:8px 0 0">' + esc(ui.pdfStatus) + "</p>"
       : "") +
-    (totalEvents > 0 && !isLockedOut() && isAdminUnlocked()
-      ? '<div class="action-row"><button type="button" class="btn btn-ghost" data-act="undo">Undo last ball</button></div>'
+    (redoCount(match) > 0
+      ? '<p class="small" style="margin:12px 0 0;font-weight:700">' +
+        "\u21AA " + redoCount(match) + " undone entr" +
+        (redoCount(match) === 1 ? "y is" : "ies are") +
+        " waiting to be redone" +
+        (isAdminUnlocked() && !isLockedOut()
+          ? " \u2014 Redo below restores them exactly."
+          : " \u2014 unlock admin above to redo them.") + "</p>"
+      : "") +
+    ((totalEvents > 0 || redoCount(match) > 0) &&
+        !isLockedOut() && isAdminUnlocked()
+      ? '<div class="action-row">' +
+        (totalEvents > 0
+          ? '<button type="button" class="btn btn-ghost" data-act="undo">↩ Undo last ball</button>'
+          : "") +
+        (redoCount(match) > 0
+          ? redoBtnHtml("btn btn-ghost") +
+            (redoCount(match) > 1
+              ? '<button type="button" class="btn btn-ghost redo-btn" ' +
+                'data-act="redo-all" aria-label="Redo all ' +
+                redoCount(match) + ' undone entries">\u21AA Redo all ' +
+                redoCount(match) + "</button>"
+              : "")
+          : "") +
+        "</div>"
       : "") +
     '<div class="small-actions center">' +
     (isLockedOut() || ended || !isAdminUnlocked() ? "" :
       '<button type="button" class="text-btn" data-act="open-settings">🌧️ Overs / DLS settings</button>') +
     (isLockedOut() || !isAdminUnlocked() ? "" :
       '<button type="button" class="text-btn" data-act="open-transfer">⇄ Transfer scoring</button>') +
+    '<button type="button" class="text-btn" data-act="open-history">\u{1F558} Scoring history</button>' +
     '<button type="button" class="text-btn" data-act="open-share">📡 Share live</button>' +
     "</div>" +
     "</section>";
@@ -17699,6 +18120,9 @@ function matchHtml() {
       '<button type="button" class="text-btn" data-act="open-settings">🌧️ Overs / DLS settings</button>' +
       '<button type="button" class="text-btn" data-act="open-transfer">⇄ Transfer scoring</button>') +
     '<button type="button" class="text-btn" data-act="open-share">📡 Share live</button>' +
+    '<button type="button" class="text-btn" data-act="open-history">\u{1F558} Scoring history' +
+    (redoCount(state) > 0
+      ? " (\u21AA " + redoCount(state) + " to redo)" : "") + "</button>" +
     '<button type="button" class="text-btn" data-act="open-players">👥 Fun Cricket players</button>' +
     '<button type="button" class="text-btn share-scorer-btn" data-act="share-scorer">' +
     brandMarkHtml() + "<span>Share scorer app</span></button>" +
@@ -18621,7 +19045,7 @@ function settingsSheetHtml() {
     "on or off, and set or remove the max overs per bowler. Changes " +
     "apply from now on, publish to the live link, and travel with " +
     "transfer links. Undo (on the scoring pad) takes back the last " +
-    "settings change if it's the latest entry.</p>";
+    "settings change if it's the latest entry; Redo reapplies it.</p>";
 
   h += '<p class="pick-label">Reason</p><div class="opt-grid">' +
     CFG_REASONS.map(function (r) {
@@ -18922,6 +19346,75 @@ function shotSheetHtml() {
   return sheetShell("Shot map (optional)", body);
 }
 
+/** Scoring history (v2.69): every ball / action / undo / redo,
+    newest first, with Redo next / Redo all when entries are
+    waiting. Readable by watchers; redoing follows the same
+    rules as the pad (lock holder, admin once finished). */
+function historySheetHtml() {
+  if (!match) return "";
+  var log = historyLogOf(match);
+  var waiting = redoCount(match);
+  var canRedo = waiting > 0 && !isLockedOut() &&
+    scorerLock.mode !== "checking" &&
+    (match.phase !== "finished" || isAdminUnlocked());
+  var h = '<p class="small dim" style="margin:0">Every scoring ' +
+    "entry for this match, newest first. It is saved with the " +
+    "match, travels in transfer links, and publishes with the " +
+    "live score \u2014 so an accidental undo can always be " +
+    "traced and redone.</p>";
+  if (waiting > 0) {
+    h += '<p class="small" style="margin:10px 0 0;font-weight:700">' +
+      "\u21AA " + waiting + " undone entr" +
+      (waiting === 1 ? "y is" : "ies are") + " waiting.</p>";
+    if (canRedo) {
+      h += '<div class="action-row" style="margin-top:8px">' +
+        redoBtnHtml("btn btn-ghost") +
+        (waiting > 1
+          ? '<button type="button" class="btn btn-accent" ' +
+            'data-act="redo-all" aria-label="Redo all ' + waiting +
+            ' undone entries">\u21AA Redo all ' + waiting + "</button>"
+          : "") + "</div>";
+    } else if (isLockedOut() || scorerLock.mode === "checking") {
+      h += '<p class="small dim" style="margin:4px 0 0">The ' +
+        "scorer can redo them from their phone.</p>";
+    } else {
+      h += '<p class="small dim" style="margin:4px 0 0">This ' +
+        "match has ended \u2014 unlock admin on the result card " +
+        "to redo them.</p>";
+    }
+  }
+  if (log.length === 0) {
+    h += '<p class="small dim" style="margin:14px 0 0">No ' +
+      "history yet \u2014 entries appear as balls are scored. " +
+      "Matches started before v2.69 record from their next " +
+      "entry onward.</p>";
+    return sheetShell("Scoring history", h);
+  }
+  var shown = log.slice(-200).reverse();
+  if (log.length > shown.length)
+    h += '<p class="small dim" style="margin:10px 0 0">Showing ' +
+      "the latest " + shown.length + " of " + log.length +
+      " entries.</p>";
+  h += '<ul class="history-list">' + shown.map(function (e) {
+    var time = "";
+    if (e.at) {
+      var dt = new Date(e.at);
+      if (isFinite(dt.getTime()))
+        time = dt.toLocaleTimeString([], {
+          hour: "numeric", minute: "2-digit",
+        });
+    }
+    var cls = e.kind === "undo" ? "undo"
+      : e.kind === "redo" ? "redo" : "";
+    var icon = e.kind === "undo" ? "\u21A9 "
+      : e.kind === "redo" ? "\u21AA " : "";
+    return '<li class="' + cls + '"><span class="htime">' +
+      esc(time) + '</span><span class="htext">' + icon +
+      esc(e.text) + "</span></li>";
+  }).join("") + "</ul>";
+  return sheetShell("Scoring history", h);
+}
+
 function sheetHtml() {
   switch (ui.sheet.kind) {
     case "wide": case "noball": case "bye": case "legbye":
@@ -18942,6 +19435,7 @@ function sheetHtml() {
     case "menu": return menuDrawerHtml();
     case "privacy": return privacySheetHtml();
     case "shot": return shotSheetHtml();
+    case "history": return historySheetHtml();
     default: return "";
   }
 }
@@ -19552,6 +20046,21 @@ document.addEventListener("keydown", function (e) {
       return;
     }
   }
+  /* Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo (v2.69) —
+     match screen only, never while typing a name. */
+  if ((e.ctrlKey || e.metaKey) && ui.view === "match" && match &&
+      !isTextEntry(e.target) &&
+      (e.key === "z" || e.key === "Z" || e.key === "y" || e.key === "Y")) {
+    e.preventDefault();
+    if (isLockedOut() || scorerLock.mode === "checking") {
+      showToast("\u{1F440} Other scorer is scoring \u2014 you're watching live.");
+    } else if (e.key === "y" || e.key === "Y" || e.shiftKey) {
+      redo(false);
+    } else {
+      undo();
+    }
+    return;
+  }
   if (e.key === "Escape" && ui.qrFull) {
     ui.qrFull = false; render(); return;
   }
@@ -19687,14 +20196,15 @@ document.addEventListener("click", function (e) {
      answered before it has been seen. */
   if (ui.sheet.kind === "bowler" && ui.bowlerOpenedAt &&
       Date.now() - ui.bowlerOpenedAt < 700 &&
-      ["sheet-close", "nb-confirm", "undo"].indexOf(act) !== -1) {
+      ["sheet-close", "nb-confirm", "undo", "redo"].indexOf(act) !== -1) {
     ui.bowlerOpenedAt = 0; // one tap-through absorbed; never stuck
     return;
   }
 
   /* Handoff lock: while another scorer holds it (or we're still
      checking), every scoring action is refused on this phone. */
-  var scoringActs = ["ball", "swap-strike", "swap-confirm", "undo", "sheet",
+  var scoringActs = ["ball", "swap-strike", "swap-confirm", "undo",
+    "redo", "redo-all", "sheet",
     "extras-record", "extras-wicket", "custom-record", "wk-confirm",
     "pen-team", "pen-runs", "pen-confirm",
     "ret-confirm-batsman", "ret-confirm-bowler",
@@ -20668,6 +21178,10 @@ document.addEventListener("click", function (e) {
       render(); // dialog closes even if the swap guard refused
       break;
     case "undo": undo(); break;
+    case "redo": redo(false); break;
+    case "redo-all": redo(true); break;
+    case "open-history":
+      ui.sheet = { kind: "history" }; render(); break;
     case "sheet": {
       var kind = el.getAttribute("data-sheet");
       if (kind === "wicket") openWicketSheet(null, 0, 0);
