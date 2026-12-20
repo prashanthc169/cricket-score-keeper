@@ -898,13 +898,14 @@ td,th{overflow-wrap:anywhere}
 
 /* ================================================================
    Single-glance scoring (portrait phones)
-   The live Score tab is one screen: compact score header with the
-   basic stats (both batsmen, bowler, partnership, this over) at
-   the top and the scoring keypad pinned to the bottom of the
-   first viewport. Transfer / share / declare / end-match sit
-   below the fold; the full scorecard and player stats stay in
-   their tabs. Wide, landscape and foldable layouts keep the
-   panes above (.glance is display:contents there).
+   The live Score tab fits one screen: compact score header with
+   the basic stats (both batsmen, bowler, partnership, this over)
+   at the top and the scoring keypad directly under the tabs
+   (v2.82 — no longer pinned to the foot of a full-height glance,
+   which left a big empty gap on tall phones). Transfer / share /
+   declare / end-match follow the keypad; the full scorecard and
+   player stats stay in their tabs. Wide, landscape and foldable
+   layouts keep the panes above (.glance is display:contents).
    ================================================================ */
 .glance{display:contents}
 .head-extra,.controls-extra{min-width:0}
@@ -1085,15 +1086,14 @@ td,th{overflow-wrap:anywhere}
   .pane-side{order:2}
   .head-extra{order:3;margin-top:18px}
   .controls-extra{order:4}
-  /* One screen tall (svh so browser chrome collapsing mid-over
-     never resizes the keypad under the scorer's thumb), minus
-     the safe areas / host tab bar the pad must clear. */
+  /* No forced one-screen height (v2.82): pinning the keypad to
+     the foot of a 100svh glance left a huge empty gap above the
+     retire / penalty row on tall phones (iPhone Pro Max), worse
+     as the header shrank (swap circle, no win% bar). The glance
+     is now only as tall as its content, so the keypad flows
+     directly under the tabs and the footer actions follow it. */
   .match-wrap[data-tab="score"][data-phase="live"] .glance{
-    min-height:calc(100vh - max(env(safe-area-inset-top,0px),0px)
-      - max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
-    min-height:calc(100svh - max(env(safe-area-inset-top,0px),0px)
-      - max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
-    padding-bottom:10px}
+    padding-bottom:2px}
   .topbar{padding-top:10px;gap:8px}
   .topbar h1{font-size:17px}
   .scorebug{margin-top:8px;padding:10px 14px}
@@ -1120,12 +1120,14 @@ td,th{overflow-wrap:anywhere}
   .ball-pill{min-width:28px;padding:3px 5px;font-size:13px}
   .tabs{margin-top:8px;margin-bottom:10px}
   .tabs button{min-height:44px;padding-top:8px;padding-bottom:8px}
-  /* Keypad pinned to the bottom of the glance; button heights
-     scale with the viewport so the whole pad always fits. */
-  .pad{margin-top:auto}
+  /* Keypad directly under the tabs (the tabs' 10px bottom margin
+     is the only gap above the retire / penalty row); run-button
+     heights scale gently with the viewport, capped smaller than
+     before (v2.82) so they no longer balloon on tall phones. */
+  .pad{margin-top:0}
   .pad .freehit-note{display:none} /* FREE HIT badge is in the header */
   .pad .runs{gap:8px}
-  .run-btn{height:clamp(54px,12svh,104px);min-height:54px;padding:0;font-size:26px}
+  .run-btn{height:clamp(50px,9svh,76px);min-height:50px;padding:0;font-size:24px}
   .pad .extras{gap:8px;margin-top:8px}
   .pad .extras button{height:clamp(48px,7svh,60px);min-height:48px;padding:0 2px;font-size:15px}
   .pad .row3{gap:8px;margin-top:8px}
@@ -1133,7 +1135,7 @@ td,th{overflow-wrap:anywhere}
   .retire-btn,.penalty-btn{height:50px;min-height:48px;padding:6px 3px;font-size:14px}
   /* Over done: the picker is a popup; behind it a compact card
      takes the keypad's place so it can be reopened anytime. */
-  .nb-placeholder{margin-top:auto;padding:14px}
+  .nb-placeholder{margin-top:0;padding:14px}
   .nb-placeholder h2{font-size:17px}
   .next-bowler .chips{gap:6px;margin-top:6px}
   .next-bowler .bowler-chip{padding:8px 10px;min-height:44px;font-size:14px}
@@ -1150,7 +1152,7 @@ td,th{overflow-wrap:anywhere}
   .scorebug .bowl-line{font-size:12px;margin-top:4px}
   .scorebug-foot{margin-top:6px}
   .tabs{margin-top:8px;margin-bottom:10px}
-  .run-btn{height:clamp(52px,10svh,76px);min-height:52px;font-size:24px}
+  .run-btn{height:clamp(48px,8.8svh,64px);min-height:48px;font-size:23px}
   .pad .extras button{height:clamp(46px,6.5svh,54px);min-height:46px}
   .pad .row3 button{height:clamp(50px,7svh,58px);min-height:50px}
   .retire-btn,.penalty-btn{height:48px;min-height:48px}
@@ -1337,21 +1339,23 @@ select.text-input{font:inherit;color:var(--text);min-height:48px;
 }
 
 /* No win% bar while scoring (v2.68): the bar lives in the live
-   viewer and Analysis tab only, so the freed height goes back
-   to the run buttons and portrait scoring fits one screen with
-   a taller keypad. (.winbar rules below now size Analysis.) */
+   viewer and Analysis tab only. Run buttons capped smaller
+   (v2.82, was 11svh up to 100px): on a tall Pro Max they were
+   oversized, and with the keypad no longer pinned to the foot
+   of the screen the pad stays compact under the tabs.
+   (.winbar rules below now size Analysis.) */
 @media (max-width:699px) and (orientation:portrait){
   .winbar{margin-top:7px}
   .winbar-track{height:22px;font-size:12px}
   .winbar-cap{margin-top:2px;font-size:11px}
-  .run-btn{height:clamp(52px,11svh,100px);min-height:52px}
+  .run-btn{height:clamp(50px,9svh,76px);min-height:50px}
   .pad .extras button{height:clamp(44px,6.1svh,58px);min-height:44px}
   .pad .row3 button{height:clamp(48px,6.6svh,62px);min-height:48px}
   .retire-btn,.penalty-btn{height:52px}
 }
 @media (max-width:699px) and (orientation:portrait) and (max-height:740px){
   .winbar-track{height:20px}
-  .run-btn{height:clamp(50px,9.6svh,72px);min-height:50px}
+  .run-btn{height:clamp(48px,8.8svh,64px);min-height:48px}
   .pad .extras button{height:clamp(42px,5.8svh,50px);min-height:42px}
   .pad .row3 button{height:clamp(46px,6.4svh,54px);min-height:46px}
 }
@@ -1935,7 +1939,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.81";
+var APP_VERSION = "v2.82";
 var APP_VERSION_DATE = "Dec 20, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -18484,10 +18488,11 @@ function matchHtml() {
   /* Panes so wide / unfolded screens can split across the hinge:
      head (score header) + controls (keypad) on one side, batting &
      bowling cards on the other. On portrait phones the .glance
-     wrapper is exactly one screen — header, basic stats, tabs and
-     the keypad pinned to its foot — while transfer/share and
-     declare/end-match (head-extra / controls-extra) sit below the
-     fold and the tabs pick scorecard / stats (see responsive CSS). */
+     wrapper flows header, basic stats, tabs and the keypad
+     directly under them (v2.82, no full-height pin), with
+     transfer/share and declare/end-match (head-extra /
+     controls-extra) following it and the tabs picking
+     scorecard / stats (see responsive CSS). */
   var h = '<main class="wrap match-wrap" data-tab="' + ui.tab +
     '" data-phase="' + state.phase + '">' +
     '<div class="glance"><div class="pane pane-head"><div class="topbar">' +
