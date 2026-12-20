@@ -1939,7 +1939,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.85";
+var APP_VERSION = "v2.86";
 var APP_VERSION_DATE = "Dec 20, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -19514,9 +19514,19 @@ function retireSheetHtml() {
   var state = match;
   var current = currentInn(derivedNow());
   if (!current) return "";
-  if (!ui.ret) ui.ret = { who: null, mode: "hurt", replacement: "", error: "" };
+  if (!ui.ret) ui.ret = { target: "batsman", who: null, mode: "hurt",
+    replacement: "", error: "" };
   var ret = ui.ret;
-  var batsmanName = ret.who === "striker" ? current.striker
+  /* Dedicated Retire batsman / Retire bowler buttons (v2.86):
+     each opens its own sheet with only its own options — no
+     batsman choices while retiring the bowler, and no bowler
+     choice while retiring a batsman. A sheet restored from an
+     older saved state has no target; infer it from who (the old
+     bowler button pre-selected "bowler", the batsman one didn't). */
+  var retireBowler = ret.target ? ret.target === "bowler"
+    : ret.who === "bowler";
+  var batsmanName = retireBowler ? null
+    : ret.who === "striker" ? current.striker
     : ret.who === "nonStriker" ? current.nonStriker : null;
   var inningsEndsOnRetireOut = ret.mode === "out" &&
     current.wickets + 1 >= state.playersPerTeam - 1;
@@ -19524,29 +19534,31 @@ function retireSheetHtml() {
     current.batsmen.filter(function (b) { return b.out || b.batting; })
       .map(function (b) { return b.name; }));
 
-  var body = '<div class="stack">' +
-    [["striker", "Retire striker — " + nameHtml(current.striker),
-      current.striker],
-     ["nonStriker", "Retire non-striker — " +
-      nameHtml(current.nonStriker),
-      current.nonStriker]].map(function (o) {
-      var fig = current.batsmen.filter(function (b) {
-        return b.name === o[2];
-      })[0];
-      return '<button type="button" class="opt-wide' + (ret.who === o[0] ? " on" : "") +
-        '" data-act="ret-who" data-who="' + o[0] + '" aria-pressed="' + (ret.who === o[0]) +
-        '">' + o[1] +
-        (fig ? '<span class="sub tnum" style="display:block;font-size:12px;font-weight:600;opacity:.8">' +
-          fig.runs + " (" + fig.balls + "b)" + creaseTimeHtml(fig) +
-          " at crease</span>" : "") + "</button>";
-    }).join("");
-  if (state.currentBowler) {
-    body += '<button type="button" class="opt-wide' + (ret.who === "bowler" ? " on" : "") +
-      '" data-act="ret-who" data-who="bowler" aria-pressed="' + (ret.who === "bowler") +
-      '">Retire bowler — ' + nameHtml(state.currentBowler) +
-      "</button>";
+  /* Batsman sheet: striker / non-striker only. Bowler sheet:
+     no who-options at all — the dedicated button already chose
+     the current bowler, so it goes straight to the replacement. */
+  var body = "";
+  if (!retireBowler) {
+    body = '<div class="stack">' +
+      [["striker", "Retire striker — " + nameHtml(current.striker),
+        current.striker],
+       ["nonStriker", "Retire non-striker — " +
+        nameHtml(current.nonStriker),
+        current.nonStriker]].map(function (o) {
+        var fig = current.batsmen.filter(function (b) {
+          return b.name === o[2];
+        })[0];
+        return '<button type="button" class="opt-wide' + (ret.who === o[0] ? " on" : "") +
+          '" data-act="ret-who" data-who="' + o[0] + '" aria-pressed="' + (ret.who === o[0]) +
+          '">' + o[1] +
+          (fig ? '<span class="sub tnum" style="display:block;font-size:12px;font-weight:600;opacity:.8">' +
+            fig.runs + " (" + fig.balls + "b)" + creaseTimeHtml(fig) +
+            " at crease</span>" : "") + "</button>";
+      }).join("") + "</div>";
+  } else if (!state.currentBowler) {
+    body = '<p style="font-weight:600;margin-top:12px">' +
+      "No bowler is bowling right now.</p>";
   }
-  body += "</div>";
 
   if (batsmanName) {
     body += '<div style="margin-top:16px"><div class="opt-grid" style="margin-top:0">' +
@@ -19575,7 +19587,7 @@ function retireSheetHtml() {
       " (" + (ret.mode === "hurt" ? "hurt" : "out") + ")</button></div>";
   }
 
-  if (ret.who === "bowler" && state.currentBowler) {
+  if (retireBowler && state.currentBowler) {
     body += '<div style="margin-top:16px"><p class="small dim">' +
       nameHtml(state.currentBowler) +
       " is marked unavailable for the rest of this innings (typing their name " +
@@ -19598,7 +19610,8 @@ function retireSheetHtml() {
         ? " — " + nameHtml(ret.replacement.trim()) + " to bowl" : "") +
       "</button></div>";
   }
-  return sheetShell("Retire a player", body, "", true);
+  return sheetShell(retireBowler ? "Retire bowler" : "Retire batsman",
+    body, "", true);
 }
 
 function retireConfirmBatsman() {
@@ -22480,7 +22493,10 @@ document.addEventListener("click", function (e) {
       var kind = el.getAttribute("data-sheet");
       if (kind === "wicket") openWicketSheet(null, 0, 0);
       else if (kind === "retire") {
-        ui.ret = { who: el.getAttribute("data-retire") === "bowler" ? "bowler" : null,
+        var retireTarget = el.getAttribute("data-retire") === "bowler"
+          ? "bowler" : "batsman";
+        ui.ret = { target: retireTarget,
+          who: retireTarget === "bowler" ? "bowler" : null,
           mode: "hurt", replacement: "", error: "" };
         ui.sheet = { kind: "retire" }; render();
       }
