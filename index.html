@@ -1369,11 +1369,21 @@ html.kb-open .sheet-wicket{height:var(--vv-height,100dvh);
 html.kb-open .sheet-wicket .err{margin-top:6px}
 html.kb-open .sheet-wicket .sheet-actions{margin-top:6px}
 html.kb-open .sheet-wicket .sheet-actions .btn{min-height:46px}
-html.kb-open .sheet-wicket .chips,html.kb-open .sheet-wicket .pick-chips,
-html.kb-open .sheet-wicket.wk-runout .chips,
-html.kb-open .sheet-wicket.wk-runout .pick-chips,
-html.kb-open .sheet-wicket.wk-roomy .chips{
-  max-height:none;overflow:visible}
+/* Foldable outer screens (v2.74): the keyboard takes roughly
+   half a short, narrow display, so typed-match chips must fit
+   in what is left above it. The strip is capped to a few rows
+   and scrolls internally for the rest, hints that only repeat
+   the placeholder hide, and JS (ensureSuggestionsVisible)
+   scrolls the popup the moment matches appear so the field
+   and its matches sit above the keyboard — never under it. */
+html.kb-open .sheet .chips{gap:6px;margin-top:6px;
+  max-height:min(168px,calc(var(--vv-height,100dvh)*.38));
+  overflow-y:auto;overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;padding-bottom:2px}
+html.kb-open .sheet .chip{min-height:42px;padding:8px 12px;font-size:14px}
+html.kb-open .pick-label{margin-top:8px}
+html.kb-open .pick-label .dim,html.kb-open .nb-hint{display:none}
+html.kb-open .out-line{margin-top:6px;font-size:14px}
 @media (min-width:640px){
   html.kb-open .sheet.sheet-wicket{height:auto;
     max-height:calc(var(--vv-height,100dvh) - 32px)}
@@ -1876,7 +1886,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.73";
+var APP_VERSION = "v2.74";
 var APP_VERSION_DATE = "Dec 19, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -16173,7 +16183,7 @@ function bowlerSheetHtml() {
       chipNote: function (name) { return bowlerChipNote(current, name); },
       placeholder: "Registered player or new name",
     }) +
-    '<p class="small dim" style="margin:6px 0 0">Type 3+ letters to see ' +
+    '<p class="small dim nb-hint" style="margin:6px 0 0">Type 3+ letters to see ' +
     "matching players, or type a new name to add them.</p>";
   if (nb.error) h += '<p class="err" role="alert">' + esc(nb.error) + "</p>";
   h += '<div class="nb-actions">' +
@@ -19815,6 +19825,10 @@ document.addEventListener("input", function (e) {
     cfg.value = e.target.value;
     var box = document.querySelector('[data-chips-for="' + field + '"]');
     if (box) box.innerHTML = chipsHtml(cfg);
+    /* Matches just appeared below the field: on a foldable
+       outer screen that is under the keyboard unless the
+       popup scrolls now (v2.74). */
+    ensureSuggestionsVisible(e.target);
   }
   if (field === "end.note" && ui.end && match) {
     var preview = document.querySelector(".end-preview .fd");
@@ -20069,6 +20083,66 @@ function ensureFieldVisible(el) {
     box.scrollTop -= (boxRect.top + 8) - wrapRect.top;
   }
 }
+/* Typed matches appear BELOW the field, exactly where the
+   keyboard sits on a foldable outer screen: ensuring the field
+   alone is visible (above) leaves the matches covered. When
+   matches appear, scroll the popup's own content area just
+   enough that the match strip's bottom clears the keyboard,
+   without scrolling the field's label off the top — if field +
+   strip are taller than the visible area, the label pins to
+   the top and the capped strip scrolls internally for the
+   rest. Outside a popup (wizard, 2nd innings) the page itself
+   scrolls by the same amount, measured against the visual
+   viewport so the strip ends above the keyboard. No-op when
+   everything is already in view, so it never fights a scorer
+   who scrolled the popup themselves. */
+function ensureSuggestionsVisible(el) {
+  if (!el || !el.closest) return;
+  var field = el.getAttribute && el.getAttribute("data-field");
+  var chips = field ? document.querySelector(
+    '[data-chips-for="' + field + '"]') : null;
+  if (!chips || !chips.children.length) {
+    ensureFieldVisible(el);
+    return;
+  }
+  var wrap = el.closest(".name-field") || el;
+  var box = el.closest(".wk-scroll") || el.closest(".sheet");
+  var chipsRect = chips.getBoundingClientRect();
+  var wrapRect = wrap.getBoundingClientRect();
+  if (box) {
+    var boxRect = box.getBoundingClientRect();
+    var limit = boxRect.bottom - 8;
+    if (chipsRect.bottom > limit) {
+      var delta = Math.min(chipsRect.bottom - limit,
+        wrapRect.top - (boxRect.top + 4));
+      if (delta > 0) box.scrollTop += delta;
+    } else if (el.getBoundingClientRect().top < boxRect.top + 4) {
+      box.scrollTop -= (boxRect.top + 4) -
+        el.getBoundingClientRect().top;
+    }
+    return;
+  }
+  var vv = window.visualViewport;
+  var vvBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+  if (chipsRect.bottom > vvBottom - 8) {
+    var pageDelta = Math.min(chipsRect.bottom - (vvBottom - 8),
+      Math.max(0, wrapRect.top - 8));
+    if (pageDelta > 0) window.scrollBy(0, pageDelta);
+  }
+}
+/* After a match is tapped the confirm button is the next tap:
+   bring it above the keyboard too (wicket footer is already
+   pinned, so this only moves the bowler / retire sheets). */
+function ensureConfirmVisible(btn) {
+  if (!btn || !btn.closest) return;
+  var box = btn.closest(".wk-scroll") || btn.closest(".sheet");
+  if (!box) return;
+  var boxRect = box.getBoundingClientRect();
+  var btnRect = btn.getBoundingClientRect();
+  if (btnRect.bottom > boxRect.bottom - 8) {
+    box.scrollTop += btnRect.bottom - (boxRect.bottom - 8);
+  }
+}
 function syncVisualViewport() {
   var vv = window.visualViewport;
   var height = vv ? vv.height : window.innerHeight;
@@ -20096,7 +20170,7 @@ function syncVisualViewport() {
   if (isTextEntry(active) && active.closest &&
       active.closest(".sheet") &&
       Date.now() - kbFocusAt < 900) {
-    ensureFieldVisible(active);
+    ensureSuggestionsVisible(active);
   }
 }
 if (window.visualViewport) {
@@ -20119,10 +20193,14 @@ document.addEventListener("focusin", function (e) {
   /* Keyboard animation + sheet resize settle over a few frames. */
   var field = e.target;
   setTimeout(function () {
-    if (document.activeElement === field) ensureFieldVisible(field);
+    if (document.activeElement === field) {
+      ensureSuggestionsVisible(field);
+    }
   }, 80);
   setTimeout(function () {
-    if (document.activeElement === field) ensureFieldVisible(field);
+    if (document.activeElement === field) {
+      ensureSuggestionsVisible(field);
+    }
   }, 380);
 });
 var kbFocusOutTimer = null;
@@ -20243,7 +20321,10 @@ function selectNameChip(field, name) {
   }
   if (field === "nb.name") {
     var bb = $('[data-act="nb-confirm"]');
-    if (bb) { bb.textContent = "Bowl " + name; bb.disabled = false; }
+    if (bb) {
+      bb.textContent = "Bowl " + name; bb.disabled = false;
+      ensureConfirmVisible(bb);
+    }
   }
   if (field === "wk.newBatsman") {
     var wkBtn = $('[data-act="wk-confirm"]');
