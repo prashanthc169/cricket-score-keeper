@@ -722,7 +722,7 @@ td,th{overflow-wrap:anywhere}
 @media (min-width:700px){
   .wrap{max-width:820px}
   .match-wrap{max-width:1180px;display:grid;align-items:start;
-    grid-template-columns:minmax(330px,5fr) minmax(330px,6fr);
+    grid-template-columns:minmax(350px,6fr) minmax(300px,5fr);
     grid-template-areas:"head side" "controls side" "extra side" "cextra side";
     column-gap:clamp(18px,3vw,32px)}
   .pane-head{grid-area:head}
@@ -756,7 +756,7 @@ td,th{overflow-wrap:anywhere}
 /* Desktop: roomier side panels, team stats side by side. */
 @media (min-width:1024px){
   .match-wrap{max-width:1260px;
-    grid-template-columns:minmax(380px,5fr) minmax(440px,7fr)}
+    grid-template-columns:minmax(420px,6fr) minmax(380px,6fr)}
   .home-wrap{max-width:1180px}
   .wiz-wrap{max-width:880px}
   .stats-stack{display:grid;grid-template-columns:1fr 1fr;align-items:start}
@@ -996,8 +996,9 @@ td,th{overflow-wrap:anywhere}
 .sheet-wicket.wk-runout .chips,.sheet-wicket.wk-runout .pick-chips{
   max-height:44px}
 /* No fielder field (bowled / LBW / hit wicket / retired): the
-   new-batsman strip gets the freed room. */
-.sheet-wicket.wk-roomy .pick-chips{max-height:186px}
+   typed-match strip under the new-batsman field gets the freed
+   room (matches only appear after 3+ letters are typed). */
+.sheet-wicket.wk-roomy .chips{max-height:186px}
 .sheet-wicket .err{flex:none;margin:8px 0 0}
 .sheet-wicket .sheet-actions{position:static;flex:none;margin-top:8px;
   padding:8px 0 0;border-top:1px solid var(--border)}
@@ -1006,14 +1007,14 @@ td,th{overflow-wrap:anywhere}
   .sheet-wicket .chips,.sheet-wicket .pick-chips{max-height:138px}
   .sheet-wicket.wk-runout .chips,.sheet-wicket.wk-runout .pick-chips{
     max-height:90px}
-  .sheet-wicket.wk-roomy .pick-chips{max-height:234px}
+  .sheet-wicket.wk-roomy .chips{max-height:234px}
 }
 @media (max-height:640px){
   .sheet-wicket .sheet-head .icon-btn{width:40px;height:40px;min-height:40px}
   .sheet-wicket .popup-stats .score{font-size:18px}
   .sheet-wicket .wk-dismissals .opt-btn{min-height:42px;font-size:13px}
   .sheet-wicket .chips,.sheet-wicket .pick-chips{max-height:44px}
-  .sheet-wicket.wk-roomy .pick-chips{max-height:90px}
+  .sheet-wicket.wk-roomy .chips{max-height:90px}
   .sheet-wicket .sheet-actions .btn{min-height:48px}
 }
 @media (min-width:640px){
@@ -1247,16 +1248,44 @@ select.text-input{font:inherit;color:var(--text);min-height:48px;
   .shot-grid{gap:8px}
 }
 
-/* Win bar joins the single-glance header: keypad gives back the
-   height so portrait scoring still fits one screen. */
+/* Scorecard cards: base size on phones (Scorecard tab); a bit
+   smaller on wide / unfolded-foldable screens, where the
+   scorecard pane also takes a narrower share of the width, so
+   the scoring pane (score header + keypad) gets more room.
+   The score header itself trims its padding there too. */
+.scorecard-card{padding-top:12px;padding-bottom:12px}
+.scorecard-title{font-size:18px}
+.scorecard-bowling{margin:12px 0 0;font-size:16px}
+@media (min-width:700px),(horizontal-viewport-segments:2){
+  .pane-side .card-stack{gap:10px}
+  .scorecard-card{padding:8px 12px}
+  .scorecard-title{font-size:16px}
+  .scorecard-bowling{margin-top:8px;font-size:14px}
+  .scorecard-card table{font-size:13px}
+  .scorecard-card th{padding:3px 6px}
+  .scorecard-card td{padding:4px 6px}
+  .scorecard-card th:first-child,.scorecard-card td:first-child{padding-left:0}
+  .scorecard-card th:last-child,.scorecard-card td:last-child{padding-right:0}
+  .scorecard-card td .dismissal{font-size:11px}
+  .scorecard-card p{margin:4px 0}
+  .scorecard-card .table-scroll{margin-top:4px}
+  .scorebug{padding:12px 14px}
+  .scorebug .pair{margin-top:8px}
+  .scorebug .winbar{margin-top:8px}
+  .scorebug .winbar-track{height:22px;font-size:12px}
+}
+
+/* Win bar in the single-glance header (v2.67): no caption line
+   under it while scoring — the bar itself carries both teams and
+   their %, and the target/projected description stays in the
+   Analysis tab. The freed caption height goes back to the run
+   buttons, so portrait scoring still fits one screen with a
+   taller keypad. */
 @media (max-width:699px) and (orientation:portrait){
   .winbar{margin-top:7px}
   .winbar-track{height:22px;font-size:12px}
   .winbar-cap{margin-top:2px;font-size:11px}
-  /* Retire pair (52px) replaces the old 44px dashed button;
-     the two run rows each give back 4px so the glance height
-     — and the keypad position after every ball — is unchanged. */
-  .run-btn{height:clamp(48px,9.8svh,92px);min-height:48px}
+  .run-btn{height:clamp(52px,11svh,100px);min-height:52px}
   .pad .extras button{height:clamp(44px,6.1svh,58px);min-height:44px}
   .pad .row3 button{height:clamp(48px,6.6svh,62px);min-height:48px}
   .scorebug .time-line{margin-top:4px;font-size:12px}
@@ -1264,7 +1293,7 @@ select.text-input{font:inherit;color:var(--text);min-height:48px;
 }
 @media (max-width:699px) and (orientation:portrait) and (max-height:740px){
   .winbar-track{height:20px}
-  .run-btn{height:clamp(46px,8.6svh,64px);min-height:46px}
+  .run-btn{height:clamp(50px,9.6svh,72px);min-height:50px}
   .pad .extras button{height:clamp(42px,5.8svh,50px);min-height:42px}
   .pad .row3 button{height:clamp(46px,6.4svh,54px);min-height:46px}
 }
@@ -1335,7 +1364,7 @@ html.kb-open .sheet-wicket .sheet-actions .btn{min-height:46px}
 html.kb-open .sheet-wicket .chips,html.kb-open .sheet-wicket .pick-chips,
 html.kb-open .sheet-wicket.wk-runout .chips,
 html.kb-open .sheet-wicket.wk-runout .pick-chips,
-html.kb-open .sheet-wicket.wk-roomy .pick-chips{
+html.kb-open .sheet-wicket.wk-roomy .chips{
   max-height:none;overflow:visible}
 @media (min-width:640px){
   html.kb-open .sheet.sheet-wicket{height:auto;
@@ -1827,8 +1856,8 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.66";
-var APP_VERSION_DATE = "Dec 18, 2026";
+var APP_VERSION = "v2.67";
+var APP_VERSION_DATE = "Dec 19, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
 }
@@ -13190,8 +13219,7 @@ function applyRetireBowler(name, replacement) {
     registerPlayer(next, inn.bowlingTeam, replacement);
     next.currentBowler = replacement;
   }
-  /* Marking a bowler retired from the next-bowler popup keeps the
-     popup open; a replacement from the retire sheet closes it. */
+  /* A replacement from the retire sheet closes the sheet. */
   ui.sheet = { kind: !replacement && needsBowlerNow() ? "bowler" : "none" };
   /* Replacement bowler chosen: back to the top to keep scoring. */
   if (replacement) scrollToScoringTop();
@@ -13949,13 +13977,20 @@ function chipsHtml(opts) {
       playerKey(regPlayer.nickname) !== playerKey(name)
       ? ' <span style="opacity:.65">“' + esc(regPlayer.nickname) +
         "”</span>" : "";
+    /* Optional caller note (bowling figures, retired, resumed…)
+       shown only on these typed matches — never as an upfront
+       list while choosing a player (v2.67). */
+    var note = opts.chipNote ? opts.chipNote(name) : "";
     return '<button type="button" class="chip' +
       (regPlayer ? " reg" : "") + (selected ? " on" : "") +
       '" data-act="chip" data-field="' +
       esc(opts.field) + '" data-name="' + esc(name) +
       '" aria-pressed="' + selected + '" aria-label="Use ' +
       esc(name) + (regPlayer ? " (registered Fun Cricket player)" : "") +
-      " for " + esc(opts.label) + '">' + esc(name) + nick + "</button>";
+      (note ? ", " + esc(note) : "") +
+      " for " + esc(opts.label) + '">' + esc(name) + nick +
+      (note ? ' <span style="opacity:.65">· ' + esc(note) + "</span>" : "") +
+      "</button>";
   }).join("");
 }
 /** Registry of live name-field configs so typing can refresh chips. */
@@ -15425,7 +15460,7 @@ function scorebugHtml(d, current) {
   h += '<p class="sub tnum">' + esc(sub) + "</p>";
   var dlsLine = dlsLineText(state, d, current);
   if (dlsLine) h += '<p class="dls-line tnum">' + esc(dlsLine) + "</p>";
-  h += winBarHtml(state, currentWinProb(state));
+  h += winBarHtml(state, currentWinProb(state), { compact: true });
   if (state.phase === "inningsBreak") {
     h += '<p class="sky-note">Innings break' +
       (current.declared ? " — " + esc(teamName(state, current.battingTeam)) + " declared" : "") +
@@ -15557,58 +15592,36 @@ function bowlerFiguresLabel(fig) {
   return overs + ", " + fig.wickets + "/" + fig.runs;
 }
 
-/**
- * One-tap chips for bowlers who have already bowled this innings,
- * most-recently-bowled first, with overs + figures. Bowlers at the max
- * overs are shown disabled with the reason (warning only when limits
- * aren't strict); the highlighted chip is the most likely pick.
- */
-function bowlerSuggestionsHtml(current, opts) {
-  var state = match;
-  var excluded = {};
-  (opts.exclude || []).forEach(function (s) { excluded[s.toLowerCase()] = true; });
-  var returning = current.bowlerRecency.filter(function (name) {
-    return !excluded[name.toLowerCase()];
+/** Short note for a typed bowler match (v2.67): figures so far,
+    yet-to-bowl, retired, or at the overs cap. Shown only on the
+    matches that appear after the scorer types 3+ letters — no
+    player list is shown upfront while choosing a bowler. */
+function bowlerChipNote(current, name) {
+  var fig = current.bowlers.filter(function (b) {
+    return b.name.toLowerCase() === name.toLowerCase();
+  })[0];
+  var bits = [];
+  if (fig) bits.push(bowlerFiguresLabel(fig));
+  else if ((match.players[current.bowlingTeam] || []).some(function (n) {
+    return n.toLowerCase() === name.toLowerCase();
+  })) bits.push("yet to bowl");
+  if (current.retiredBowlers.some(function (r) {
+    return r.toLowerCase() === name.toLowerCase();
+  })) bits.push("🏥 retired");
+  if (fig && bowlerLimitEnabled(match) &&
+      fig.balls >= match.maxOversPerBowler * 6) {
+    bits.push("max " + match.maxOversPerBowler + " overs bowled");
+  }
+  return bits.join(" · ");
+}
+/** Same idea for a typed batsman match: a retired-hurt player
+    resuming is flagged on the match, not listed upfront. */
+function batsmanChipNote(current, name) {
+  var hurt = current.batsmen.some(function (b) {
+    return b.retiredHurt &&
+      b.name.toLowerCase() === name.toLowerCase();
   });
-  if (returning.length === 0) return "";
-  return '<div class="chips">' + returning.map(function (name) {
-    var fig = current.bowlers.filter(function (b) { return b.name === name; })[0];
-    if (!fig) return "";
-    var maxed = bowlerLimitEnabled(state) &&
-      fig.balls >= state.maxOversPerBowler * 6;
-    var retired = current.retiredBowlers.some(function (r) {
-      return r.toLowerCase() === name.toLowerCase();
-    });
-    var disabled = (maxed && state.strictBowlingLimits) ||
-      (retired && !!opts.disableRetired);
-    var reason = maxed ? "max " + state.maxOversPerBowler + " overs bowled"
-      : retired ? "retired" : null;
-    var isHighlight = opts.highlight &&
-      opts.highlight.toLowerCase() === name.toLowerCase() && !disabled;
-    var isSelected = opts.selected &&
-      opts.selected.trim().toLowerCase() === name.toLowerCase();
-    var cls = "bowler-chip" + (isHighlight ? " hl" : "") +
-      (isSelected && !isHighlight ? " sel" : "") + (retired ? " retired" : "");
-    var h = '<span class="chip-wrap"><button type="button" class="' + cls + '"' +
-      (disabled ? " disabled" : "") +
-      ' data-act="' + opts.act + '" data-name="' + esc(name) +
-      '" title="' + esc(name) + '" aria-label="Bowl ' +
-      esc(displayName(name)) + ", " + esc(bowlerFiguresLabel(fig)) +
-      (isHighlight ? ", suggested next bowler" : "") +
-      (retired && !opts.disableRetired ? ", retired — tap twice to bring back" : "") +
-      (reason ? ". " + esc(reason) : "") + '">' +
-      (isHighlight ? '<span class="hl-cap">' + esc(opts.highlightLabel || "★ LIKELY NEXT") + "</span>" : "") +
-      nameHtml(name) +
-      '<span class="fig tnum"> — ' + esc(bowlerFiguresLabel(fig)) + "</span>" +
-      (reason ? '<span class="reason">' + (retired && !maxed ? "🏥 " : "") + esc(reason) +
-        (maxed && !state.strictBowlingLimits ? " ⚠" : "") + "</span>" : "") +
-      "</button>";
-    if (opts.onRetire && !retired) {
-      h += '<button type="button" class="retire-x" data-act="retire-bowler-mark" data-name="' +
-        esc(name) + '" aria-label="Retire ' + esc(name) + ' for this innings">🏥</button>';
-    }
-    return h + "</span>";
-  }).join("") + "</div>";
+  return hurt ? "🏥 retired hurt — resume" : "";
 }
 
 /** True when the over is done and the next bowler is still to choose. */
@@ -15674,9 +15687,14 @@ function popupScoreHtml(current) {
     fmtAllocOvers(current.allocOvers) + " ov)</span></div></section>";
 }
 
-/** Over-complete popup: score/overs line on top, then returning bowlers with
-    figures (likely next highlighted), yet-to-bowl names and a
-    type-a-name field. Bowling limits are enforced in nbPick. */
+/** Over-complete popup (v2.67): score/overs line on top, then the
+    name field straight away — no returning-bowler or yet-to-bowl
+    suggestion lists occupying the screen, and no suggested name
+    prefilled. The scorer types the first letters (3+) and only
+    matching players appear, with figures / retired / max-overs
+    notes; a brand-new name can be typed in full. The field is
+    visible without scrolling, keyboard or not. Bowling limits
+    are enforced in nbPick. */
 function bowlerSheetHtml() {
   var state = match;
   if (!state) return "";
@@ -15684,27 +15702,10 @@ function bowlerSheetHtml() {
   var current = currentInn(d);
   if (!current || state.phase !== "live" ||
       state.currentBowler !== null || current.complete) return "";
-  var twoOversAgo = current.overBowlers[current.overBowlers.length - 2];
-  var twoFig = current.bowlers.filter(function (b) { return b.name === twoOversAgo; })[0];
-  var suggested = (twoOversAgo &&
-    twoOversAgo.toLowerCase() !== (current.lastOverBowler || "").toLowerCase() &&
-    !current.retiredBowlers.some(function (r) {
-      return r.toLowerCase() === twoOversAgo.toLowerCase();
-    }) &&
-    !(bowlerLimitEnabled(state) && state.strictBowlingLimits && twoFig &&
-      twoFig.balls >= state.maxOversPerBowler * 6)) ? twoOversAgo : null;
   if (!ui.nb || ui.nb.forBalls !== current.balls) {
-    ui.nb = { forBalls: current.balls, name: suggested || "", error: "", bringBack: null };
+    ui.nb = { forBalls: current.balls, name: "", error: "", bringBack: null };
   }
   var nb = ui.nb;
-  var yetToBowl = (state.players[current.bowlingTeam] || []).filter(function (p) {
-    return !current.bowlerRecency.some(function (b) {
-      return b.toLowerCase() === p.toLowerCase();
-    });
-  });
-  var hasReturning = current.bowlerRecency.some(function (b) {
-    return b.toLowerCase() !== (current.lastOverBowler || "").toLowerCase();
-  });
 
   var overDone = Math.floor(current.balls / 6);
   var h = popupScoreHtml(current) +
@@ -15717,47 +15718,17 @@ function bowlerSheetHtml() {
     (current.lastOverBowler
       ? " \u00b7 " + nameHtml(current.lastOverBowler) +
         " can't bowl consecutive overs"
-      : "") + ".</p>";
-  if (hasReturning) {
-    h += '<p style="margin:12px 0 0;font-weight:700;font-size:14px">Returning bowlers — tap to bowl' +
-      (suggested ? '<span class="dim" style="font-weight:600"> · ' +
-        nameHtml(suggested) +
-        " bowled two overs ago</span>" : "") + "</p>" +
-      bowlerSuggestionsHtml(current, {
-        exclude: current.lastOverBowler ? [current.lastOverBowler] : [],
-        highlight: suggested, selected: nb.name,
-        act: "nb-pick", onRetire: true,
-      });
-  }
-  if (yetToBowl.length > 0) {
-    h += '<p style="margin:12px 0 0;font-weight:700;font-size:14px">Yet to bowl</p><div class="chips">' +
-      yetToBowl.map(function (p) {
-        var retired = current.retiredBowlers.some(function (r) {
-          return r.toLowerCase() === p.toLowerCase();
-        });
-        var s = '<span class="chip-wrap"><button type="button" class="bowler-chip' +
-          (retired ? " retired" : "") + '" data-act="nb-pick" data-name="' + esc(p) +
-          '" title="' + esc(p) + '" aria-label="Bowl ' +
-          esc(displayName(p)) +
-          (retired ? ", retired — tap twice to bring back" : "") +
-          '">' + nameHtml(p) +
-          (retired ? " 🏥 retired" : "") + "</button>";
-        if (!retired) {
-          s += '<button type="button" class="retire-x" data-act="retire-bowler-mark" data-name="' +
-            esc(p) + '" aria-label="Retire ' + esc(p) + ' for this innings">🏥</button>';
-        }
-        return s + "</span>";
-      }).join("") + "</div>";
-  }
-  h += '<p class="small dim nb-hint">🏥 beside a name = retired / unavailable this innings.</p>' +
+      : "") + ".</p>" +
     regNameField({
-      label: "Or type another registered player / a new name",
+      label: "Next bowler",
       field: "nb.name", value: nb.name,
       suggestions: playerSuggestions(state, current.bowlingTeam,
-        (current.lastOverBowler ? [current.lastOverBowler] : [])
-          .concat(current.bowlerRecency).concat(yetToBowl)),
+        current.lastOverBowler ? [current.lastOverBowler] : []),
+      chipNote: function (name) { return bowlerChipNote(current, name); },
       placeholder: "Registered player or new name",
-    });
+    }) +
+    '<p class="small dim" style="margin:6px 0 0">Type 3+ letters to see ' +
+    "matching players, or type a new name to add them.</p>";
   if (nb.error) h += '<p class="err" role="alert">' + esc(nb.error) + "</p>";
   h += '<div class="nb-actions">' +
     '<button type="button" class="btn btn-accent" style="flex:1" data-act="nb-confirm"' +
@@ -16759,8 +16730,8 @@ function scorecardHtml(d) {
   var state = match;
   var h = '<div class="card-stack">';
   d.innings.forEach(function (inn, innIdx) {
-    h += '<section class="card" style="padding-top:12px;padding-bottom:12px">' +
-      '<h2 style="font-size:18px">' + esc(teamName(state, inn.battingTeam)) + " innings " +
+    h += '<section class="card scorecard-card">' +
+      '<h2 class="scorecard-title">' + esc(teamName(state, inn.battingTeam)) + " innings " +
       '<span class="tnum">' + inn.runs + "/" + inn.wickets + (inn.declared ? " dec" : "") + "</span> " +
       '<span class="tnum small dim">(' + inn.oversText + "/" +
       fmtAllocOvers(inn.allocOvers) + " ov)</span></h2>" +
@@ -16789,7 +16760,7 @@ function scorecardHtml(d) {
             nameHtml(f.name) + ", " + f.over + " ov)";
         }).join(", ") + "</p>";
     }
-    h += '<h3 class="fd" style="margin:12px 0 0;font-size:16px">Bowling</h3>' +
+    h += '<h3 class="fd scorecard-bowling">Bowling</h3>' +
       '<div class="table-scroll tnum"><table><thead><tr><th>Bowler</th>' +
       '<th class="r">O</th><th class="r">M</th><th class="r">R</th><th class="r">W</th><th class="r">Econ</th>' +
       "</tr></thead><tbody>" +
@@ -16806,8 +16777,8 @@ function scorecardHtml(d) {
       esc(d.result) + "</p>";
   }
   if (d.dls && d.dls.active) {
-    h += '<section class="card" style="padding-top:12px;padding-bottom:12px">' +
-      '<h2 style="font-size:17px">🌧️ DLS</h2>' +
+    h += '<section class="card scorecard-card">' +
+      '<h2 class="scorecard-title">🌧️ DLS</h2>' +
       '<p class="small tnum" style="margin:4px 0 0">Revised target ' +
       (d.target !== null ? d.target : "—") + " off " +
       fmtAllocOvers(d.dls.alloc2) + " overs (originally " +
@@ -17076,9 +17047,13 @@ function shotLegendHtml() {
       '"></span>' + i[1] + "</span>";
   }).join("") + "</div>";
 }
-function winBarHtml(state, wp) {
+function winBarHtml(state, wp, opts) {
   if (!wp) return "";
   var a = Math.max(0, Math.min(100, wp.teamA));
+  /* While scoring (opts.compact, the score header) there is no
+     caption describing the bar — teams and % inside the bar are
+     enough, and the saved line is scoring room. The Analysis
+     tab keeps the caption (target / projected / final). */
   var cap;
   if (wp.final) cap = "Final result";
   else if (wp.target != null && wp.need != null) {
@@ -17105,8 +17080,9 @@ function winBarHtml(state, wp) {
     '<span class="wb-pct">' + b + "%</span>" +
     (b >= 20 ? '<span class="wb-name">' + esc(state.teamB) + "</span>" : "") +
     "</span></div>" +
-    '<div class="winbar-cap"><span class="who">🏆 Win %</span>' +
-    '<span class="tnum">' + esc(cap) + "</span></div></div>";
+    (opts && opts.compact ? "" :
+      '<div class="winbar-cap"><span class="who">🏆 Win %</span>' +
+      '<span class="tnum">' + esc(cap) + "</span></div>") + "</div>";
 }
 function winHistorySvg(state) {
   var hist = winProbHistory(state);
@@ -18101,33 +18077,19 @@ function wicketSheetHtml() {
     });
   }
   if (!inningsEnds) {
-    var hurt = current.batsmen.filter(function (b) { return b.retiredHurt; });
-    function newBatChip(name, sub) {
-      var selected = wk.newBatsman.trim().toLowerCase() ===
-        name.toLowerCase();
-      return '<button type="button" class="chip pick' +
-        (selected ? " on" : "") + '" data-act="wk-new" data-name="' +
-        esc(name) + '" aria-pressed="' + selected +
-        '" aria-label="New batsman ' + esc(displayName(name)) +
-        (sub ? ", retired hurt, resume" : "") + '">' +
-        nameHtml(name) +
-        (sub ? '<span class="sub">' + esc(sub) + "</span>" : "") +
-        "</button>";
-    }
+    /* No suggestion list upfront (v2.67) — not even retired-hurt
+       resume chips. The name field comes straight away; typing
+       3+ letters shows matching players only, with a
+       retired-hurt player flagged on their match. */
     body += '<p class="pick-label">New batsman' +
       ' <span class="dim">— type 3+ letters for matching ' +
       "registered players, or type a new name to add them</span></p>";
-    if (hurt.length) {
-      body += '<div class="pick-chips">' +
-        hurt.map(function (b) {
-          return newBatChip(b.name, "🏥 retired hurt — resume");
-        }).join("") + "</div>";
-    }
     body += regNameField({
       label: "New batsman name",
       field: "wk.newBatsman", value: wk.newBatsman,
       suggestions: battingSuggestions,
       exclude: [current.striker, current.nonStriker],
+      chipNote: function (name) { return batsmanChipNote(current, name); },
       placeholder: "Registered player or new name",
     });
   } else {
@@ -18194,17 +18156,6 @@ function retireSheetHtml() {
   var battingSuggestions = playerSuggestions(state, current.battingTeam,
     current.batsmen.filter(function (b) { return b.out || b.batting; })
       .map(function (b) { return b.name; }));
-  var hurtNames = current.batsmen.filter(function (b) { return b.retiredHurt; })
-    .map(function (b) { return b.name; });
-  var replacementHighlight = current.bowlerRecency.filter(function (name) {
-    if (name.toLowerCase() === (state.currentBowler || "").toLowerCase()) return false;
-    if (current.retiredBowlers.some(function (r) {
-      return r.toLowerCase() === name.toLowerCase();
-    })) return false;
-    var fig = current.bowlers.filter(function (b) { return b.name === name; })[0];
-    return !(bowlerLimitEnabled(state) && state.strictBowlingLimits && fig &&
-      fig.balls >= state.maxOversPerBowler * 6);
-  })[0] || null;
 
   var body = '<div class="stack">' +
     [["striker", "Retire striker — " + nameHtml(current.striker),
@@ -18244,12 +18195,9 @@ function retireSheetHtml() {
         label: "Replacement batsman", field: "ret.replacement", value: ret.replacement,
         suggestions: battingSuggestions,
         exclude: [current.striker, current.nonStriker],
+        chipNote: function (name) { return batsmanChipNote(current, name); },
         placeholder: "Registered player or new name",
       });
-      if (hurtNames.length) {
-        body += '<p class="small dim">Retired hurt and able to resume: ' +
-          hurtNames.map(nameHtml).join(", ") + "</p>";
-      }
     } else {
       body += '<p style="font-weight:600;margin-top:12px">That\'s the last wicket — the innings ends.</p>';
     }
@@ -18263,23 +18211,16 @@ function retireSheetHtml() {
   if (ret.who === "bowler" && state.currentBowler) {
     body += '<div style="margin-top:16px"><p class="small dim">' +
       nameHtml(state.currentBowler) +
-      " is marked unavailable for the rest of this innings (you can bring them back later " +
-      "from the bowler picker). The replacement completes this over; the partial over " +
+      " is marked unavailable for the rest of this innings (typing their name " +
+      "in the bowler picker later can bring them back). The replacement completes this over; the partial over " +
       "counts toward their overs.</p>";
-    if (current.bowlerRecency.some(function (b) {
-      return b.toLowerCase() !== (state.currentBowler || "").toLowerCase();
-    })) {
-      body += '<p style="margin:12px 0 0;font-weight:700;font-size:14px">Returning bowlers — tap to select</p>' +
-        bowlerSuggestionsHtml(current, {
-          exclude: [state.currentBowler], highlight: replacementHighlight,
-          highlightLabel: "★ MOST RECENT", selected: ret.replacement,
-          disableRetired: true, act: "ret-pick-bowler",
-        });
-    }
+    /* No returning-bowler list upfront (v2.67): type 3+ letters
+       and only matching players appear, with their figures. */
     body += regNameField({
       label: "Replacement bowler", field: "ret.replacement", value: ret.replacement,
       suggestions: playerSuggestions(state, current.bowlingTeam,
-        [state.currentBowler].concat(current.bowlerRecency)),
+        [state.currentBowler]),
+      chipNote: function (name) { return bowlerChipNote(current, name); },
       placeholder: "Registered player or new name",
     });
     if (ret.error) body += '<p class="err" role="alert">' + esc(ret.error) + "</p>";
@@ -19380,7 +19321,7 @@ function primaryActionAfter(el) {
 }
 function isSuggestionChip(el) {
   var act = el.getAttribute && el.getAttribute("data-act");
-  return act === "chip" || act === "wk-new";
+  return act === "chip";
 }
 /* The primary action counts as "immediate" when no real control
    sits between the field and it — suggestion chips and the
@@ -19683,7 +19624,7 @@ function chipPoint(e) {
 }
 function chipTapStart(e) {
   var el = e.target.closest
-    ? e.target.closest('[data-act="chip"],[data-act="wk-new"]') : null;
+    ? e.target.closest('[data-act="chip"]') : null;
   if (!el) { chipTap = null; return; }
   var pt = chipPoint(e);
   chipTap = {
@@ -19709,7 +19650,7 @@ function chipTapEnd(e) {
   chipTap = null;
   if (!tap || tap.moved || Date.now() - tap.at > 1000) return;
   var el = e.target.closest
-    ? e.target.closest('[data-act="chip"],[data-act="wk-new"]') : null;
+    ? e.target.closest('[data-act="chip"]') : null;
   if (!el || el.getAttribute("data-act") !== tap.act ||
       (el.getAttribute("data-name") || "") !== tap.name) return;
   var now = Date.now();
@@ -19726,21 +19667,6 @@ function chipTapEnd(e) {
   e.preventDefault(); // no blur: keyboard stays up, tap can't cancel
   if (tap.act === "chip") {
     selectNameChip(tap.field, tap.name);
-  } else if (ui.wk) {
-    var wasTyping = document.activeElement &&
-      document.activeElement.getAttribute &&
-      document.activeElement.getAttribute("data-field") === "wk.newBatsman";
-    ui.wk.newBatsman = tap.name;
-    ui.wk.error = "";
-    render();
-    /* Re-render drops focus; if the keyboard was up, put focus
-       back in the name field so it stays open. */
-    var input = wasTyping
-      ? document.querySelector('[data-field="wk.newBatsman"]') : null;
-    if (input && document.activeElement !== input) {
-      try { input.focus({ preventScroll: true }); }
-      catch (err) { input.focus(); }
-    }
   }
 }
 document.addEventListener("pointerdown", chipTapStart);
@@ -19765,8 +19691,7 @@ document.addEventListener("click", function (e) {
      answered before it has been seen. */
   if (ui.sheet.kind === "bowler" && ui.bowlerOpenedAt &&
       Date.now() - ui.bowlerOpenedAt < 700 &&
-      ["sheet-close", "nb-pick", "nb-confirm", "undo",
-       "retire-bowler-mark"].indexOf(act) !== -1) {
+      ["sheet-close", "nb-confirm", "undo"].indexOf(act) !== -1) {
     ui.bowlerOpenedAt = 0; // one tap-through absorbed; never stuck
     return;
   }
@@ -19776,8 +19701,8 @@ document.addEventListener("click", function (e) {
   var scoringActs = ["ball", "swap-strike", "swap-confirm", "undo", "sheet",
     "extras-record", "extras-wicket", "custom-record", "wk-confirm",
     "pen-team", "pen-runs", "pen-confirm",
-    "ret-confirm-batsman", "ret-confirm-bowler", "retire-bowler-mark",
-    "nb-pick", "nb-confirm", "open-bowler", "si-start", "open-declare",
+    "ret-confirm-batsman", "ret-confirm-bowler",
+    "nb-confirm", "open-bowler", "si-start", "open-declare",
     "declare-confirm", "open-end", "end-confirm", "resume-match",
     "finish-match",
     "open-settings", "cfg-apply", "cfg-close-innings",
@@ -20845,18 +20770,11 @@ document.addEventListener("click", function (e) {
       ui.wk.completedRuns = Math.min(6, Math.max(0,
         ui.wk.completedRuns + Number(el.getAttribute("data-dir"))));
       render(); break;
-    case "wk-new":
-      if (lastChipPointer.act === "wk-new" &&
-          lastChipPointer.name === el.getAttribute("data-name") &&
-          Date.now() - lastChipPointer.at < 700) break;
-      ui.wk.newBatsman = el.getAttribute("data-name");
-      ui.wk.error = ""; render(); break;
     case "wk-confirm": wicketConfirm(); break;
     case "ret-who":
       ui.ret.who = el.getAttribute("data-who");
       ui.ret.replacement = ""; ui.ret.error = ""; render(); break;
     case "ret-mode": ui.ret.mode = el.getAttribute("data-mode"); render(); break;
-    case "ret-pick-bowler": ui.ret.replacement = el.getAttribute("data-name"); render(); break;
     case "ret-confirm-batsman": retireConfirmBatsman(); break;
     case "ret-confirm-bowler": retireConfirmBowler(); break;
     case "open-settings": openSettings(); break;
@@ -20919,9 +20837,6 @@ document.addEventListener("click", function (e) {
     case "finish-match": finishCompletedMatch(); break;
     case "share-pdf": shareMatchPdf(); break;
     case "download-pdf": downloadMatchPdf(); break;
-    case "retire-bowler-mark":
-      applyRetireBowler(el.getAttribute("data-name")); break;
-    case "nb-pick": nbPick(el.getAttribute("data-name")); break;
     case "nb-confirm": nbPick(ui.nb ? ui.nb.name : ""); break;
     case "si-start": {
       var si = ui.si;
