@@ -264,6 +264,18 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
 .text-input{width:100%;border:1px solid var(--border);background:var(--surface);border-radius:var(--radius);
   padding:12px 16px;font-size:16px;margin-top:4px}
 .text-input.pill{width:96px;border-radius:999px;padding:9px 16px;margin-top:0}
+/* Name boxes are type="search" (v2.79): Safari / Chrome offer
+   contact AutoFill above the keyboard on text boxes they guess
+   are a person's name, but never on search boxes — and that bar
+   steals the space the player suggestions need. Strip the
+   native search styling and clear button so they look and
+   behave exactly like the text boxes they replace. */
+input[type="search"].text-input{-webkit-appearance:none;appearance:none}
+input[type="search"].text-input::-webkit-search-cancel-button,
+input[type="search"].text-input::-webkit-search-decoration,
+input[type="search"].text-input::-webkit-search-results-button,
+input[type="search"].text-input::-webkit-search-results-decoration{
+  -webkit-appearance:none;appearance:none;display:none}
 .name-field{padding:8px 0;margin:0}
 .name-field label{font-size:14px;font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
@@ -1922,7 +1934,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.78";
+var APP_VERSION = "v2.79";
 var APP_VERSION_DATE = "Dec 20, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -7685,7 +7697,8 @@ function pinTakeoverFormHtml(form, prefix, submitLabel) {
       'autocomplete="off" autocorrect="off" ' +
       'autocapitalize="none" spellcheck="false" maxlength="6" ' +
       'enterkeyhint="next" data-lpignore="true" ' +
-      'data-1p-ignore="true" data-form-type="other"></div>';
+      'data-1p-ignore="true" data-bwignore="true" ' +
+      'data-form-type="other"></div>';
   }
   h += '<div class="name-field"><label for="' + prefix + '-pin">' +
     (admin ? "Shared admin PIN" : "Scorer PIN for this match") +
@@ -7698,7 +7711,8 @@ function pinTakeoverFormHtml(form, prefix, submitLabel) {
     'autocomplete="off" placeholder="' +
     (admin ? "6–8 digit admin PIN" : "6-digit scorer PIN") +
     '" enterkeyhint="done" data-lpignore="true" ' +
-    'data-1p-ignore="true"></div>';
+    'data-1p-ignore="true" data-bwignore="true" ' +
+    'data-form-type="other"></div>';
   if (form.error) {
     h += '<p class="err" role="alert">' + esc(form.error) + "</p>";
   }
@@ -12215,9 +12229,12 @@ function renamePlayerCardHtml(c) {
   if (ui.renamePlayerKey !== c.key) {
     seedRenameFields(p, c.name, c.key);
   }
+  /* type="search" + opaque ids/names (v2.79): no contact
+     AutoFill bar above the keyboard — see nameField. */
   var fieldAttrs = 'autocomplete="off" autocorrect="off" ' +
     'autocapitalize="words" spellcheck="false" ' +
-    'data-lpignore="true" data-1p-ignore="true"';
+    'data-lpignore="true" data-1p-ignore="true" ' +
+    'data-bwignore="true" data-form-type="other"';
   return '<section class="card" id="rename-player-card" ' +
     'style="margin-top:14px;padding-top:14px;padding-bottom:16px">' +
     '<h2 style="font-size:17px">\u270f\ufe0f Update player name</h2>' +
@@ -12226,31 +12243,33 @@ function renamePlayerCardHtml(c) {
     "where space is tight. Saving keeps all stats, match " +
     "history and archives with this player, and the old " +
     "name still finds them.</p>" +
+    '<form autocomplete="off" data-lpignore="true" ' +
+    'data-bwignore="true" style="margin:0">' +
     '<div class="name-row">' +
     '<div class="name-field">' +
-    '<label for="rename-player-first">First name *</label>' +
-    '<input type="text" class="text-input" ' +
-    'id="rename-player-first" name="player-x-rename-first" ' +
+    '<label for="px-r1">First name *</label>' +
+    '<input type="search" class="text-input" ' +
+    'id="px-r1" name="csk-x-r1" ' +
     'data-field="renamePlayerFirst" value="' +
     esc(ui.renamePlayerFirst || "") +
     '" placeholder="e.g. Prashanth" enterkeyhint="next" ' +
     fieldAttrs + '></div>' +
     '<div class="name-field">' +
-    '<label for="rename-player-last">Last name *</label>' +
-    '<input type="text" class="text-input" ' +
-    'id="rename-player-last" name="player-x-rename-last" ' +
+    '<label for="px-r2">Last name *</label>' +
+    '<input type="search" class="text-input" ' +
+    'id="px-r2" name="csk-x-r2" ' +
     'data-field="renamePlayerLast" value="' +
     esc(ui.renamePlayerLast || "") +
     '" placeholder="e.g. Kumar" enterkeyhint="next" ' +
     fieldAttrs + '></div></div>' +
     '<div class="name-field">' +
-    '<label for="rename-player-nick">Nickname (optional)</label>' +
-    '<input type="text" class="text-input" ' +
-    'id="rename-player-nick" name="player-x-rename-nick" ' +
+    '<label for="px-r3">Nickname (optional)</label>' +
+    '<input type="search" class="text-input" ' +
+    'id="px-r3" name="csk-x-r3" ' +
     'data-field="renamePlayerNickname" value="' +
     esc(ui.renamePlayerNickname || "") +
     '" placeholder="What the group calls them" ' +
-    'enterkeyhint="done" ' + fieldAttrs + '></div>' +
+    'enterkeyhint="done" ' + fieldAttrs + '></div></form>' +
     '<button type="button" class="btn btn-accent btn-block" ' +
     'style="margin-top:10px" data-act="' +
     (p ? "player-rename" : "player-rename-archive") + '" ' +
@@ -12268,7 +12287,7 @@ function renamePlayerCardHtml(c) {
     somewhere useful). */
 function focusRenameBox() {
   setTimeout(function () {
-    var input = document.getElementById("rename-player-first");
+    var input = document.getElementById("px-r1");
     var card = document.getElementById("rename-player-card");
     var target = input || card;
     if (!target) return;
@@ -12516,7 +12535,8 @@ function adminPinField(id, label, field, value, hint) {
     '" value="' + esc(value) + '" inputmode="numeric" ' +
     'pattern="[0-9]*" maxlength="8" autocomplete="off" ' +
     'placeholder="' + esc(hint || "6–8 digit PIN") + '" ' +
-    'data-lpignore="true" data-1p-ignore="true"></div>';
+    'data-lpignore="true" data-1p-ignore="true" ' +
+    'data-bwignore="true" data-form-type="other"></div>';
 }
 function adminGateHtml() {
   var a = ui.admin;
@@ -12686,34 +12706,39 @@ function playersHtml() {
     'padding-bottom:16px"><h2 style="font-size:17px">' +
     "Register a player</h2>" +
     '<p class="small dim">Add them here, share the registration ' +
-    "link for players to add themselves, or just type a new name " +
+    "link for players to add themselves, or just type a new player " +
     "while scoring — it registers automatically.</p>" +
+    '<form autocomplete="off" data-lpignore="true" ' +
+    'data-bwignore="true" style="margin:0">' +
     '<div class="name-row">' +
-    '<div class="name-field"><label for="new-player-first">' +
+    '<div class="name-field"><label for="px-n1">' +
     "First name *</label>" +
-    '<input type="text" class="text-input" id="new-player-first" ' +
-    'name="player-x-new-first" data-field="newPlayerFirst" value="' +
+    '<input type="search" class="text-input" id="px-n1" ' +
+    'name="csk-x-n1" data-field="newPlayerFirst" value="' +
     esc(ui.newPlayerFirst || "") + '" placeholder="e.g. Prashanth" ' +
     'autocomplete="off" autocorrect="off" autocapitalize="words" ' +
     'spellcheck="false" enterkeyhint="next" data-lpignore="true" ' +
-    'data-1p-ignore="true"></div>' +
-    '<div class="name-field"><label for="new-player-last">' +
+    'data-1p-ignore="true" data-bwignore="true" ' +
+    'data-form-type="other"></div>' +
+    '<div class="name-field"><label for="px-n2">' +
     "Last name *</label>" +
-    '<input type="text" class="text-input" id="new-player-last" ' +
-    'name="player-x-new-last" data-field="newPlayerLast" value="' +
+    '<input type="search" class="text-input" id="px-n2" ' +
+    'name="csk-x-n2" data-field="newPlayerLast" value="' +
     esc(ui.newPlayerLast || "") + '" placeholder="e.g. Kumar" ' +
     'autocomplete="off" autocorrect="off" autocapitalize="words" ' +
     'spellcheck="false" enterkeyhint="next" data-lpignore="true" ' +
-    'data-1p-ignore="true"></div></div>' +
-    '<div class="name-field"><label for="new-player-nick">' +
+    'data-1p-ignore="true" data-bwignore="true" ' +
+    'data-form-type="other"></div></div>' +
+    '<div class="name-field"><label for="px-n3">' +
     "Nickname (optional)</label>" +
-    '<input type="text" class="text-input" id="new-player-nick" ' +
-    'name="player-x-new-nick" data-field="newPlayerNickname" value="' +
+    '<input type="search" class="text-input" id="px-n3" ' +
+    'name="csk-x-n3" data-field="newPlayerNickname" value="' +
     esc(ui.newPlayerNickname || "") +
     '" placeholder="What the group calls them" ' +
     'autocomplete="off" autocorrect="off" autocapitalize="words" ' +
     'spellcheck="false" enterkeyhint="done" data-lpignore="true" ' +
-    'data-1p-ignore="true"></div>' +
+    'data-1p-ignore="true" data-bwignore="true" ' +
+    'data-form-type="other"></div></form>' +
     '<div class="action-row">' +
     '<button type="button" class="btn btn-accent" ' +
     'data-act="player-add">Add player</button>' +
@@ -12744,11 +12769,12 @@ function playersHtml() {
         '" aria-pressed="' + (ui.playersSort === s[0]) + '">' +
         s[1] + "</button>";
     }).join("") + "</div>" +
-    '<input type="text" class="text-input" id="player-search" ' +
-    'name="player-x-search" data-field="playerSearch" value="' +
+    '<input type="search" class="text-input" id="px-s1" ' +
+    'name="csk-x-s1" data-field="playerSearch" value="' +
     esc(ui.playerSearch) + '" placeholder="Search players" ' +
     'autocomplete="off" autocorrect="off" autocapitalize="none" ' +
     'spellcheck="false" data-lpignore="true" data-1p-ignore="true" ' +
+    'data-bwignore="true" data-form-type="other" ' +
     'aria-label="Search players" style="margin-top:12px">' +
     '<div data-players-list>' + playersListHtml() + "</div>" +
     '<p class="small dim">Tap a player for full career stats ' +
@@ -12940,21 +12966,24 @@ function claimPromptHtml() {
         " — same player</button>";
     }).join("");
   if (item.changeOpen) {
-    body += '<div class="name-field"><label for="claim-change-name">' +
+    body += '<form autocomplete="off" data-lpignore="true" ' +
+      'data-bwignore="true" style="margin:0">' +
+      '<div class="name-field"><label for="px-c1">' +
       "Distinguished name for this different person</label>" +
-      '<input type="text" class="text-input" ' +
-      'id="claim-change-name" name="player-x-claim-change" ' +
+      '<input type="search" class="text-input" ' +
+      'id="px-c1" name="csk-x-c1" ' +
       'data-field="claimQueue.0.changeName" value="' +
       esc(item.changeName || item.name) + '" ' +
-      'placeholder="e.g. add a middle initial or full last name" ' +
+      'placeholder="e.g. add a middle initial" ' +
       'autocomplete="off" autocorrect="off" ' +
       'autocapitalize="words" spellcheck="false" ' +
       'enterkeyhint="done" data-lpignore="true" ' +
-      'data-1p-ignore="true">' +
+      'data-1p-ignore="true" data-bwignore="true" ' +
+      'data-form-type="other">' +
       '<p class="small dim" style="margin:4px 0 0">Edit the name ' +
       "to distinguish them — add a middle name/initial or the " +
       "full last name. A spelling tweak alone won't do it.</p>" +
-      "</div>" +
+      "</div></form>" +
       '<button type="button" class="btn btn-accent" ' +
       'data-act="claim-change-submit">Register with this ' +
       "distinguished name</button>" +
@@ -13094,35 +13123,41 @@ function registerHtml() {
     if (reg.error) {
       h += '<p class="err" role="alert">' + esc(reg.error) + "</p>";
     }
-    h += '<form autocomplete="off" data-lpignore="true">' +
+    /* type="search" + opaque ids/names (v2.79): no contact
+       AutoFill bar above the keyboard — see nameField. */
+    h += '<form autocomplete="off" data-lpignore="true" ' +
+      'data-bwignore="true" style="margin:0">' +
       '<div class="name-row">' +
-      '<div class="name-field"><label for="reg-first">' +
+      '<div class="name-field"><label for="px-g1">' +
       "First name *</label>" +
-      '<input type="text" class="text-input" id="reg-first" ' +
-      'name="player-x-first" data-field="reg.firstName" value="' +
+      '<input type="search" class="text-input" id="px-g1" ' +
+      'name="csk-x-g1" data-field="reg.firstName" value="' +
       esc(reg.firstName) + '" placeholder="e.g. Prashanth" ' +
       'autocomplete="off" autocorrect="off" ' +
       'autocapitalize="words" spellcheck="false" ' +
       'enterkeyhint="next" data-lpignore="true" ' +
-      'data-1p-ignore="true"></div>' +
-      '<div class="name-field"><label for="reg-last">' +
+      'data-1p-ignore="true" data-bwignore="true" ' +
+      'data-form-type="other"></div>' +
+      '<div class="name-field"><label for="px-g2">' +
       "Last name *</label>" +
-      '<input type="text" class="text-input" id="reg-last" ' +
-      'name="player-x-last" data-field="reg.lastName" value="' +
+      '<input type="search" class="text-input" id="px-g2" ' +
+      'name="csk-x-g2" data-field="reg.lastName" value="' +
       esc(reg.lastName) + '" placeholder="e.g. Kumar" ' +
       'autocomplete="off" autocorrect="off" ' +
       'autocapitalize="words" spellcheck="false" ' +
       'enterkeyhint="next" data-lpignore="true" ' +
-      'data-1p-ignore="true"></div></div>' +
-      '<div class="name-field"><label for="reg-nick">' +
+      'data-1p-ignore="true" data-bwignore="true" ' +
+      'data-form-type="other"></div></div>' +
+      '<div class="name-field"><label for="px-g3">' +
       "Nickname (optional)</label>" +
-      '<input type="text" class="text-input" id="reg-nick" ' +
-      'name="player-x-nick" data-field="reg.nickname" value="' +
+      '<input type="search" class="text-input" id="px-g3" ' +
+      'name="csk-x-g3" data-field="reg.nickname" value="' +
       esc(reg.nickname) + '" placeholder="What the group calls you" ' +
       'autocomplete="off" autocorrect="off" ' +
       'autocapitalize="words" spellcheck="false" ' +
       'enterkeyhint="done" data-lpignore="true" ' +
-      'data-1p-ignore="true">' +
+      'data-1p-ignore="true" data-bwignore="true" ' +
+      'data-form-type="other">' +
       '<p class="small dim" style="margin:4px 0 0">Shown while ' +
       "scoring and in the live view when your full name is too " +
       "long to fit — otherwise your first name is used.</p></div>" +
@@ -14458,31 +14493,37 @@ function finishCompletedMatch() {
  * full re-render so the keyboard/focus stays put.
  */
 function nameField(opts) {
-  /* No browser / keyboard suggestions from the outside world:
-     autocomplete, autocorrect and spellcheck are off on the form
-     and the input, password managers are told to ignore it, and
-     the name/id carry no person-like tokens ("player-x-…", never
-     "…name") for autofill heuristics to latch onto. The only
-     suggestions are the in-app team chips below the field.
-     Enter moves to the next field (see the keydown handler);
-     refreshEnterKeyHints relabels the last field "done". */
+  /* No browser / keyboard suggestions from the outside world
+     (v2.79, against the iOS "AutoFill Contact" bar that ate the
+     space above the keyboard): the box is type="search", which
+     Safari and Chrome never offer contact AutoFill on, however
+     name-like the label looks; autocomplete, autocorrect and
+     spellcheck are off on the form and the input; password
+     managers are told to ignore it; and the name/id/placeholder
+     carry no person-like tokens ("csk-x-…", never "…name") for
+     autofill heuristics to latch onto. The only suggestions are
+     the in-app team chips below the field. Enter moves to the
+     next field (see the keydown handler); refreshEnterKeyHints
+     relabels the last field "done". */
   var slug = opts.field.replace(/[^a-z0-9]+/gi, "-").toLowerCase()
     .replace(/name/g, "x");
   var id = "px-" + slug;
   /* Player-name boxes hint at the three-letter rule (see
      chipsHtml): no suggestion list until three letters are
      typed, then only the matching names appear. */
-  var placeholder = opts.placeholder === "Registered player or new name"
-    ? "Type 3+ letters, or a new name"
+  var placeholder = opts.placeholder === "Registered player or new player"
+    ? "Type 3+ letters, or add a new player"
     : (opts.placeholder || "Player");
-  return '<form class="name-field" autocomplete="off" data-lpignore="true">' +
+  return '<form class="name-field" autocomplete="off" data-lpignore="true"' +
+    ' data-bwignore="true">' +
     '<label for="' + id + '">' + esc(opts.label) + "</label>" +
-    '<input type="text" class="text-input" id="' + id + '" name="player-x-' +
+    '<input type="search" class="text-input" id="' + id + '" name="csk-x-' +
     slug + '" data-field="' + esc(opts.field) + '"' +
     ' value="' + esc(opts.value) + '" placeholder="' + esc(placeholder) + '"' +
     ' autocomplete="off" autocorrect="off" autocapitalize="words"' +
     ' spellcheck="false" enterkeyhint="next"' +
-    ' data-lpignore="true" data-1p-ignore="true" data-form-type="other">' +
+    ' data-lpignore="true" data-1p-ignore="true" data-bwignore="true"' +
+    ' data-form-type="other">' +
     '<div class="chips" data-chips-for="' + esc(opts.field) + '">' +
     chipsHtml(opts) + "</div></form>";
 }
@@ -15068,7 +15109,8 @@ function backupHtml() {
     'Or paste backup JSON</label>' +
     '<textarea class="text-input" id="import-text" name="csk-backup-x" data-field="importText" ' +
     'placeholder="Paste the exported backup JSON here" autocomplete="off" ' +
-    'autocorrect="off" autocapitalize="none" spellcheck="false" data-lpignore="true">' +
+    'autocorrect="off" autocapitalize="none" spellcheck="false" data-lpignore="true" ' +
+    'data-1p-ignore="true" data-bwignore="true" data-form-type="other">' +
     esc(ui.importText) + '</textarea>' +
     '<button type="button" class="btn btn-ghost btn-block" data-act="import-pasted" ' +
     'style="margin-top:10px">Import pasted backup</button>' +
@@ -15543,7 +15585,8 @@ function menuDrawerHtml() {
     '<input type="text" class="text-input" id="paste-link" name="csk-link-x" data-field="pasteLink" value="' +
     esc(ui.pasteLink) + '" placeholder="Paste the transfer link" autocomplete="off" ' +
     'autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" ' +
-    'data-lpignore="true" data-1p-ignore="true" data-form-type="other">' +
+    'data-lpignore="true" data-1p-ignore="true" data-bwignore="true" ' +
+    'data-form-type="other">' +
     '<button type="button" class="btn btn-ghost btn-block" data-act="load-pasted" style="margin-top:10px">Load transferred match</button>' +
     "</section>";
 
@@ -15637,7 +15680,8 @@ function wizardHtml() {
       '<input type="text" class="text-input pill" name="csk-overs-x" data-field="wiz.customOvers" inputmode="numeric" ' +
       'aria-label="Custom overs per innings" placeholder="Custom" value="' + esc(w.customOvers) + '" ' +
       'autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" ' +
-      'enterkeyhint="done" data-lpignore="true" data-1p-ignore="true" data-form-type="other">' +
+      'enterkeyhint="done" data-lpignore="true" data-1p-ignore="true" ' +
+      'data-bwignore="true" data-form-type="other">' +
       "</div></div>" +
       '<label class="toggle-row divider"><span><span style="font-weight:600">Limit overs per bowler</span>' +
       '<span class="hint small dim" style="display:block">Off = no cap, any bowler can bowl any number of overs (the consecutive-overs rule still applies). Can be changed mid-match.</span></span>' +
@@ -15662,8 +15706,8 @@ function wizardHtml() {
 
   if (w.step === 1) {
     h += '<section class="card" style="margin-top:16px;padding-top:8px;padding-bottom:8px">' +
-      regNameField({ label: "Team A name", field: "wiz.teamA", value: w.teamA, suggestions: [], placeholder: "Team A" }) +
-      regNameField({ label: "Team B name", field: "wiz.teamB", value: w.teamB, suggestions: [], placeholder: "Team B" }) +
+      regNameField({ label: "Team A", field: "wiz.teamA", value: w.teamA, suggestions: [], placeholder: "Team A" }) +
+      regNameField({ label: "Team B", field: "wiz.teamB", value: w.teamB, suggestions: [], placeholder: "Team B" }) +
       '<p class="small dim">' + w.playersPerTeam + " a side · " + w.overs +
       " overs per innings · " +
       (w.bowlerLimit ? "max " + w.maxOvers + " overs per bowler"
@@ -15729,10 +15773,10 @@ function wizardHtml() {
       '<p class="small dim">' + esc(batName) +
       " bat first. Name the opening pair and the bowler who takes the new ball. " +
       "Type the first three letters of a name to see matching registered " +
-      "players, or type a new name and it joins the pool when the match starts — no admin PIN needed.</p>" +
-      regNameField({ label: "Striker (" + batName + ")", field: "wiz.striker", value: w.striker, suggestions: registeredNames(), exclude: [w.nonStriker, w.bowler], placeholder: "Registered player or new name" }) +
-      regNameField({ label: "Non-striker / runner (" + batName + ")", field: "wiz.nonStriker", value: w.nonStriker, suggestions: registeredNames(), exclude: [w.striker, w.bowler], placeholder: "Registered player or new name" }) +
-      regNameField({ label: "Opening bowler (" + bowlName + ")", field: "wiz.bowler", value: w.bowler, suggestions: registeredNames(), exclude: [w.striker, w.nonStriker], placeholder: "Registered player or new name" }) +
+      "players, or type a new player and they join the pool when the match starts — no admin PIN needed.</p>" +
+      regNameField({ label: "Striker (" + batName + ")", field: "wiz.striker", value: w.striker, suggestions: registeredNames(), exclude: [w.nonStriker, w.bowler], placeholder: "Registered player or new player" }) +
+      regNameField({ label: "Non-striker / runner (" + batName + ")", field: "wiz.nonStriker", value: w.nonStriker, suggestions: registeredNames(), exclude: [w.striker, w.bowler], placeholder: "Registered player or new player" }) +
+      regNameField({ label: "Opening bowler (" + bowlName + ")", field: "wiz.bowler", value: w.bowler, suggestions: registeredNames(), exclude: [w.striker, w.nonStriker], placeholder: "Registered player or new player" }) +
       "</section>";
   }
 
@@ -16273,10 +16317,10 @@ function bowlerSheetHtml() {
       suggestions: playerSuggestions(state, current.bowlingTeam,
         current.lastOverBowler ? [current.lastOverBowler] : []),
       chipNote: function (name) { return bowlerChipNote(current, name); },
-      placeholder: "Registered player or new name",
+      placeholder: "Registered player or new player",
     }) +
     '<p class="small dim nb-hint" style="margin:6px 0 0">Type 3+ letters to see ' +
-    "matching players, or type a new name to add them.</p>";
+    "matching players, or type a new player to add them.</p>";
   if (nb.error) h += '<p class="err" role="alert">' + esc(nb.error) + "</p>";
   h += '<div class="nb-actions">' +
     '<button type="button" class="btn btn-accent" style="flex:1" data-act="nb-confirm"' +
@@ -16382,21 +16426,21 @@ function secondInningsHtml(current) {
       label: "Striker (" + teamName(state, battingTeam) + ")", field: "si.striker",
       value: si.striker, suggestions: playerSuggestions(state, battingTeam),
       exclude: [si.nonStriker, si.bowler],
-      placeholder: "Registered player or new name",
+      placeholder: "Registered player or new player",
     }) +
     regNameField({
       label: "Non-striker / runner (" + teamName(state, battingTeam) + ")",
       field: "si.nonStriker", value: si.nonStriker,
       suggestions: playerSuggestions(state, battingTeam),
       exclude: [si.striker, si.bowler],
-      placeholder: "Registered player or new name",
+      placeholder: "Registered player or new player",
     }) +
     regNameField({
       label: "Opening bowler (" + teamName(state, first.battingTeam) + ")",
       field: "si.bowler", value: si.bowler,
       suggestions: playerSuggestions(state, first.battingTeam),
       exclude: [si.striker, si.nonStriker],
-      placeholder: "Registered player or new name",
+      placeholder: "Registered player or new player",
     });
   if (si.error) h += '<p class="err" role="alert">' + esc(si.error) + "</p>";
   h += '<div style="display:flex;gap:8px;margin-top:8px">' +
@@ -18507,14 +18551,18 @@ function penaltySheetHtml() {
     'inputmode="numeric" value="' + esc(pen.runs) +
     '" autocomplete="off" autocorrect="off" autocapitalize="none" ' +
     'spellcheck="false" enterkeyhint="next" data-lpignore="true" ' +
-    'data-1p-ignore="true" data-form-type="other"></div>' +
+    'data-1p-ignore="true" data-bwignore="true" ' +
+    'data-form-type="other"></div>' +
     '<div class="name-field"><label for="pen-reason">Reason ' +
     '(optional)</label><input type="text" class="text-input" ' +
     'id="pen-reason" name="csk-penalty-reason-x" ' +
     'data-field="pen.reason" value="' + esc(pen.reason || "") +
     '" placeholder="e.g. slow over rate, ball tampering" ' +
-    'autocomplete="off" enterkeyhint="done" data-lpignore="true" ' +
-    'data-1p-ignore="true"></div>' +
+    'autocomplete="off" autocorrect="off" ' +
+    'autocapitalize="sentences" spellcheck="false" ' +
+    'enterkeyhint="done" data-lpignore="true" ' +
+    'data-1p-ignore="true" data-bwignore="true" ' +
+    'data-form-type="other"></div>' +
     '<p class="small" data-pen-preview style="margin:12px 0 0">' +
     esc(explain) + "</p>" +
     (pen.error ? '<p class="err" role="alert">' + esc(pen.error) +
@@ -18576,7 +18624,7 @@ function customSheetHtml() {
     '<input type="text" class="text-input tnum" id="custom-runs" name="csk-runs-x" data-field="customRuns" inputmode="numeric" value="' +
     esc(ui.customRuns) + '" style="font-size:18px" autocomplete="off" autocorrect="off" ' +
     'autocapitalize="none" spellcheck="false" enterkeyhint="done" data-lpignore="true" ' +
-    'data-1p-ignore="true" data-form-type="other">' +
+    'data-1p-ignore="true" data-bwignore="true" data-form-type="other">' +
     '<button type="button" class="btn btn-accent btn-block" data-act="custom-record" ' +
     'style="margin-top:16px;padding:14px;font-size:17px"' + (valid ? "" : " disabled") +
     ">Record " + (valid ? n : "—") + " runs</button></div>";
@@ -18660,14 +18708,14 @@ function wicketSheetHtml() {
        retired-hurt player flagged on their match. */
     body += '<p class="pick-label">Next batsman' +
       ' <span class="dim">— type 3+ letters for matching ' +
-      "registered players, or type a new name to add them</span></p>";
+      "registered players, or type a new player to add them</span></p>";
     body += regNameField({
-      label: "New batsman name",
+      label: "New batsman",
       field: "wk.newBatsman", value: wk.newBatsman,
       suggestions: battingSuggestions,
       exclude: [current.striker, current.nonStriker],
       chipNote: function (name) { return batsmanChipNote(current, name); },
-      placeholder: "Registered player or new name",
+      placeholder: "Registered player or new player",
     });
     body += "</div>";
     if (wk.error) body += '<p class="err" role="alert">' + esc(wk.error) + "</p>";
@@ -18732,7 +18780,7 @@ function wicketSheetHtml() {
         : wk.type === "stumped" ? "Stumped by / keeper (optional)" : "Fielder (optional)",
       field: "wk.fielder", value: wk.fielder,
       suggestions: playerSuggestions(state, current.bowlingTeam),
-      placeholder: "Registered player or new name",
+      placeholder: "Registered player or new player",
     });
   }
   if (inningsEnds) {
@@ -18842,7 +18890,7 @@ function retireSheetHtml() {
         suggestions: battingSuggestions,
         exclude: [current.striker, current.nonStriker],
         chipNote: function (name) { return batsmanChipNote(current, name); },
-        placeholder: "Registered player or new name",
+        placeholder: "Registered player or new player",
       });
     } else {
       body += '<p style="font-weight:600;margin-top:12px">That\'s the last wicket — the innings ends.</p>';
@@ -18867,7 +18915,7 @@ function retireSheetHtml() {
       suggestions: playerSuggestions(state, current.bowlingTeam,
         [state.currentBowler]),
       chipNote: function (name) { return bowlerChipNote(current, name); },
-      placeholder: "Registered player or new name",
+      placeholder: "Registered player or new player",
     });
     if (ret.error) body += '<p class="err" role="alert">' + esc(ret.error) + "</p>";
     body += '<button type="button" class="btn btn-accent btn-block" data-act="ret-confirm-bowler" ' +
@@ -19137,7 +19185,8 @@ function endSheetHtml() {
       '<input type="text" class="text-input" id="end-note" name="csk-note-x" data-field="end.note" value="' +
       esc(end.note) + '" placeholder="e.g. floodlights failed" autocomplete="off" ' +
       'autocorrect="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done" ' +
-      'data-lpignore="true" data-1p-ignore="true" data-form-type="other">';
+      'data-lpignore="true" data-1p-ignore="true" data-bwignore="true" ' +
+      'data-form-type="other">';
   }
   body += '<p style="font-weight:700;margin:16px 0 0">Result</p>' +
     '<p class="small dim" style="margin:2px 0 0">' + esc(smartEndHint(state)) + "</p>" +
@@ -19315,7 +19364,8 @@ function settingsSheetHtml() {
     '<input type="text" class="text-input" id="cfg-note" name="csk-note-x" data-field="cfg.note" value="' +
     esc(cfg.note || "") + '" placeholder="e.g. heavy shower, restart 6:40 pm" ' +
     'autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" ' +
-    'enterkeyhint="next" data-lpignore="true" data-1p-ignore="true" data-form-type="other">';
+    'enterkeyhint="next" data-lpignore="true" data-1p-ignore="true" ' +
+    'data-bwignore="true" data-form-type="other">';
 
   h += '<section class="card" style="margin-top:16px">';
   if (canEdit1) {
