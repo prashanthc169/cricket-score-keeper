@@ -964,11 +964,12 @@ td,th{overflow-wrap:anywhere}
 .sheet .nb-actions{position:sticky;background:var(--surface);
   bottom:calc(6px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
   padding:10px 0 2px}
-/* Wicket popup: one screen, no page scroll. The sheet takes the
+/* Wicket popups (v2.73, two steps: how out, then next
+   batsman): one screen each, no page scroll. The sheet takes the
    full dynamic viewport height (100dvh tracks the Safari bars),
    dismissal kinds are a compact 4-across chip grid, suggestion
    chips live in capped strips that scroll internally when a full
-   XI doesn't fit, and Cancel / Record wicket sit in a fixed
+   XI doesn't fit, and the footer buttons sit in a fixed
    footer padded clear of the home bar. Only the middle column
    (.wk-scroll) can scroll, and only on short screens or with the
    keyboard up — the footer never moves or overlaps the bar. */
@@ -1009,9 +1010,9 @@ td,th{overflow-wrap:anywhere}
    the strip (or type to filter). */
 .sheet-wicket.wk-runout .chips,.sheet-wicket.wk-runout .pick-chips{
   max-height:44px}
-/* No fielder field (bowled / LBW / hit wicket / retired): the
-   typed-match strip under the new-batsman field gets the freed
-   room (matches only appear after 3+ letters are typed). */
+/* Next-batsman step (and how-out with no fielder field): the
+   typed-match strip under the name field gets the freed room
+   (matches only appear after 3+ letters are typed). */
 .sheet-wicket.wk-roomy .chips{max-height:186px}
 .sheet-wicket .err{flex:none;margin:8px 0 0}
 .sheet-wicket .sheet-actions{position:static;flex:none;margin-top:8px;
@@ -1875,7 +1876,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.72";
+var APP_VERSION = "v2.73";
 var APP_VERSION_DATE = "Dec 19, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -18465,6 +18466,9 @@ function openWicketSheet(extraType, batRuns, extraRuns) {
     type: extraType === "wide" ? "stumped" : extraType === "noball" ? "runout" : "bowled",
     fielder: "", outName: current ? current.striker : "",
     completedRuns: batRuns, newBatsman: "", error: "",
+    /* Two popups (v2.73): step 1 captures how the batsman is
+       out, step 2 asks for the next batsman. */
+    step: 1,
   };
   ui.sheet = { kind: "wicket" };
   haptic(HAPTIC.popup);
@@ -18498,10 +18502,54 @@ function wicketSheetHtml() {
     current.batsmen.filter(function (b) { return b.out || b.batting; })
       .map(function (b) { return b.name; }));
 
-  /* One-screen layout: everything except the footer lives in
-     .wk-scroll; Cancel / Record wicket are pinned below it,
-     clear of the home bar (see .sheet-wicket in the CSS). */
+  /* Two popups in sequence (v2.73). Step 1 captures how the
+     batsman is out (dismissal kind, who is run out + runs
+     completed, fielder); only then does step 2 ask for the
+     next batsman, with a Back button to fix the dismissal.
+     When the wicket ends the innings there is no next
+     batsman, so step 1 records the wicket directly.
+     One-screen layout either way: everything except the
+     footer lives in .wk-scroll; the footer buttons are
+     pinned below it, clear of the home bar (see
+     .sheet-wicket in the CSS). */
+  var step = inningsEnds ? 1 : (wk.step === 2 ? 2 : 1);
   var body = '<div class="wk-scroll">' + popupScoreHtml(current);
+  if (step === 2) {
+    var outName2 = wk.type === "runout" ? wk.outName : current.striker;
+    var dismissal = dismissalText({
+      type: wk.type,
+      fielder: wk.fielder.trim() ? canonicalPlayerName(wk.fielder) : "",
+    }, state.currentBowler || "");
+    body += '<p class="out-line">Out: <strong>' + nameHtml(outName2) +
+      "</strong>" + (dismissal
+        ? ' <span class="dim">' + esc(dismissal) + "</span>" : "") +
+      "</p>";
+    /* No suggestion list upfront (v2.67) — not even retired-hurt
+       resume chips. The name field comes straight away; typing
+       3+ letters shows matching players only, with a
+       retired-hurt player flagged on their match. */
+    body += '<p class="pick-label">Next batsman' +
+      ' <span class="dim">— type 3+ letters for matching ' +
+      "registered players, or type a new name to add them</span></p>";
+    body += regNameField({
+      label: "New batsman name",
+      field: "wk.newBatsman", value: wk.newBatsman,
+      suggestions: battingSuggestions,
+      exclude: [current.striker, current.nonStriker],
+      chipNote: function (name) { return batsmanChipNote(current, name); },
+      placeholder: "Registered player or new name",
+    });
+    body += "</div>";
+    if (wk.error) body += '<p class="err" role="alert">' + esc(wk.error) + "</p>";
+    body += '<div class="sheet-actions">' +
+      '<button type="button" class="btn btn-ghost" data-act="wk-back">← Back</button>' +
+      '<button type="button" class="btn btn-wicket" data-act="wk-confirm" ' +
+      'style="flex:1;padding:14px;font-size:17px"' +
+      (!wk.newBatsman.trim() ? " disabled" : "") + ">" +
+      esc(wkConfirmLabel(wk.newBatsman)) +
+      "</button></div>";
+    return sheetShell("Next batsman", body, "sheet-wicket wk-roomy");
+  }
   if (freeHit) {
     body += '<p class="freehit-note wk-note" style="background:var(--sky);color:#ffffff;border-radius:var(--radius);font-weight:800">Free hit — only a run out (or retired out) can dismiss the batsman.</p>';
   }
@@ -18557,37 +18605,23 @@ function wicketSheetHtml() {
       placeholder: "Registered player or new name",
     });
   }
-  if (!inningsEnds) {
-    /* No suggestion list upfront (v2.67) — not even retired-hurt
-       resume chips. The name field comes straight away; typing
-       3+ letters shows matching players only, with a
-       retired-hurt player flagged on their match. */
-    body += '<p class="pick-label">New batsman' +
-      ' <span class="dim">— type 3+ letters for matching ' +
-      "registered players, or type a new name to add them</span></p>";
-    body += regNameField({
-      label: "New batsman name",
-      field: "wk.newBatsman", value: wk.newBatsman,
-      suggestions: battingSuggestions,
-      exclude: [current.striker, current.nonStriker],
-      chipNote: function (name) { return batsmanChipNote(current, name); },
-      placeholder: "Registered player or new name",
-    });
-  } else {
+  if (inningsEnds) {
     body += '<p style="font-weight:600;margin-top:12px">That\'s the end of the innings.</p>';
   }
   body += "</div>";
   if (wk.error) body += '<p class="err" role="alert">' + esc(wk.error) + "</p>";
   body += '<div class="sheet-actions">' +
     '<button type="button" class="btn btn-ghost" data-act="sheet-cancel">Cancel</button>' +
-    '<button type="button" class="btn btn-wicket" data-act="wk-confirm" ' +
-    'style="flex:1;padding:14px;font-size:17px"' +
-    (!inningsEnds && !wk.newBatsman.trim() ? " disabled" : "") + ">" +
-    esc(wkConfirmLabel(inningsEnds ? "" : wk.newBatsman)) +
-    "</button></div>";
+    (inningsEnds
+      ? '<button type="button" class="btn btn-wicket" data-act="wk-confirm" ' +
+        'style="flex:1;padding:14px;font-size:17px">' +
+        esc(wkConfirmLabel("")) + "</button>"
+      : '<button type="button" class="btn btn-wicket" data-act="wk-next" ' +
+        'style="flex:1;padding:14px;font-size:17px">Next: next batsman →</button>') +
+    "</div>";
   var hasFielder = wk.type === "caught" || wk.type === "stumped" ||
     wk.type === "runout";
-  return sheetShell("Wicket", body, "sheet-wicket" +
+  return sheetShell("Wicket — how out?", body, "sheet-wicket" +
     (wk.type === "runout" ? " wk-runout" : hasFielder ? "" : " wk-roomy"));
 }
 
@@ -21388,6 +21422,10 @@ document.addEventListener("click", function (e) {
       ui.wk.completedRuns = Math.min(6, Math.max(0,
         ui.wk.completedRuns + Number(el.getAttribute("data-dir"))));
       render(); break;
+    case "wk-next":
+      ui.wk.step = 2; ui.wk.error = ""; haptic(HAPTIC.popup); render(); break;
+    case "wk-back":
+      ui.wk.step = 1; ui.wk.error = ""; render(); break;
     case "wk-confirm": wicketConfirm(); break;
     case "ret-who":
       ui.ret.who = el.getAttribute("data-who");
