@@ -1159,6 +1159,8 @@ td,th{overflow-wrap:anywhere}
 .winbar-cap .who{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 @media (prefers-reduced-motion:reduce){.winbar-a,.winbar-b{transition:none}}
 .shot-grid{display:grid;grid-template-columns:1.35fr 1fr;gap:12px;align-items:start;margin-top:10px}
+/* Bowled wicket (v2.76): pitch map only, centred at pitch width. */
+.shot-grid.pitch-only{grid-template-columns:minmax(0,280px);justify-content:center}
 .shot-grid figure{margin:0;min-width:0}
 .shot-grid figcaption{font-size:13px;font-weight:700;text-align:center;margin-top:6px}
 .shot-grid figcaption .sel{display:block;font-weight:600;color:var(--dim);font-size:12px;min-height:16px}
@@ -1891,8 +1893,8 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.75";
-var APP_VERSION_DATE = "Dec 19, 2026";
+var APP_VERSION = "v2.76";
+var APP_VERSION_DATE = "Dec 20, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
 }
@@ -13384,11 +13386,18 @@ function applyBall(partial) {
      stomps the open map. The map must never appear AFTER the
      bowler is picked: by then scoring has moved on and it reads
      as a stray popup for a ball the scorer has left behind. */
-  if (ui.shotPrompt !== false) {
+  /* No shot prompt on a wide or no-ball (v2.76): there is no shot
+     to map on a wide, and a no-ball prompt just slows scoring —
+     the scorer can still open the map manually for the last ball. */
+  if (ui.shotPrompt !== false &&
+      partial.extraType !== "wide" && partial.extraType !== "noball") {
     ui.shot = {
       inn: next.innings.length - 1,
       idx: inn.events.length - 1,
       wagon: null, pitch: null,
+      /* Bowled (v2.76): no shot went anywhere — pitch map only,
+         no ground/wagon map. */
+      pitchOnly: !!(partial.wicket && partial.wicket.type === "bowled"),
       label: ballLabel(ev) + " · " + displayName(current.striker) + " vs " +
         displayName(match.currentBowler),
     };
@@ -13422,6 +13431,7 @@ function openShotForLastBall() {
           inn: i, idx: j,
           wagon: ev.wagon ? cloneState(ev.wagon) : null,
           pitch: ev.pitch ? cloneState(ev.pitch) : null,
+          pitchOnly: !!(ev.wicket && ev.wicket.type === "bowled"),
           label: ballLabel(ev) + " · " + displayName(ev.striker) +
             " vs " + displayName(ev.bowler),
         };
@@ -19470,31 +19480,41 @@ function shotSheetHtml() {
   var pitchSel = shot.pitch
     ? pitchLengthName(shot.pitch.y) + ", " + pitchLineName(shot.pitch.x)
     : "Tap the pitch (optional)";
+  /* Bowled wicket (v2.76): pitch map only — the ball hit the
+     stumps, so there is no ground/wagon shot to map. Any wagon
+     saved earlier stays saved; it just isn't shown or cleared. */
+  var pitchOnly = !!shot.pitchOnly;
+  var hasSel = pitchOnly ? !!shot.pitch : !!(shot.wagon || shot.pitch);
   var body = '<p class="small dim" style="margin-top:2px"><strong>' +
     esc(shot.label || "Last ball") + "</strong> — ball already scored. " +
-    "Map it in two taps, or skip and keep scoring. Batsman at the " +
-    "top, bowler at the bottom; right-handed, off side left, " +
-    "leg side right.</p>" +
-    '<div class="shot-grid">' +
-    "<figure>" + wagonSvg([], shot.wagon, true) +
-    "<figcaption>🏏 Where did it go?<span class=\"sel\">" +
-    esc(wagonSel) + "</span></figcaption></figure>" +
+    (pitchOnly
+      ? "Map where it pitched in one tap, or skip and keep scoring. "
+      : "Map it in two taps, or skip and keep scoring. ") +
+    "Batsman at the top, bowler at the bottom; right-handed, " +
+    "off side left, leg side right.</p>" +
+    '<div class="shot-grid' + (pitchOnly ? " pitch-only" : "") + '">' +
+    (pitchOnly ? "" :
+      "<figure>" + wagonSvg([], shot.wagon, true) +
+      "<figcaption>🏏 Where did it go?<span class=\"sel\">" +
+      esc(wagonSel) + "</span></figcaption></figure>") +
     "<figure>" + pitchSvg([], shot.pitch, true) +
     "<figcaption>🎯 Where did it pitch?<span class=\"sel\">" +
     esc(pitchSel) + "</span></figcaption></figure></div>" +
     '<div class="shot-actions">' +
     '<button type="button" class="btn btn-ghost" data-act="shot-skip">Skip</button>' +
     '<button type="button" class="btn btn-accent" data-act="shot-save">' +
-    (shot.wagon || shot.pitch ? "Save map" : "Done") + "</button></div>" +
+    (hasSel ? "Save map" : "Done") + "</button></div>" +
     '<div class="small-actions center">' +
-    ((shot.wagon || shot.pitch)
-      ? '<button type="button" class="text-btn" data-act="shot-clear">Clear both</button>'
+    (hasSel
+      ? '<button type="button" class="text-btn" data-act="shot-clear">' +
+        (pitchOnly ? "Clear" : "Clear both") + "</button>"
       : "") +
     '<button type="button" class="text-btn" data-act="shot-disable">' +
     "Don't ask again</button></div>" +
     '<p class="small dim" style="text-align:center;margin:2px 0 0">' +
     "Turn prompts back on anytime in Analysis or below the score.</p>";
-  return sheetShell("Shot map (optional)", body, "", true);
+  return sheetShell(pitchOnly ? "Pitch map (optional)"
+    : "Shot map (optional)", body, "", true);
 }
 
 /** Scoring history (v2.69): every ball / action / undo / redo,
@@ -21784,7 +21804,11 @@ document.addEventListener("click", function (e) {
       ui.sheet = { kind: needsBowlerNow() ? "bowler" : "none" };
       ui.shot = null; render(); break;
     case "shot-clear":
-      if (ui.shot) { ui.shot.wagon = null; ui.shot.pitch = null; }
+      if (ui.shot) {
+        /* Pitch-only (bowled): clear only what's shown. */
+        if (!ui.shot.pitchOnly) ui.shot.wagon = null;
+        ui.shot.pitch = null;
+      }
       render(); break;
     case "shot-disable":
       ui.shotPrompt = false;
