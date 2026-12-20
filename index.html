@@ -1935,7 +1935,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.80";
+var APP_VERSION = "v2.81";
 var APP_VERSION_DATE = "Dec 20, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -2024,6 +2024,29 @@ function nicknamesFor(names) {
     if (clean && nick) out[clean] = nick;
   });
   return out;
+}
+
+/* Consolidated player identity (v2.81): the same registered
+   player can appear in one match under several names — scored
+   as "Prasad" in one over and "Prasad Kurapati" in the next,
+   "Aditya" / "Aditya Narala", "Nithin" / "Nitin Kirit",
+   "Murty A" / "Murthy" — and can even bat for one side and
+   field for the other. Every per-match stat aggregation
+   (player stats, Man of the Match, PDF, match archive) keys
+   by this identity, so a player's figures are always the sum
+   of every name variant in the match data, never one variant
+   overwriting another. Unregistered names keep the old
+   team+name key: two different people who happen to share a
+   name on opposite sides stay separate until registered. */
+function consolidatedPlayer(name, team) {
+  var clean = normPlayerName(name);
+  var reg = null;
+  if (clean && typeof playerRegistry !== "undefined" &&
+      Array.isArray(playerRegistry) && playerRegistry.length) {
+    reg = findRegistered(clean);
+  }
+  if (reg) return { key: "id:" + reg.id, name: reg.name };
+  return { key: (team || "") + ":" + playerKey(clean), name: clean };
 }
 
 /* ---------------------------------------------------------- environment
@@ -3380,8 +3403,13 @@ function computeManOfTheMatch(state) {
   const d1 = d.innings[0];
   const d2 = d.innings[1];
   let winner = null;
-  if (state.ended && (state.ended.outcome === "A" || state.ended.outcome === "B")) {
-    winner = state.ended.outcome;
+  if (state.ended) {
+    /* Ended early: the chosen outcome is final — a no-result /
+       draw must not fall through to the target maths and invent
+       a winner (v2.81). */
+    if (state.ended.outcome === "A" || state.ended.outcome === "B") {
+      winner = state.ended.outcome;
+    }
   } else if (d1 && d2 && d.target !== null) {
     if (d2.runs >= d.target)
       winner = d2.battingTeam;
@@ -3390,11 +3418,11 @@ function computeManOfTheMatch(state) {
   }
   const map = new Map;
   const ensure = (name, team) => {
-    const key = `${team}:${name.toLowerCase()}`;
-    let a = map.get(key);
+    const who = consolidatedPlayer(name, team);
+    let a = map.get(who.key);
     if (!a) {
       a = {
-        name,
+        name: who.name,
         team,
         batRuns: 0,
         batBalls: 0,
@@ -3410,7 +3438,7 @@ function computeManOfTheMatch(state) {
         stumpings: 0,
         runOuts: 0
       };
-      map.set(key, a);
+      map.set(who.key, a);
     }
     return a;
   };
@@ -4798,14 +4826,14 @@ function buildPlayerStats(state) {
   var d = deriveMatch(state);
   var map = new Map();
   function ensure(name, team) {
-    var key = team + ":" + name.toLowerCase();
-    var a = map.get(key);
+    var who = consolidatedPlayer(name, team);
+    var a = map.get(who.key);
     if (!a) {
       a = {
-        name: name, team: team, bat: null, bowl: null,
+        name: who.name, team: team, bat: null, bowl: null,
         fielding: { catches: 0, runOuts: 0, stumpings: 0 },
       };
-      map.set(key, a);
+      map.set(who.key, a);
     }
     return a;
   }
@@ -10439,9 +10467,14 @@ function flushSyncQueue() {
 /* --------------------------------------------------- match archives */
 
 function winnerTeamFor(state, d) {
-  if (state.ended &&
-      (state.ended.outcome === "A" || state.ended.outcome === "B")) {
-    return state.ended.outcome;
+  if (state.ended) {
+    /* Ended early: the chosen outcome is final. A no-result /
+       draw credits nobody with a win — it must not fall through
+       to the target maths below, which would invent a winner
+       from an unfinished chase (v2.81: a washed-out match was
+       giving the first-innings side career wins). */
+    return state.ended.outcome === "A" ||
+      state.ended.outcome === "B" ? state.ended.outcome : null;
   }
   var d1 = d.innings[0], d2 = d.innings[1];
   if (d1 && d2 && d.target !== null) {
@@ -10473,21 +10506,24 @@ function buildMatchArchive(state) {
   var byKey = {};
   var playerStats = [];
   function entryFor(name, team) {
-    var clean = canonicalPlayerName(name);
-    var key = playerKey(clean);
-    if (!byKey[key]) {
-      var reg = findRegistered(clean);
-      byKey[key] = {
+    /* One archive entry per consolidated player (v2.81): name
+       variants of the same registered player — and a player who
+       batted for one side and fielded for the other — share the
+       entry, and their figures below ADD together. */
+    var who = consolidatedPlayer(name, team);
+    if (!byKey[who.key]) {
+      var reg = findRegistered(who.name);
+      byKey[who.key] = {
         playerId: reg ? reg.id : null,
-        name: clean,
+        name: who.name,
         team: team,
         batting: null,
         bowling: null,
         fielding: { catches: 0, runOuts: 0, stumpings: 0 },
       };
-      playerStats.push(byKey[key]);
+      playerStats.push(byKey[who.key]);
     }
-    return byKey[key];
+    return byKey[who.key];
   }
   /* Did-not-bat openers (chase finished before they faced a
      ball) appear in buildPlayerStats with 0 (0) not out; they
@@ -10498,32 +10534,45 @@ function buildMatchArchive(state) {
     inn.batsmen.forEach(function (b) {
       if (b.balls > 0 || b.out || b.retiredHurt ||
           (b.dismissal && b.dismissal !== "not out")) {
-        battedKeys[playerKey(b.name)] = true;
+        battedKeys[consolidatedPlayer(b.name,
+          inn.battingTeam).key] = true;
       }
     });
   });
   buildPlayerStats(state).forEach(function (s) {
     var e = entryFor(s.name, s.team);
-    if (s.batting && battedKeys[playerKey(s.name)]) {
-      e.batting = {
-        runs: s.batting.runs, balls: s.batting.balls,
-        fours: s.batting.fours, sixes: s.batting.sixes,
-        out: !!s.batting.out,
-      };
+    /* Add, never assign (v2.81): if the same player reaches
+       this loop twice under name variants, the archive must
+       carry the consolidated match figures — assigning kept
+       only the last variant (Prasad Kurapati's 2 overs / 3
+       wickets were overwritten by "Prasad" 1 over / 0). */
+    if (s.batting &&
+        battedKeys[consolidatedPlayer(s.name, s.team).key]) {
+      if (!e.batting) {
+        e.batting = { runs: 0, balls: 0, fours: 0, sixes: 0,
+          out: false };
+      }
+      e.batting.runs += s.batting.runs || 0;
+      e.batting.balls += s.batting.balls || 0;
+      e.batting.fours += s.batting.fours || 0;
+      e.batting.sixes += s.batting.sixes || 0;
+      e.batting.out = e.batting.out || !!s.batting.out;
     }
     if (s.bowling) {
-      e.bowling = {
-        balls: s.bowling.balls, maidens: s.bowling.maidens,
-        runs: s.bowling.runs, wickets: s.bowling.wickets,
-        wides: s.bowling.wides || 0,
-        noBalls: s.bowling.noBalls || 0,
-      };
+      if (!e.bowling) {
+        e.bowling = { balls: 0, maidens: 0, runs: 0, wickets: 0,
+          wides: 0, noBalls: 0 };
+      }
+      e.bowling.balls += s.bowling.balls || 0;
+      e.bowling.maidens += s.bowling.maidens || 0;
+      e.bowling.runs += s.bowling.runs || 0;
+      e.bowling.wickets += s.bowling.wickets || 0;
+      e.bowling.wides += s.bowling.wides || 0;
+      e.bowling.noBalls += s.bowling.noBalls || 0;
     }
-    e.fielding = {
-      catches: s.fielding.catches || 0,
-      runOuts: s.fielding.runOuts || 0,
-      stumpings: s.fielding.stumpings || 0,
-    };
+    e.fielding.catches += s.fielding.catches || 0;
+    e.fielding.runOuts += s.fielding.runOuts || 0;
+    e.fielding.stumpings += s.fielding.stumpings || 0;
   });
   /* Participants who never batted/bowled/fielded a dismissal
      still played the match. */
@@ -10534,6 +10583,12 @@ function buildMatchArchive(state) {
   });
   return {
     matchId: state.matchId,
+    /* Archive stats format (v2.81): 2 = name variants of one
+       player consolidated, no invented winner for a no-result.
+       maybeArchiveMatch re-pushes a rebuilt archive whose
+       statsVersion is newer, so past matches heal in the
+       shared sheet instead of keeping their split figures. */
+    statsVersion: 2,
     status: "finished",
     date: finishedAt.slice(0, 10),
     finishedAt: finishedAt,
@@ -10826,6 +10881,17 @@ function maybeArchiveMatch(state, opts) {
       !(opts && opts.force)) {
     return;
   }
+  /* A newer finished archive (the match was finished again on
+     another phone) wins over a stale finished copy here, so a
+     backfill/heal rebuild can never push older figures over
+     newer ones. This phone finishing the match itself passes
+     force and always wins. */
+  if (existing && existing.status === "finished" &&
+      String(existing.updatedAt || "") >
+        String(archive.updatedAt || "") &&
+      !(opts && opts.force)) {
+    return;
+  }
   var core = JSON.stringify(archive);
   var existingCore = existing
     ? JSON.stringify((function () {
@@ -10851,6 +10917,31 @@ function maybeArchiveMatch(state, opts) {
     });
     extrasOnlyChange = JSON.stringify(stripped) === existingCore;
   }
+  /* v2.81 heal: an archive built before name variants were
+     consolidated (statsVersion < 2) is rebuilt from the saved
+     match and pushed even though finishedAt is unchanged, so
+     the shared sheet — and every other phone's career stats —
+     pick up the consolidated figures for past matches. */
+  var statsHeal = !!(existing && existingCore !== core &&
+    (Number(existing.statsVersion) || 0) <
+      (Number(archive.statsVersion) || 0));
+  if (existing && existingCore !== core && !statsHeal) {
+    /* Same version, but the stored archive still splits one
+       player across duplicate entries (built before this
+       phone's registry knew the alias joining them) and the
+       rebuild consolidates them: push the healed figures. */
+    var seenKeys = {}, splitExisting = false;
+    (existing.playerStats || []).forEach(function (entry) {
+      var k = resolveArchivePlayer(entry).key;
+      if (seenKeys[k]) splitExisting = true;
+      seenKeys[k] = true;
+    });
+    if (splitExisting &&
+        (archive.playerStats || []).length <
+          (existing.playerStats || []).length) {
+      statsHeal = true;
+    }
+  }
   if (existing && existingCore === core &&
       existing.syncedUpdatedAt === archive.updatedAt) {
     upsertArchiveIndex(archive);
@@ -10862,7 +10953,7 @@ function maybeArchiveMatch(state, opts) {
   archiveCache[state.matchId] = archive;
   var indexChanged = upsertArchiveIndex(archive);
   if (archive.syncedUpdatedAt !== archive.updatedAt ||
-      extrasOnlyChange) {
+      extrasOnlyChange || statsHeal) {
     queueSync("archive", "arc-" + state.matchId,
       JSON.stringify(archivePayload(archive)));
   }
@@ -11361,8 +11452,63 @@ function aggregateCareer() {
     if (!archive || archive.status !== "finished") return;
     var motmKey = archive.motm
       ? resolveArchivePlayer(archive.motm).key : null;
+    /* Consolidate first (v2.81): an archive can hold two
+       entries that resolve to the same player (name variants
+       recorded before consolidation, or a later merge/rename
+       joining them). They are ONE match, ONE innings and one
+       bowling spell for that player, with figures added —
+       counting each entry separately double-counted matches
+       and split best figures / high scores. */
+    var combined = {}, combinedOrder = [];
     (archive.playerStats || []).forEach(function (entry) {
       var resolved = resolveArchivePlayer(entry);
+      var slot = combined[resolved.key];
+      if (!slot) {
+        slot = combined[resolved.key] = {
+          resolved: resolved,
+          entry: {
+            playerId: entry.playerId || null,
+            name: resolved.name,
+            team: entry.team,
+            batting: null,
+            bowling: null,
+            fielding: { catches: 0, runOuts: 0, stumpings: 0 },
+          },
+        };
+        combinedOrder.push(slot);
+      }
+      var e = slot.entry;
+      if (entry.batting) {
+        if (!e.batting) {
+          e.batting = { runs: 0, balls: 0, fours: 0, sixes: 0,
+            out: false };
+        }
+        e.batting.runs += entry.batting.runs || 0;
+        e.batting.balls += entry.batting.balls || 0;
+        e.batting.fours += entry.batting.fours || 0;
+        e.batting.sixes += entry.batting.sixes || 0;
+        e.batting.out = e.batting.out || !!entry.batting.out;
+      }
+      if (entry.bowling) {
+        if (!e.bowling) {
+          e.bowling = { balls: 0, maidens: 0, runs: 0,
+            wickets: 0, wides: 0, noBalls: 0 };
+        }
+        e.bowling.balls += entry.bowling.balls || 0;
+        e.bowling.maidens += entry.bowling.maidens || 0;
+        e.bowling.runs += entry.bowling.runs || 0;
+        e.bowling.wickets += entry.bowling.wickets || 0;
+        e.bowling.wides += entry.bowling.wides || 0;
+        e.bowling.noBalls += entry.bowling.noBalls || 0;
+      }
+      var ef = entry.fielding || {};
+      e.fielding.catches += ef.catches || 0;
+      e.fielding.runOuts += ef.runOuts || 0;
+      e.fielding.stumpings += ef.stumpings || 0;
+    });
+    combinedOrder.forEach(function (slot) {
+      var entry = slot.entry;
+      var resolved = slot.resolved;
       var c = map[resolved.key] ||
         (map[resolved.key] = emptyCareer(resolved.name,
           resolved.player));
@@ -16927,9 +17073,10 @@ function buildMatchPdfBlob() {
   heading("Player stats");
   var rows = [], byKey = {};
   function ensureRow(name, team) {
-    var key = team + ":" + name.toLowerCase();
+    var who = consolidatedPlayer(name, team);
+    var key = who.key;
     if (!byKey[key]) {
-      byKey[key] = { name: name, team: team, batRuns: 0, batBalls: 0,
+      byKey[key] = { name: who.name, team: team, batRuns: 0, batBalls: 0,
         fours: 0, sixes: 0, out: false, batted: false, bowlBalls: 0,
         maidens: 0, bowlRuns: 0, wickets: 0, catches: 0, runOuts: 0,
         stumpings: 0, creaseSeconds: 0, creaseSinceMs: null };
@@ -17469,10 +17616,11 @@ function playerStatsHtml(d) {
   var rows = [];
   var byKey = {};
   function ensure(name, team) {
-    var key = team + ":" + name.toLowerCase();
+    var who = consolidatedPlayer(name, team);
+    var key = who.key;
     if (!byKey[key]) {
       byKey[key] = {
-        name: name, team: team, batRuns: 0, batBalls: 0, fours: 0, sixes: 0,
+        name: who.name, team: team, batRuns: 0, batBalls: 0, fours: 0, sixes: 0,
         out: false, batted: false, bowlBalls: 0, maidens: 0, bowlRuns: 0,
         wickets: 0, catches: 0, runOuts: 0, stumpings: 0,
         creaseSeconds: 0, creaseSinceMs: null,
