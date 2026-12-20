@@ -414,7 +414,8 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
    from visualViewport), so a bottom sheet always ends above the
    keyboard instead of extending underneath it. */
 .sheet-back{position:fixed;left:0;right:0;top:var(--vv-top,0px);
-  height:var(--vv-height,100dvh);z-index:40;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.55)}
+  height:var(--vv-height,100dvh);z-index:40;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.55);
+  overscroll-behavior:none}
 .sheet{max-height:88vh;max-height:min(88dvh,var(--vv-height,100dvh));
   overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
   touch-action:pan-y;scroll-padding-top:12px;scroll-padding-bottom:16px;
@@ -436,6 +437,7 @@ h2{font-family:var(--font-display);font-weight:800;margin:0}
 .qr-note{margin:10px auto 0;max-width:420px}
 .qr-full{position:fixed;left:0;right:0;top:var(--vv-top,0px);
   height:var(--vv-height,100dvh);z-index:70;background:#ffffff;color:#000000;
+  overscroll-behavior:none;
   display:flex;flex-direction:column;align-items:center;justify-content:center;
   gap:12px;text-align:center;cursor:pointer;
   padding:max(16px,env(safe-area-inset-top,0px))
@@ -834,7 +836,13 @@ td,th{overflow-wrap:anywhere}
   .home-wrap .install-home,
   .home-wrap .notice,.home-wrap>p:last-child{grid-column:auto}
   .wiz-wrap{max-width:var(--seg0w);margin-left:0;margin-right:auto}
-  .sheet-back{right:auto;width:50vw;width:var(--seg0w)}
+  /* The dim backdrop covers BOTH segments, so the scorecard pane
+     on the right segment is neither tappable nor scrollable
+     while a popup is open; the reserved right padding keeps the
+     sheet itself centred in the left segment, clear of the
+     hinge (the menu drawer likewise stays at the hinge edge). */
+  .sheet-back{padding-right:50vw;
+    padding-right:calc(100vw - var(--seg0w))}
 }
 
 /* Foldable, tabletop posture: two vertical segments. Score header
@@ -929,23 +937,25 @@ td,th{overflow-wrap:anywhere}
 .scorebug-foot .this-over{flex:1;min-width:0;margin-top:0;min-height:28px}
 .scorebug-foot .swap-btn{margin-top:0;flex-shrink:0}
 .nb-actions{display:flex;gap:8px;margin-top:8px}
-/* Popups (next bowler / wicket / settings): just the score and
-   overs in one compact line at the top, so the player choices
-   and other options get the maximum screen. Big tap targets
-   below, confirm stuck to the foot so it stays in thumb reach;
-   the sheet title (and its close button) sticks to the top
-   while the choices scroll. Full stats stay on the Score tab
-   behind the popup. */
+/* Popups (wicket / retire / over done / every scoring sheet):
+   the batting team's score and overs sit small at the top
+   right of the popup header, beside the close button, so the
+   player choices and other options get the maximum screen.
+   Big tap targets below, confirm stuck to the foot so it stays
+   in thumb reach; the sheet title (with the score and its
+   close button) sticks to the top while the choices scroll.
+   Full stats stay on the Score tab behind the popup. */
 .sheet-head{position:sticky;top:0;z-index:3;background:var(--bg);
   padding:6px 0}
-.popup-stats{background:var(--pitch);color:var(--chalk);
-  border-radius:var(--radius);padding:8px 12px;margin-top:8px}
-.popup-stats .line1{display:flex;flex-wrap:nowrap;align-items:baseline;gap:2px 10px}
-.popup-stats .team{font-family:var(--font-display);font-size:15px;font-weight:800;
-  min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.popup-stats .score{font-family:var(--font-display);font-size:24px;font-weight:900;
-  line-height:1.1;white-space:nowrap;flex-shrink:0}
-.popup-stats .overs{font-size:14px;opacity:.85;white-space:nowrap;flex-shrink:0}
+.sheet-head h2{flex:1;min-width:0}
+.sheet-score{flex:0 1 auto;min-width:0;max-width:46%;
+  text-align:right;line-height:1.15}
+.sheet-score .team{display:block;font-size:12px;font-weight:700;
+  color:var(--dim);white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+.sheet-score .line{display:block;font-family:var(--font-display);
+  font-size:14.5px;font-weight:800;white-space:nowrap}
+.sheet-score .overs{font-size:13px;font-weight:700;color:var(--dim)}
 .pick-label{margin:12px 0 0;font-weight:800;font-size:15px;
   font-family:var(--font-display)}
 .pick-label .dim{font-weight:600;font-size:13px}
@@ -983,8 +993,6 @@ td,th{overflow-wrap:anywhere}
 .sheet-wicket .wk-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;
   overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
   touch-action:pan-y;scroll-padding-top:8px;scroll-padding-bottom:16px}
-.sheet-wicket .popup-stats{padding:6px 12px;margin-top:6px}
-.sheet-wicket .popup-stats .score{font-size:21px}
 .sheet-wicket .wk-note{margin:8px 0 0;padding:6px 10px;font-size:13px}
 .sheet-wicket .out-line{margin:8px 0 0;font-size:14px}
 .sheet-wicket .pick-label{margin:10px 0 0;font-size:14px}
@@ -1026,7 +1034,6 @@ td,th{overflow-wrap:anywhere}
 }
 @media (max-height:640px){
   .sheet-wicket .sheet-head .icon-btn{width:40px;height:40px;min-height:40px}
-  .sheet-wicket .popup-stats .score{font-size:18px}
   .sheet-wicket .wk-dismissals .opt-btn{min-height:42px;font-size:13px}
   .sheet-wicket .chips,.sheet-wicket .pick-chips{max-height:44px}
   .sheet-wicket.wk-roomy .chips{max-height:90px}
@@ -1345,7 +1352,8 @@ select.text-input{font:inherit;color:var(--text);min-height:48px;
    - Nothing is sticky/fixed over the content: the title bar and
      the action footer flow with the scroll (footer = last thing
      in the sheet, or the wicket footer's own flex row above the
-     keyboard), the score line hides, and header/footer shrink.
+     keyboard), and header/footer shrink. The small score at the
+     header's top right shares the title row, so it stays.
    - Nested chip strips uncap, so a scroll gesture starting on a
      chip scrolls the popup instead of being trapped in a strip.
    ================================================================ */
@@ -1355,7 +1363,6 @@ html.kb-open .sheet{max-height:var(--vv-height,100dvh);
 html.kb-open .sheet-head{position:static;padding:0}
 html.kb-open .sheet-head h2{font-size:17px}
 html.kb-open .sheet-head .icon-btn{width:40px;height:40px;min-height:40px}
-html.kb-open .popup-stats{display:none}
 html.kb-open .restored-toast{display:none}
 html.kb-open .sheet-actions,html.kb-open .sheet .nb-actions{
   position:static;margin-top:12px;padding:8px 0 0}
@@ -1678,8 +1685,6 @@ body{background:linear-gradient(180deg,#f4f8fd 0,var(--bg) 220px)}
 .sheet-back{background:rgba(10,42,82,.45)}
 .sheet{background:var(--surface);box-shadow:0 -8px 40px rgba(10,62,120,.22)}
 .sheet-head,.sheet-actions,.sheet .nb-actions{background:var(--surface)}
-.popup-stats{background:var(--surface-2);color:var(--text);border-radius:16px}
-.popup-stats .overs{color:var(--dim);opacity:1}
 .opt-btn,.opt-wide{background:var(--surface);border-color:var(--border);border-radius:16px}
 .opt-btn.on,.opt-wide.on{border-color:var(--accent)}
 .pin-box{background:var(--surface-2);border:1.5px solid #b9d2ee;border-radius:18px}
@@ -1886,7 +1891,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.74";
+var APP_VERSION = "v2.75";
 var APP_VERSION_DATE = "Dec 19, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -12905,7 +12910,7 @@ function claimPromptHtml() {
     'aria-label="' + esc(duplicatePromptHeading(candidates)) +
     '"><div class="sheet-head"><h2>' +
     esc(duplicatePromptHeading(candidates)) +
-    "</h2></div>" + body + "</div></div>";
+    "</h2>" + sheetScoreHtml() + "</div>" + body + "</div></div>";
 }
 
 /* ------------------------------------------ public registration */
@@ -16127,20 +16132,27 @@ function maybeOpenBowlerSheet() {
   ui.bowlerDismissedKey = "";
 }
 /**
- * Popup header: just the score and overs in one compact line, so
- * selecting the next player (and the other options) gets the
- * maximum screen. Batsmen, bowler figures, run rates, target,
- * partnership, this-over balls and timings all stay on the Score
- * tab behind the popup.
+ * Small score at the top right of every scoring popup's header
+ * (v2.75): batting team, runs/wickets and overs in a smaller
+ * font beside the close button, so selecting the next player
+ * (and the other options) gets the maximum screen. Batsmen,
+ * bowler figures, run rates, target, partnership, this-over
+ * balls and timings all stay on the Score tab behind the popup.
+ * "" when there is no match / innings to show.
  */
-function popupScoreHtml(current) {
-  return '<section class="popup-stats" aria-label="Score">' +
-    '<div class="line1"><span class="team">' +
-    esc(teamName(match, current.battingTeam)) + "</span>" +
-    '<span class="score tnum">' + current.runs + "/" + current.wickets +
-    "</span>" +
-    '<span class="overs tnum">(' + current.oversText + "/" +
-    fmtAllocOvers(current.allocOvers) + " ov)</span></div></section>";
+function sheetScoreHtml() {
+  if (!match) return "";
+  var current = currentInn(derivedNow());
+  if (!current) return "";
+  var team = teamName(match, current.battingTeam);
+  var score = current.runs + "/" + current.wickets;
+  var overs = current.oversText + "/" +
+    fmtAllocOvers(current.allocOvers) + " ov";
+  return '<span class="sheet-score" role="img" aria-label="Score: ' +
+    esc(team) + " " + score + ", " + overs + '">' +
+    '<span class="team" aria-hidden="true">' + esc(team) + "</span>" +
+    '<span class="line tnum" aria-hidden="true">' + score +
+    ' <span class="overs">· ' + overs + "</span></span></span>";
 }
 
 /** Over-complete popup (v2.67): score/overs line on top, then the
@@ -16164,8 +16176,7 @@ function bowlerSheetHtml() {
   var nb = ui.nb;
 
   var overDone = Math.floor(current.balls / 6);
-  var h = popupScoreHtml(current) +
-    '<section class="next-bowler">' +
+  var h = '<section class="next-bowler">' +
     '<p class="small dim" style="margin:0">' +
     (bowlerLimitEnabled(state)
       ? "Max " + state.maxOversPerBowler + " overs each" +
@@ -16200,7 +16211,7 @@ function bowlerSheetHtml() {
         "or pick a bowler to score it differently.</p>"
       : "");
   h += "</section>";
-  return sheetShell("Over " + overDone + " done — who bowls next?", h);
+  return sheetShell("Over " + overDone + " done — who bowls next?", h, "", true);
 }
 
 /** Behind the popup, a compact card takes the keypad's place so
@@ -18251,11 +18262,15 @@ function matchHtml() {
 
 /* --------------------------------------------------------------- sheets */
 
-function sheetShell(title, body, cls) {
+/* showScore: scoring popups carry the small score/overs at the
+   header's top right (sheetScoreHtml); informational popups
+   (privacy, install, delete-match) pass nothing. */
+function sheetShell(title, body, cls, showScore) {
   return '<div class="sheet-back" data-act="sheet-close"><div class="sheet' +
     (cls ? " " + cls : "") + '" role="dialog" ' +
     'aria-modal="true" aria-label="' + esc(title) + '">' +
     '<div class="sheet-head"><h2>' + esc(title) + "</h2>" +
+    (showScore ? sheetScoreHtml() : "") +
     '<button type="button" class="icon-btn" data-act="sheet-close" aria-label="Close ' +
     esc(title) + '">✕</button></div>' + body + "</div></div>";
 }
@@ -18302,7 +18317,7 @@ function extrasSheetHtml(kind) {
       'style="margin-top:8px;border:1px solid var(--wicket);color:var(--wicket)">' +
       esc(cfg.wicketLabel) + "</button>";
   }
-  return sheetShell(cfg.title, body);
+  return sheetShell(cfg.title, body, "", true);
 }
 
 /** Penalty runs sheet: which team, how many (default 5, chips
@@ -18406,7 +18421,7 @@ function penaltySheetHtml() {
     (n === 1 ? "" : "s") + " to " + esc(chosenName) + "</button>" +
     '<button type="button" class="btn btn-ghost btn-block" ' +
     'data-act="sheet-close" style="margin-top:8px">Cancel</button>';
-  return sheetShell("Penalty runs", body);
+  return sheetShell("Penalty runs", body, "", true);
 }
 
 function customSheetHtml() {
@@ -18460,7 +18475,7 @@ function customSheetHtml() {
     '<button type="button" class="btn btn-accent btn-block" data-act="custom-record" ' +
     'style="margin-top:16px;padding:14px;font-size:17px"' + (valid ? "" : " disabled") +
     ">Record " + (valid ? n : "—") + " runs</button></div>";
-  return sheetShell("Overthrow / other runs", body);
+  return sheetShell("Overthrow / other runs", body, "", true);
 }
 
 var DISMISSALS = [
@@ -18523,7 +18538,7 @@ function wicketSheetHtml() {
      pinned below it, clear of the home bar (see
      .sheet-wicket in the CSS). */
   var step = inningsEnds ? 1 : (wk.step === 2 ? 2 : 1);
-  var body = '<div class="wk-scroll">' + popupScoreHtml(current);
+  var body = '<div class="wk-scroll">';
   if (step === 2) {
     var outName2 = wk.type === "runout" ? wk.outName : current.striker;
     var dismissal = dismissalText({
@@ -18558,7 +18573,7 @@ function wicketSheetHtml() {
       (!wk.newBatsman.trim() ? " disabled" : "") + ">" +
       esc(wkConfirmLabel(wk.newBatsman)) +
       "</button></div>";
-    return sheetShell("Next batsman", body, "sheet-wicket wk-roomy");
+    return sheetShell("Next batsman", body, "sheet-wicket wk-roomy", true);
   }
   if (freeHit) {
     body += '<p class="freehit-note wk-note" style="background:var(--sky);color:#ffffff;border-radius:var(--radius);font-weight:800">Free hit — only a run out (or retired out) can dismiss the batsman.</p>';
@@ -18632,7 +18647,8 @@ function wicketSheetHtml() {
   var hasFielder = wk.type === "caught" || wk.type === "stumped" ||
     wk.type === "runout";
   return sheetShell("Wicket — how out?", body, "sheet-wicket" +
-    (wk.type === "runout" ? " wk-runout" : hasFielder ? "" : " wk-roomy"));
+    (wk.type === "runout" ? " wk-runout" : hasFielder ? "" : " wk-roomy"),
+    true);
 }
 
 function wicketConfirm() {
@@ -18756,7 +18772,7 @@ function retireSheetHtml() {
         ? " — " + nameHtml(ret.replacement.trim()) + " to bowl" : "") +
       "</button></div>";
   }
-  return sheetShell("Retire a player", body);
+  return sheetShell("Retire a player", body, "", true);
 }
 
 function retireConfirmBatsman() {
@@ -18941,7 +18957,7 @@ function transferSheetHtml() {
       "is scoring — you're view-only.</strong> The score updates " +
       "here automatically. To score here, enter the match's " +
       "scorer PIN (or the admin PIN) in the banner on the " +
-      "scoring screen, or scan their transfer QR code.</p>");
+      "scoring screen, or scan their transfer QR code.</p>", "", true);
   }
   var body = '<p class="small dim">Hand scoring to the next scorer: they scan ' +
     "the QR code below, or open the transfer link — no app, no sign-in — and " +
@@ -18978,7 +18994,7 @@ function transferSheetHtml() {
     liveStatusHtml() +
     '<p class="small dim">The live link is for everyone watching — this match\'s ' +
     "own page, updating ball by ball whoever is scoring.</p>";
-  return sheetShell("Transfer scoring", body) +
+  return sheetShell("Transfer scoring", body, "", true) +
     (ui.qrFull && ui.transferLink ? qrFullHtml() : "");
 }
 
@@ -19000,12 +19016,10 @@ function endSheetHtml() {
     "The scorecard and player stats stand as they are, and you can resume " +
     "afterwards if this was a mistake.</p>" +
     (cur ? '<p class="tnum" style="font-weight:700;margin:10px 0 0">' +
-      esc(teamName(state, cur.battingTeam)) + " " + cur.runs + "/" + cur.wickets +
-      " (" + cur.oversText + "/" + fmtAllocOvers(cur.allocOvers) + " ov)" +
       (cur.number === 2 && d.target
-        ? " · chasing " + d.target + ", need " + Math.max(0, d.target - cur.runs) +
+        ? "Chasing " + d.target + ", need " + Math.max(0, d.target - cur.runs) +
           " off " + (d.ballsRemaining || 0)
-        : " · innings " + cur.number) + "</p>" : "") +
+        : "Innings " + cur.number) + "</p>" : "") +
     '<p style="font-weight:700;margin:16px 0 0">Why is the match ending?</p>' +
     '<div class="opt-grid">' + END_REASONS.map(function (r) {
       return '<button type="button" class="opt-btn' + (end.reason === r ? " on" : "") +
@@ -19035,7 +19049,7 @@ function endSheetHtml() {
     'style="margin-top:16px;padding:14px;font-size:17px">End match now</button>' +
     '<button type="button" class="btn btn-ghost btn-block" data-act="sheet-close" ' +
     'style="margin-top:8px">Keep playing</button>';
-  return sheetShell("End match early", body);
+  return sheetShell("End match early", body, "", true);
 }
 
 /* Swap-strike confirmation (v2.58): tapping the circular ⇄
@@ -19057,7 +19071,7 @@ function swapSheetHtml() {
     'style="padding:14px;font-size:17px">Cancel</button>' +
     '<button type="button" class="btn btn-accent" data-act="swap-confirm" ' +
     'style="padding:14px;font-size:17px">Swap</button></div>';
-  return sheetShell("Swap strike?", body);
+  return sheetShell("Swap strike?", body, "", true);
 }
 
 /* Undo confirmation sheet (v2.70): names the entry Undo would
@@ -19092,7 +19106,7 @@ function undoSheetHtml() {
     'style="padding:14px;font-size:17px">Cancel</button>' +
     '<button type="button" class="btn btn-wicket" data-act="undo-confirm" ' +
     'style="padding:14px;font-size:17px">\u21A9 Yes, undo</button></div>';
-  return sheetShell("Undo last entry?", body);
+  return sheetShell("Undo last entry?", body, "", true);
 }
 
 function declareSheetHtml() {
@@ -19101,10 +19115,8 @@ function declareSheetHtml() {
   var cur = currentInn(d);
   if (!cur) return "";
   var batting = teamName(state, cur.battingTeam);
-  var body = '<p class="tnum" style="font-weight:700;font-size:17px;margin:10px 0 0">' +
-    esc(batting) + " " + cur.runs + "/" + cur.wickets +
-    " (" + cur.oversText + "/" + fmtAllocOvers(cur.allocOvers) + " ov) · innings " +
-    cur.number + "</p>";
+  var body = '<p style="font-weight:700;font-size:17px;margin:10px 0 0">' +
+    "Innings " + cur.number + "</p>";
   if (cur.number === 1) {
     var declareTarget = d.target !== null ? d.target : cur.runs + 1;
     var stillNeeded = Math.max(0,
@@ -19149,7 +19161,7 @@ function declareSheetHtml() {
     cur.runs + "/" + cur.wickets + "</button>" +
     '<button type="button" class="btn btn-ghost btn-block" data-act="sheet-close" ' +
     'style="margin-top:8px">Keep batting</button>';
-  return sheetShell("Declare innings", body);
+  return sheetShell("Declare innings", body, "", true);
 }
 
 
@@ -19179,8 +19191,7 @@ function settingsSheetHtml() {
   var pd = previewErr ? null : deriveMatch(preview);
   var pCur = pd ? currentInn(pd) : null;
 
-  var h = popupScoreHtml(cur) +
-    '<p class="small dim" style="margin-top:12px">Change the match ' +
+  var h = '<p class="small dim" style="margin-top:12px">Change the match ' +
     "settings mid-game: reduce overs for rain / low light, turn DLS " +
     "on or off, and set or remove the max overs per bowler. Changes " +
     "apply from now on, publish to the live link, and travel with " +
@@ -19410,7 +19421,7 @@ function settingsSheetHtml() {
       ? ", wickets scaled for " + state.playersPerTeam + " a side" : "") +
     ". Part-overs are interpolated; the official Professional " +
     "Edition target can differ by a few runs.</p>";
-  return sheetShell("Match settings — overs & DLS", h);
+  return sheetShell("Match settings — overs & DLS", h, "", true);
 }
 
 function shareSheetHtml() {
@@ -19446,7 +19457,7 @@ function shareSheetHtml() {
       '<p class="small dim">Watchers keep seeing the last published score. ' +
       "Scoring continues as normal, and you can resume anytime.</p>";
   }
-  return sheetShell("Share live", body);
+  return sheetShell("Share live", body, "", true);
 }
 
 function shotSheetHtml() {
@@ -19483,7 +19494,7 @@ function shotSheetHtml() {
     "Don't ask again</button></div>" +
     '<p class="small dim" style="text-align:center;margin:2px 0 0">' +
     "Turn prompts back on anytime in Analysis or below the score.</p>";
-  return sheetShell("Shot map (optional)", body);
+  return sheetShell("Shot map (optional)", body, "", true);
 }
 
 /** Scoring history (v2.69): every ball / action / undo / redo,
@@ -19528,7 +19539,7 @@ function historySheetHtml() {
       "history yet \u2014 entries appear as balls are scored. " +
       "Matches started before v2.69 record from their next " +
       "entry onward.</p>";
-    return sheetShell("Scoring history", h);
+    return sheetShell("Scoring history", h, "", true);
   }
   var shown = log.slice(-200).reverse();
   if (log.length > shown.length)
@@ -19552,7 +19563,7 @@ function historySheetHtml() {
       esc(time) + '</span><span class="htext">' + icon +
       esc(e.text) + "</span></li>";
   }).join("") + "</ul>";
-  return sheetShell("Scoring history", h);
+  return sheetShell("Scoring history", h, "", true);
 }
 
 function sheetHtml() {
@@ -19729,12 +19740,12 @@ function render() {
     var nextWk = document.querySelector(".wk-scroll");
     if (nextWk) nextWk.scrollTop = wkScroll;
   }
-  /* Body scroll lock while a popup is actually on screen: the
-     page behind can't scroll (or chain-scroll) under it, while
-     the sheet's own content area keeps scrolling. Keyed to the
+  /* Modal lock while a popup is actually on screen (v2.75):
+     the page behind is inert (untappable, unfocusable, hidden
+     from assistive tech) and body scroll is locked, while the
+     sheet's own content area keeps scrolling. Keyed to the
      rendered element, so an empty sheet state never locks. */
-  document.documentElement.classList.toggle("sheet-open",
-    !!document.querySelector(".sheet-back,.qr-full"));
+  syncPopupLock();
   /* A re-render that removed the focused field (confirm tapped,
      sheet closed or swapped) fires no focusout, so clear the
      keyboard layout here or it would stick on the next popup.
@@ -20220,15 +20231,146 @@ document.addEventListener("focusout", function () {
     syncVisualViewport();
   }, 450);
 });
-/* iOS does not reliably honour overflow:hidden on the body, so
-   also stop touch scrolling that starts on the dim backdrop (or
-   anywhere outside the sheet) while a popup is open. Gestures
-   inside the sheet are untouched and scroll its content. */
+/* Modal popups (v2.75): while any popup is open — wicket,
+   retire, over done, extras, settings, menu, claim prompt,
+   fullscreen QR — the content behind it is neither accessible
+   nor scrollable.
+   - syncPopupLock() (called from render) locks body scroll
+     (html.sheet-open) and makes everything in #app inert
+     except the topmost popup, so a claim prompt over a sheet
+     (or the QR over the transfer sheet) also locks the sheet
+     underneath. The fresh DOM each render means closing the
+     popup needs no unlock bookkeeping beyond the next render.
+   - The gesture guards below cover what inert + overflow
+     cannot: iOS does not reliably honour overflow:hidden on
+     the body, and a drag that starts inside the popup but on
+     a part that cannot scroll (its header/footer, content
+     that fits, a list already at its edge) would otherwise
+     chain-scroll the page behind. A gesture is let through
+     only when a scroller inside the top popup can actually
+     consume it in that direction; the popup's own scrolling
+     (sheet, wicket column, chip strips, textareas) is
+     untouched. Wheel and scroll keys get the same treatment,
+     and Tab is trapped inside the top popup. */
+function topPopupEl() {
+  var list = document.querySelectorAll(".sheet-back,.qr-full");
+  return list.length ? list[list.length - 1] : null;
+}
+function syncPopupLock() {
+  var top = topPopupEl();
+  document.documentElement.classList.toggle("sheet-open", !!top);
+  var app = document.getElementById("app");
+  if (!app) return;
+  Array.prototype.forEach.call(app.children, function (child) {
+    child.inert = !!top && child !== top;
+  });
+}
+/* True when el or an ancestor up to the top popup can scroll by
+   (dx, dy) — positive dy scrolls content down (finger up /
+   wheel down). Only scrollers inside the popup count. */
+function popupCanScroll(el, dx, dy) {
+  var top = topPopupEl();
+  var node = el && el.nodeType === 1 ? el : null;
+  while (node && top && top.contains(node)) {
+    var canY = dy !== 0 && node.scrollHeight > node.clientHeight + 1 &&
+      (dy > 0
+        ? node.scrollTop < node.scrollHeight - node.clientHeight - 1
+        : node.scrollTop > 0);
+    var canX = dx !== 0 && node.scrollWidth > node.clientWidth + 1 &&
+      (dx > 0
+        ? node.scrollLeft < node.scrollWidth - node.clientWidth - 1
+        : node.scrollLeft > 0);
+    if (canY || canX) {
+      var style = window.getComputedStyle(node);
+      if ((canY && (style.overflowY === "auto" ||
+            style.overflowY === "scroll")) ||
+          (canX && (style.overflowX === "auto" ||
+            style.overflowX === "scroll"))) return true;
+    }
+    if (node === top) break;
+    node = node.parentElement;
+  }
+  return false;
+}
+function popupGestureBlocked(target, dx, dy) {
+  var top = topPopupEl();
+  if (!top) return false;
+  if (!target || !top.contains(target)) return true;
+  return !popupCanScroll(target, dx, dy);
+}
+var popupTouch = null;
+document.addEventListener("touchstart", function (e) {
+  if (e.touches.length === 1) {
+    popupTouch = { id: e.touches[0].identifier,
+      x: e.touches[0].clientX, y: e.touches[0].clientY };
+  } else {
+    popupTouch = null;
+  }
+}, { passive: true });
 document.addEventListener("touchmove", function (e) {
   if (!document.documentElement.classList.contains("sheet-open")) return;
-  if (e.target.closest && e.target.closest(".sheet")) return;
-  if (e.cancelable) e.preventDefault();
+  if (e.touches.length !== 1 || !popupTouch) {
+    /* Pinch / multi-touch: never zoom or scroll the page
+       behind; inside the popup the browser keeps its gesture. */
+    var top = topPopupEl();
+    if (top && !(e.target && top.contains(e.target)) &&
+        e.cancelable) e.preventDefault();
+    return;
+  }
+  var touch = e.touches[0];
+  var dx = popupTouch.x - touch.clientX;
+  var dy = popupTouch.y - touch.clientY;
+  popupTouch.x = touch.clientX;
+  popupTouch.y = touch.clientY;
+  /* A drag inside a name field is caret / selection movement,
+     not a scroll — the browser owns it and it never chains to
+     the page behind. */
+  if (isTextEntry(e.target)) return;
+  if (popupGestureBlocked(e.target, dx, dy) && e.cancelable)
+    e.preventDefault();
 }, { passive: false });
+document.addEventListener("wheel", function (e) {
+  if (!document.documentElement.classList.contains("sheet-open")) return;
+  if (e.ctrlKey || e.metaKey) return; // pinch-zoom stays available
+  if (popupGestureBlocked(e.target, e.deltaX, e.deltaY) &&
+      e.cancelable) e.preventDefault();
+}, { passive: false });
+document.addEventListener("keydown", function (e) {
+  if (!document.documentElement.classList.contains("sheet-open")) return;
+  var top = topPopupEl();
+  if (!top) return;
+  if (e.key === "Tab") {
+    var focusables = Array.prototype.filter.call(
+      top.querySelectorAll(
+        'a[href],button:not([disabled]),' +
+        'input:not([disabled]),select:not([disabled]),' +
+        'textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'),
+      function (el) { return el.getClientRects().length > 0; });
+    if (!focusables.length) { e.preventDefault(); return; }
+    var first = focusables[0];
+    var last = focusables[focusables.length - 1];
+    var active = document.activeElement;
+    if (e.shiftKey && (active === first || !top.contains(active))) {
+      e.preventDefault(); last.focus();
+    } else if (!e.shiftKey &&
+        (active === last || !top.contains(active))) {
+      e.preventDefault(); first.focus();
+    }
+    return;
+  }
+  /* Scroll keys must not move the page behind when focus is
+     outside the popup (e.g. it fell back to <body> when the
+     background went inert). Inside the popup they keep their
+     normal job — scrolling the sheet, activating a button —
+     and text fields keep caret keys. */
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (["PageDown", "PageUp", "Home", "End", "ArrowDown",
+       "ArrowUp", "ArrowLeft", "ArrowRight", " "]
+        .indexOf(e.key) === -1) return;
+  if (isTextEntry(e.target)) return;
+  if (e.target && top.contains(e.target)) return;
+  e.preventDefault();
+});
 
 /* Wicket markers on the runs graph are focusable SVG groups;
    Enter / Space selects them like a tap. */
