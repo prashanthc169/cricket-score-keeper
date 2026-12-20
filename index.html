@@ -1939,7 +1939,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.82";
+var APP_VERSION = "v2.83";
 var APP_VERSION_DATE = "Dec 20, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -5879,7 +5879,12 @@ function touchMatchMeta(state) {
   var meta = metaFor(ensureMatchId(state));
   meta.updatedAt = new Date().toISOString();
   if (state.phase === "finished") {
-    if (!meta.finishedAt) meta.finishedAt = meta.updatedAt;
+    /* Stamp the real finish time (ended-early time / last ball),
+       never "now": merely opening a finished match on a phone
+       that has no meta for it yet must not restart its two-day
+       resume window (v2.83). matchFinishedAt falls back to the
+       meta stamps only when the state carries no time at all. */
+    if (!meta.finishedAt) meta.finishedAt = matchFinishedAt(state);
   } else {
     meta.finishedAt = null;
   }
@@ -6325,6 +6330,28 @@ function update(next) {
   ensureMatchId(next);
   reconcileMatchTiming(next); // explicit match/innings stamps
   if (match && next.matchId === match.matchId &&
+      match.phase === "finished" && next.phase !== "finished") {
+    /* Central reopen guard (v2.83): a finished match goes back
+       in progress ONLY through a confirmed resume (the resume
+       confirmation sheet, or the undo confirmation on the
+       finished screen) and only within two days of finishing.
+       Every path that flips finished -> live/inningsBreak
+       (resume, undo, redo, settings) funnels through here, so
+       no stray tap or stale copy can reopen it by accident. */
+    if (finishedResumeExpired(match)) {
+      showToast("🔒 This match finished over two days ago — " +
+        "it can no longer be resumed.");
+      render();
+      return;
+    }
+    if (!finishedResumeConfirmedFor(match)) {
+      showToast("🏁 This match has finished — confirm Resume " +
+        "first to reopen it.");
+      render();
+      return;
+    }
+  }
+  if (match && next.matchId === match.matchId &&
       (isLockedOut() || scorerLock.mode === "checking")) {
     /* Another scorer holds the lock (or we're still checking):
        this phone watches live and must not score or publish. */
@@ -6335,6 +6362,8 @@ function update(next) {
   if (!match || next.matchId !== match.matchId) {
     setLockMode(next.matchId, "owner", scorerId(), Date.now(), false);
   }
+  var prevPhase = match && next.matchId === match.matchId
+    ? match.phase : null;
   match = next;
   /* A match being scored here always has a scorer PIN: minted
      at creation, and for matches started before PINs existed,
@@ -6345,7 +6374,7 @@ function update(next) {
   saveLocal();
   /* Fun Cricket: a finished match archives itself for career
      stats; reopening one withdraws its archive. */
-  afterMatchUpdate(next);
+  afterMatchUpdate(next, prevPhase);
   noteDirectoryMatch(next); // listed for everyone on the domain
   schedulePublish(); // every scoring change publishes (debounced)
   render();
@@ -7335,9 +7364,21 @@ function attemptPinTakeover(matchId, pin, mode, cb) {
             "once, then try again.");
           return;
         }
+        /* A stale published snapshot must not un-finish the
+           finished copy already on this phone (v2.83). */
+        var localCopy = findSavedMatch(matchId);
+        if (localCopy && incomingUnfinishes(localCopy, state)) {
+          state = localCopy;
+        }
         if (state.phase === "finished" && mode !== "admin") {
           cb("This match has ended — reopening or altering it " +
             "needs the admin PIN. Choose Admin PIN above.");
+          return;
+        }
+        if (state.phase === "finished" &&
+            finishedResumeExpired(state)) {
+          cb("This match finished over two days ago — it can " +
+            "no longer be resumed.");
           return;
         }
         delete state.scorerHandoff;
@@ -7365,6 +7406,12 @@ function attemptPinTakeover(matchId, pin, mode, cb) {
         ui.notice = "";
         ensureRegisteredPlayers(collectMatchNames(match),
           { silent: true });
+        /* Entering the admin PIN to take over a finished match
+           (inside its two-day window, checked above) is the
+           explicit resume confirmation for this phone. */
+        if (match.phase === "finished") {
+          confirmFinishedResume(match);
+        }
         noteDirectoryMatch(match, true);
         saveLocal();
         claimScoring(mode === "admin"
@@ -7416,8 +7463,13 @@ function resumeScoring(takeover) {
   if (!match) return;
   /* Resuming scoring on an ended match (to undo / resume /
      alter it) is admin-only; resuming an in-progress match
-     stays open to whoever is scoring. */
+     stays open to whoever is scoring. On a finished match it
+     also takes the resume confirmation, and only inside the
+     two-day window (v2.83) — opening the match alone never
+     resumes it. */
   if (adminBlocksFinishedEdit()) return;
+  if (match.phase === "finished" &&
+      askResumeFinished("resume-scoring")) return;
   var matchId = match.matchId;
   fetchLivePayload(matchId, function (payload) {
     if (!match || match.matchId !== matchId) return;
@@ -7558,6 +7610,12 @@ function applyRemotePayload(payload, cb) {
     if (!state || !match || match.matchId !== matchId ||
         state.matchId !== matchId) { cb(); return; }
     delete state.scorerHandoff;
+    /* A stale pre-finish snapshot (sheet read lag, an old phone
+       republishing) must never un-finish this match (v2.83):
+       only a genuine confirmed reopen — archive marked
+       reopened, or a resume/undo/settings entry after the
+       finish — may bring it back in progress. */
+    if (incomingUnfinishes(match, state)) { cb(); return; }
     scorerLock.lastAppliedPayload = encoded;
     scorerStateCache = {
       matchId: matchId, json: matchStateJsonForSync(state),
@@ -7583,11 +7641,18 @@ function pollScorerLock() {
     var prevMode = scorerLock.mode;
     if (failed) {
       /* Offline: a checking phone assumes scoring (ground rules —
-         scoring must work with no signal); a watcher stays locked. */
+         scoring must work with no signal); a watcher stays locked.
+         A finished match is the exception (v2.83): opening it
+         offline must not claim scoring or publish it as live —
+         it stays view-only until a confirmed resume. */
       if (prevMode === "checking") {
-        setLockMode(matchId, "owner", scorerId(), Date.now(), false);
-        ensureScorerPin(match);
-        schedulePublish(true);
+        if (match.phase === "finished") {
+          setLockMode(matchId, "released", "", 0, false);
+        } else {
+          setLockMode(matchId, "owner", scorerId(), Date.now(), false);
+          ensureScorerPin(match);
+          schedulePublish(true);
+        }
         render();
       }
       return;
@@ -7609,11 +7674,17 @@ function pollScorerLock() {
     if (!lock || !lock.id) {
       /* Nothing published yet, or an older scorer version without
          the lock. A watcher stays watching (score line still
-         syncs); a checking phone takes scoring. */
+         syncs); a checking phone takes scoring — unless the
+         match is finished (v2.83): opening it never claims
+         scoring, it stays view-only until a confirmed resume. */
       if (prevMode === "checking") {
-        setLockMode(matchId, "owner", scorerId(), Date.now(), false);
-        ensureScorerPin(match);
-        schedulePublish(true);
+        if (match.phase === "finished") {
+          setLockMode(matchId, "released", "", 0, false);
+        } else {
+          setLockMode(matchId, "owner", scorerId(), Date.now(), false);
+          ensureScorerPin(match);
+          schedulePublish(true);
+        }
         render();
       } else if (prevMode === "spectator" || prevMode === "released") {
         applyRemotePayload(payload, function () { render(); });
@@ -7678,6 +7749,17 @@ function beginLockCheck() {
     if (stored.mode === "released" && stored.handedBack) {
       scorerLock.releaseQueued = true; // already published the release
     }
+  } else if (stored && stored.mode === "owner" &&
+      stored.holderId === scorerId() &&
+      match.phase === "finished" &&
+      scorerLock.matchId !== match.matchId) {
+    /* The scorer who finished it, reopening before tapping End
+       match: keep owner so End match stays available. The poll
+       below still demotes this phone if someone else has since
+       claimed scoring, and reopening the match itself still
+       needs the resume confirmation (v2.83). */
+    setLockMode(match.matchId, "owner", scorerId(),
+      Number(stored.heartbeat) || 0, false);
   } else if (scorerLock.matchId !== match.matchId ||
       scorerLock.mode !== "owner") {
     scorerLock.matchId = match.matchId;
@@ -7773,14 +7855,25 @@ function lockBannerHtml() {
   }
   if (scorerLock.mode === "released") {
     var finishedMatch = match && match.phase === "finished";
-    var canResume = !finishedMatch || isAdminUnlocked();
+    var resumeExpired = finishedMatch &&
+      finishedResumeExpired(match);
+    var canResume = !finishedMatch ||
+      (isAdminUnlocked() && !resumeExpired);
     return '<section class="lock-banner" role="status">' +
       (finishedMatch
         ? "<h2>🏁 Match ended — scoring released</h2>" +
-          (canResume
-            ? "<p>The final result above stands. Ended by " +
-              "mistake? Resume scoring, then undo the last " +
-              "ball or resume the match below to reopen it.</p>"
+          (resumeExpired
+            ? "<p>The final result above stands. This match " +
+              "finished over two days ago, so it can no longer " +
+              "be resumed.</p>"
+            : canResume
+            ? "<p>The final result above stands — opening it " +
+              "doesn't resume it. Ended by mistake? Resume " +
+              "scoring (you'll be asked to confirm), then undo " +
+              "the last ball or resume the match below to " +
+              "reopen it. Resume is possible until " +
+              esc(fmtFinishedResumeDeadline(match)) +
+              " — two days after the finish.</p>"
             : "<p>The final result above stands. Altering or " +
               "reopening an ended match is admin-only — " +
               "unlock with the shared admin PIN in the Admin " +
@@ -7825,7 +7918,10 @@ function lockBannerHtml() {
       "never taken over by accident.</p>";
   }
   var finishedWatch = match && match.phase === "finished";
-  if (finishedWatch && !isAdminUnlocked()) {
+  if (finishedWatch && finishedResumeExpired(match)) {
+    h += "<p>This match finished over two days ago, so it " +
+      "can no longer be resumed — the final result stands.</p>";
+  } else if (finishedWatch && !isAdminUnlocked()) {
     h += "<p>Altering or reopening this ended match is " +
       "admin-only — take over with the shared admin PIN below.</p>";
   }
@@ -8733,7 +8829,7 @@ function setupPwa() {
   checkForAppUpdate(true); // every launch / browser refresh
 
   /* Service worker: root sw.js on GitHub Pages (scope = this scorer,
-     precached shell, fully offline after first load); data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MjgiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgovKiBGZXRjaCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGUuIEZhbGxzIGJhY2sgdG8gYSBwbGFpbiBmZXRjaAogICB3aGVyZSB0aGUgY2FjaGUgbW9kZSBpcyB1bnN1cHBvcnRlZCwgc28gYSBuYXZpZ2F0aW9uIGNhbgogICBuZXZlciBmYWlsIGp1c3QgYmVjYXVzZSBuby1zdG9yZSB3YXMgcmVqZWN0ZWQuICovCmZ1bmN0aW9uIGZldGNoTm9TdG9yZSh1cmwpIHsKICB2YXIgcmVxdWVzdDsKICB0cnkgewogICAgcmVxdWVzdCA9IGZldGNoKHVybCwgeyBjYWNoZTogIm5vLXN0b3JlIiwgY3JlZGVudGlhbHM6ICJzYW1lLW9yaWdpbiIgfSk7CiAgfSBjYXRjaCAoZSkgewogICAgcmV0dXJuIGZldGNoKHVybCk7CiAgfQogIHJldHVybiByZXF1ZXN0LmNhdGNoKGZ1bmN0aW9uIChlcnIpIHsKICAgIHJldHVybiBmZXRjaCh1cmwpLmNhdGNoKGZ1bmN0aW9uICgpIHsgdGhyb3cgZXJyOyB9KTsKICB9KTsKfQoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJpbnN0YWxsIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgIC8qIEFkZCBmaWxlcyBvbmUgYnkgb25lLCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGU6IGEgc2luZ2xlCiAgICAgICAgIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdCBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lCiAgICAgICAgIHNoZWxsLCBhbmQgYSBzdGFsZSBIVFRQLWNhY2hlZCBwYWdlIG11c3QgbmV2ZXIgYmUKICAgICAgICAgcHJlY2FjaGVkIGFzIHRoZSBuZXcgdmVyc2lvbi4gKi8KICAgICAgcmV0dXJuIFByb21pc2UuYWxsKHNoZWxsVXJscygpLm1hcChmdW5jdGlvbiAodXJsKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlLmFkZChuZXcgUmVxdWVzdCh1cmwsIHsgY2FjaGU6ICJyZWxvYWQiIH0pKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogb3B0aW9uYWwgKi8gfSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5za2lwV2FpdGluZygpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJhY3RpdmF0ZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5rZXlzKCkudGhlbihmdW5jdGlvbiAoa2V5cykgewogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoa2V5cy5tYXAoZnVuY3Rpb24gKGtleSkgewogICAgICAgIHJldHVybiBrZXkgPT09IENBQ0hFID8gbnVsbCA6IGNhY2hlcy5kZWxldGUoa2V5KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7CiAgICAgIGlmIChzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZCkgewogICAgICAgIHJldHVybiBzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZC5lbmFibGUoKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogdW5zdXBwb3J0ZWQg4oCUIHBsYWluIGZldGNoIHN0aWxsIHdvcmtzICovIH0pOwogICAgICB9CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuY2xpZW50cy5jbGFpbSgpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJtZXNzYWdlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgaWYgKGV2ZW50LmRhdGEgJiYgZXZlbnQuZGF0YS50eXBlID09PSAiU0tJUF9XQUlUSU5HIikgc2VsZi5za2lwV2FpdGluZygpOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiZmV0Y2giLCBmdW5jdGlvbiAoZXZlbnQpIHsKICB2YXIgcmVxID0gZXZlbnQucmVxdWVzdDsKICBpZiAocmVxLm1ldGhvZCAhPT0gIkdFVCIpIHJldHVybjsKICB2YXIgdXJsID0gbmV3IFVSTChyZXEudXJsKTsKICB2YXIgc2FtZU9yaWdpbiA9IHVybC5vcmlnaW4gPT09IHNlbGYubG9jYXRpb24ub3JpZ2luOwogIHZhciBpc0ZvbnQgPSB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nb29nbGVhcGlzLmNvbSIgfHwKICAgIHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdzdGF0aWMuY29tIjsKICBpZiAoIXNhbWVPcmlnaW4gJiYgIWlzRm9udCkgcmV0dXJuOwoKICBpZiAocmVxLm1vZGUgPT09ICJuYXZpZ2F0ZSIpIHsKICAgIC8qIE5ldHdvcmstZmlyc3QsIEhUVFAgY2FjaGUgYnlwYXNzZWQ6IHRoZSBsYXRlc3QgcGFnZSAoYW5kCiAgICAgICBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaCBuZXZlciByZWFjaGVzIHRoZSBuZXR3b3JrKQogICAgICAgYWx3YXlzIHdpbnMgb25saW5lOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzIG9ubHkgdGhlCiAgICAgICBvZmZsaW5lIGZhbGxiYWNrLiBOYXZpZ2F0aW9uIHByZWxvYWQgaXMgc2tpcHBlZCBmb3IgYW4KICAgICAgIFVwZGF0ZS1ub3cgcmVsb2FkIHNvIG5vdGhpbmcgcHJlLWZldGNoZWQgY2FuIGFuc3dlciBpdC4gKi8KICAgIHZhciBpc1VwZGF0ZVJlbG9hZCA9IHVybC5zZWFyY2hQYXJhbXMuaGFzKCJ1cGQiKSB8fAogICAgICB1cmwuc2VhcmNoUGFyYW1zLmhhcygiZnJlc2giKTsKICAgIHZhciBwcmVsb2FkID0gaXNVcGRhdGVSZWxvYWQKICAgICAgPyBQcm9taXNlLnJlc29sdmUobnVsbCkKICAgICAgOiAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSk7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgcHJlbG9hZAogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsKICAgICAgICAgIHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2hOb1N0b3JlKHJlcS51cmwpOwogICAgICAgIH0pCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgICB9CiAgICAgICAgICByZXR1cm4gcmVzOwogICAgICAgIH0pCiAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsKICAgICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pCiAgICAgICAgICAgIC50aGVuKGZ1bmN0aW9uIChjYWNoZWQpIHsKICAgICAgICAgICAgICByZXR1cm4gY2FjaGVkIHx8IGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSwKICAgICAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICAgICAgICB9KTsKICAgICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIFRoZSBwYWdlJ3MgdXBkYXRlIGNoZWNrIGZldGNoZXMgaW5kZXguaHRtbD90cz0uLi4gd2l0aAogICAgIG5vLXN0b3JlIHRvIGNvbXBhcmUgQVBQX1ZFUlNJT04uIFRoYXQgbXVzdCByZWFjaCB0aGUgbmV0d29yazoKICAgICBjYWNoZS1maXJzdCB3aXRoIGlnbm9yZVNlYXJjaCB3b3VsZCBoYW5kIGJhY2sgdGhlIHByZWNhY2hlZAogICAgIG9sZCBwYWdlIGFuZCB0aGUgY2hlY2sgd291bGQgbmV2ZXIgc2VlIGEgbmV3ZXIgcmVsZWFzZS4KICAgICBOby1zdG9yZSBuZXR3b3JrLWZpcnN0IGhlcmUgdG9vLCBmcmVzaCBjb3B5IHN0b3JlZCB1bmRlcgogICAgIHRoZSBjYW5vbmljYWwga2V5LCBjYWNoZWQgc2hlbGwgd2hlbiBvZmZsaW5lLiAqLwogIGlmIChzYW1lT3JpZ2luICYmIC9cL2luZGV4XC5odG1sJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgZmV0Y2hOb1N0b3JlKHJlcS51cmwpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==
+     precached shell, fully offline after first load); data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MjkiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgovKiBGZXRjaCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGUuIEZhbGxzIGJhY2sgdG8gYSBwbGFpbiBmZXRjaAogICB3aGVyZSB0aGUgY2FjaGUgbW9kZSBpcyB1bnN1cHBvcnRlZCwgc28gYSBuYXZpZ2F0aW9uIGNhbgogICBuZXZlciBmYWlsIGp1c3QgYmVjYXVzZSBuby1zdG9yZSB3YXMgcmVqZWN0ZWQuICovCmZ1bmN0aW9uIGZldGNoTm9TdG9yZSh1cmwpIHsKICB2YXIgcmVxdWVzdDsKICB0cnkgewogICAgcmVxdWVzdCA9IGZldGNoKHVybCwgeyBjYWNoZTogIm5vLXN0b3JlIiwgY3JlZGVudGlhbHM6ICJzYW1lLW9yaWdpbiIgfSk7CiAgfSBjYXRjaCAoZSkgewogICAgcmV0dXJuIGZldGNoKHVybCk7CiAgfQogIHJldHVybiByZXF1ZXN0LmNhdGNoKGZ1bmN0aW9uIChlcnIpIHsKICAgIHJldHVybiBmZXRjaCh1cmwpLmNhdGNoKGZ1bmN0aW9uICgpIHsgdGhyb3cgZXJyOyB9KTsKICB9KTsKfQoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJpbnN0YWxsIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgIC8qIEFkZCBmaWxlcyBvbmUgYnkgb25lLCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGU6IGEgc2luZ2xlCiAgICAgICAgIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdCBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lCiAgICAgICAgIHNoZWxsLCBhbmQgYSBzdGFsZSBIVFRQLWNhY2hlZCBwYWdlIG11c3QgbmV2ZXIgYmUKICAgICAgICAgcHJlY2FjaGVkIGFzIHRoZSBuZXcgdmVyc2lvbi4gKi8KICAgICAgcmV0dXJuIFByb21pc2UuYWxsKHNoZWxsVXJscygpLm1hcChmdW5jdGlvbiAodXJsKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlLmFkZChuZXcgUmVxdWVzdCh1cmwsIHsgY2FjaGU6ICJyZWxvYWQiIH0pKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogb3B0aW9uYWwgKi8gfSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5za2lwV2FpdGluZygpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJhY3RpdmF0ZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5rZXlzKCkudGhlbihmdW5jdGlvbiAoa2V5cykgewogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoa2V5cy5tYXAoZnVuY3Rpb24gKGtleSkgewogICAgICAgIHJldHVybiBrZXkgPT09IENBQ0hFID8gbnVsbCA6IGNhY2hlcy5kZWxldGUoa2V5KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7CiAgICAgIGlmIChzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZCkgewogICAgICAgIHJldHVybiBzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZC5lbmFibGUoKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogdW5zdXBwb3J0ZWQg4oCUIHBsYWluIGZldGNoIHN0aWxsIHdvcmtzICovIH0pOwogICAgICB9CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuY2xpZW50cy5jbGFpbSgpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJtZXNzYWdlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgaWYgKGV2ZW50LmRhdGEgJiYgZXZlbnQuZGF0YS50eXBlID09PSAiU0tJUF9XQUlUSU5HIikgc2VsZi5za2lwV2FpdGluZygpOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiZmV0Y2giLCBmdW5jdGlvbiAoZXZlbnQpIHsKICB2YXIgcmVxID0gZXZlbnQucmVxdWVzdDsKICBpZiAocmVxLm1ldGhvZCAhPT0gIkdFVCIpIHJldHVybjsKICB2YXIgdXJsID0gbmV3IFVSTChyZXEudXJsKTsKICB2YXIgc2FtZU9yaWdpbiA9IHVybC5vcmlnaW4gPT09IHNlbGYubG9jYXRpb24ub3JpZ2luOwogIHZhciBpc0ZvbnQgPSB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nb29nbGVhcGlzLmNvbSIgfHwKICAgIHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdzdGF0aWMuY29tIjsKICBpZiAoIXNhbWVPcmlnaW4gJiYgIWlzRm9udCkgcmV0dXJuOwoKICBpZiAocmVxLm1vZGUgPT09ICJuYXZpZ2F0ZSIpIHsKICAgIC8qIE5ldHdvcmstZmlyc3QsIEhUVFAgY2FjaGUgYnlwYXNzZWQ6IHRoZSBsYXRlc3QgcGFnZSAoYW5kCiAgICAgICBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaCBuZXZlciByZWFjaGVzIHRoZSBuZXR3b3JrKQogICAgICAgYWx3YXlzIHdpbnMgb25saW5lOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzIG9ubHkgdGhlCiAgICAgICBvZmZsaW5lIGZhbGxiYWNrLiBOYXZpZ2F0aW9uIHByZWxvYWQgaXMgc2tpcHBlZCBmb3IgYW4KICAgICAgIFVwZGF0ZS1ub3cgcmVsb2FkIHNvIG5vdGhpbmcgcHJlLWZldGNoZWQgY2FuIGFuc3dlciBpdC4gKi8KICAgIHZhciBpc1VwZGF0ZVJlbG9hZCA9IHVybC5zZWFyY2hQYXJhbXMuaGFzKCJ1cGQiKSB8fAogICAgICB1cmwuc2VhcmNoUGFyYW1zLmhhcygiZnJlc2giKTsKICAgIHZhciBwcmVsb2FkID0gaXNVcGRhdGVSZWxvYWQKICAgICAgPyBQcm9taXNlLnJlc29sdmUobnVsbCkKICAgICAgOiAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSk7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgcHJlbG9hZAogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsKICAgICAgICAgIHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2hOb1N0b3JlKHJlcS51cmwpOwogICAgICAgIH0pCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgICB9CiAgICAgICAgICByZXR1cm4gcmVzOwogICAgICAgIH0pCiAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsKICAgICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pCiAgICAgICAgICAgIC50aGVuKGZ1bmN0aW9uIChjYWNoZWQpIHsKICAgICAgICAgICAgICByZXR1cm4gY2FjaGVkIHx8IGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSwKICAgICAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICAgICAgICB9KTsKICAgICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIFRoZSBwYWdlJ3MgdXBkYXRlIGNoZWNrIGZldGNoZXMgaW5kZXguaHRtbD90cz0uLi4gd2l0aAogICAgIG5vLXN0b3JlIHRvIGNvbXBhcmUgQVBQX1ZFUlNJT04uIFRoYXQgbXVzdCByZWFjaCB0aGUgbmV0d29yazoKICAgICBjYWNoZS1maXJzdCB3aXRoIGlnbm9yZVNlYXJjaCB3b3VsZCBoYW5kIGJhY2sgdGhlIHByZWNhY2hlZAogICAgIG9sZCBwYWdlIGFuZCB0aGUgY2hlY2sgd291bGQgbmV2ZXIgc2VlIGEgbmV3ZXIgcmVsZWFzZS4KICAgICBOby1zdG9yZSBuZXR3b3JrLWZpcnN0IGhlcmUgdG9vLCBmcmVzaCBjb3B5IHN0b3JlZCB1bmRlcgogICAgIHRoZSBjYW5vbmljYWwga2V5LCBjYWNoZWQgc2hlbGwgd2hlbiBvZmZsaW5lLiAqLwogIGlmIChzYW1lT3JpZ2luICYmIC9cL2luZGV4XC5odG1sJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgZmV0Y2hOb1N0b3JlKHJlcS51cmwpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==
      with the page directory as scope on assets/-only hosts. If the
      preferred copy is missing, fall back to the other layout. */
   if ("serviceWorker" in navigator &&
@@ -8744,12 +8840,12 @@ function setupPwa() {
     var registration = PWA.rootHost
       ? navigator.serviceWorker.register("sw.js",
           { updateViaCache: "none" })
-      : navigator.serviceWorker.register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MjgiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgovKiBGZXRjaCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGUuIEZhbGxzIGJhY2sgdG8gYSBwbGFpbiBmZXRjaAogICB3aGVyZSB0aGUgY2FjaGUgbW9kZSBpcyB1bnN1cHBvcnRlZCwgc28gYSBuYXZpZ2F0aW9uIGNhbgogICBuZXZlciBmYWlsIGp1c3QgYmVjYXVzZSBuby1zdG9yZSB3YXMgcmVqZWN0ZWQuICovCmZ1bmN0aW9uIGZldGNoTm9TdG9yZSh1cmwpIHsKICB2YXIgcmVxdWVzdDsKICB0cnkgewogICAgcmVxdWVzdCA9IGZldGNoKHVybCwgeyBjYWNoZTogIm5vLXN0b3JlIiwgY3JlZGVudGlhbHM6ICJzYW1lLW9yaWdpbiIgfSk7CiAgfSBjYXRjaCAoZSkgewogICAgcmV0dXJuIGZldGNoKHVybCk7CiAgfQogIHJldHVybiByZXF1ZXN0LmNhdGNoKGZ1bmN0aW9uIChlcnIpIHsKICAgIHJldHVybiBmZXRjaCh1cmwpLmNhdGNoKGZ1bmN0aW9uICgpIHsgdGhyb3cgZXJyOyB9KTsKICB9KTsKfQoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJpbnN0YWxsIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgIC8qIEFkZCBmaWxlcyBvbmUgYnkgb25lLCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGU6IGEgc2luZ2xlCiAgICAgICAgIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdCBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lCiAgICAgICAgIHNoZWxsLCBhbmQgYSBzdGFsZSBIVFRQLWNhY2hlZCBwYWdlIG11c3QgbmV2ZXIgYmUKICAgICAgICAgcHJlY2FjaGVkIGFzIHRoZSBuZXcgdmVyc2lvbi4gKi8KICAgICAgcmV0dXJuIFByb21pc2UuYWxsKHNoZWxsVXJscygpLm1hcChmdW5jdGlvbiAodXJsKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlLmFkZChuZXcgUmVxdWVzdCh1cmwsIHsgY2FjaGU6ICJyZWxvYWQiIH0pKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogb3B0aW9uYWwgKi8gfSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5za2lwV2FpdGluZygpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJhY3RpdmF0ZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5rZXlzKCkudGhlbihmdW5jdGlvbiAoa2V5cykgewogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoa2V5cy5tYXAoZnVuY3Rpb24gKGtleSkgewogICAgICAgIHJldHVybiBrZXkgPT09IENBQ0hFID8gbnVsbCA6IGNhY2hlcy5kZWxldGUoa2V5KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7CiAgICAgIGlmIChzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZCkgewogICAgICAgIHJldHVybiBzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZC5lbmFibGUoKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogdW5zdXBwb3J0ZWQg4oCUIHBsYWluIGZldGNoIHN0aWxsIHdvcmtzICovIH0pOwogICAgICB9CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuY2xpZW50cy5jbGFpbSgpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJtZXNzYWdlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgaWYgKGV2ZW50LmRhdGEgJiYgZXZlbnQuZGF0YS50eXBlID09PSAiU0tJUF9XQUlUSU5HIikgc2VsZi5za2lwV2FpdGluZygpOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiZmV0Y2giLCBmdW5jdGlvbiAoZXZlbnQpIHsKICB2YXIgcmVxID0gZXZlbnQucmVxdWVzdDsKICBpZiAocmVxLm1ldGhvZCAhPT0gIkdFVCIpIHJldHVybjsKICB2YXIgdXJsID0gbmV3IFVSTChyZXEudXJsKTsKICB2YXIgc2FtZU9yaWdpbiA9IHVybC5vcmlnaW4gPT09IHNlbGYubG9jYXRpb24ub3JpZ2luOwogIHZhciBpc0ZvbnQgPSB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nb29nbGVhcGlzLmNvbSIgfHwKICAgIHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdzdGF0aWMuY29tIjsKICBpZiAoIXNhbWVPcmlnaW4gJiYgIWlzRm9udCkgcmV0dXJuOwoKICBpZiAocmVxLm1vZGUgPT09ICJuYXZpZ2F0ZSIpIHsKICAgIC8qIE5ldHdvcmstZmlyc3QsIEhUVFAgY2FjaGUgYnlwYXNzZWQ6IHRoZSBsYXRlc3QgcGFnZSAoYW5kCiAgICAgICBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaCBuZXZlciByZWFjaGVzIHRoZSBuZXR3b3JrKQogICAgICAgYWx3YXlzIHdpbnMgb25saW5lOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzIG9ubHkgdGhlCiAgICAgICBvZmZsaW5lIGZhbGxiYWNrLiBOYXZpZ2F0aW9uIHByZWxvYWQgaXMgc2tpcHBlZCBmb3IgYW4KICAgICAgIFVwZGF0ZS1ub3cgcmVsb2FkIHNvIG5vdGhpbmcgcHJlLWZldGNoZWQgY2FuIGFuc3dlciBpdC4gKi8KICAgIHZhciBpc1VwZGF0ZVJlbG9hZCA9IHVybC5zZWFyY2hQYXJhbXMuaGFzKCJ1cGQiKSB8fAogICAgICB1cmwuc2VhcmNoUGFyYW1zLmhhcygiZnJlc2giKTsKICAgIHZhciBwcmVsb2FkID0gaXNVcGRhdGVSZWxvYWQKICAgICAgPyBQcm9taXNlLnJlc29sdmUobnVsbCkKICAgICAgOiAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSk7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgcHJlbG9hZAogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsKICAgICAgICAgIHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2hOb1N0b3JlKHJlcS51cmwpOwogICAgICAgIH0pCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgICB9CiAgICAgICAgICByZXR1cm4gcmVzOwogICAgICAgIH0pCiAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsKICAgICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pCiAgICAgICAgICAgIC50aGVuKGZ1bmN0aW9uIChjYWNoZWQpIHsKICAgICAgICAgICAgICByZXR1cm4gY2FjaGVkIHx8IGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSwKICAgICAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICAgICAgICB9KTsKICAgICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIFRoZSBwYWdlJ3MgdXBkYXRlIGNoZWNrIGZldGNoZXMgaW5kZXguaHRtbD90cz0uLi4gd2l0aAogICAgIG5vLXN0b3JlIHRvIGNvbXBhcmUgQVBQX1ZFUlNJT04uIFRoYXQgbXVzdCByZWFjaCB0aGUgbmV0d29yazoKICAgICBjYWNoZS1maXJzdCB3aXRoIGlnbm9yZVNlYXJjaCB3b3VsZCBoYW5kIGJhY2sgdGhlIHByZWNhY2hlZAogICAgIG9sZCBwYWdlIGFuZCB0aGUgY2hlY2sgd291bGQgbmV2ZXIgc2VlIGEgbmV3ZXIgcmVsZWFzZS4KICAgICBOby1zdG9yZSBuZXR3b3JrLWZpcnN0IGhlcmUgdG9vLCBmcmVzaCBjb3B5IHN0b3JlZCB1bmRlcgogICAgIHRoZSBjYW5vbmljYWwga2V5LCBjYWNoZWQgc2hlbGwgd2hlbiBvZmZsaW5lLiAqLwogIGlmIChzYW1lT3JpZ2luICYmIC9cL2luZGV4XC5odG1sJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgZmV0Y2hOb1N0b3JlKHJlcS51cmwpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==",
+      : navigator.serviceWorker.register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MjkiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgovKiBGZXRjaCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGUuIEZhbGxzIGJhY2sgdG8gYSBwbGFpbiBmZXRjaAogICB3aGVyZSB0aGUgY2FjaGUgbW9kZSBpcyB1bnN1cHBvcnRlZCwgc28gYSBuYXZpZ2F0aW9uIGNhbgogICBuZXZlciBmYWlsIGp1c3QgYmVjYXVzZSBuby1zdG9yZSB3YXMgcmVqZWN0ZWQuICovCmZ1bmN0aW9uIGZldGNoTm9TdG9yZSh1cmwpIHsKICB2YXIgcmVxdWVzdDsKICB0cnkgewogICAgcmVxdWVzdCA9IGZldGNoKHVybCwgeyBjYWNoZTogIm5vLXN0b3JlIiwgY3JlZGVudGlhbHM6ICJzYW1lLW9yaWdpbiIgfSk7CiAgfSBjYXRjaCAoZSkgewogICAgcmV0dXJuIGZldGNoKHVybCk7CiAgfQogIHJldHVybiByZXF1ZXN0LmNhdGNoKGZ1bmN0aW9uIChlcnIpIHsKICAgIHJldHVybiBmZXRjaCh1cmwpLmNhdGNoKGZ1bmN0aW9uICgpIHsgdGhyb3cgZXJyOyB9KTsKICB9KTsKfQoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJpbnN0YWxsIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgIC8qIEFkZCBmaWxlcyBvbmUgYnkgb25lLCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGU6IGEgc2luZ2xlCiAgICAgICAgIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdCBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lCiAgICAgICAgIHNoZWxsLCBhbmQgYSBzdGFsZSBIVFRQLWNhY2hlZCBwYWdlIG11c3QgbmV2ZXIgYmUKICAgICAgICAgcHJlY2FjaGVkIGFzIHRoZSBuZXcgdmVyc2lvbi4gKi8KICAgICAgcmV0dXJuIFByb21pc2UuYWxsKHNoZWxsVXJscygpLm1hcChmdW5jdGlvbiAodXJsKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlLmFkZChuZXcgUmVxdWVzdCh1cmwsIHsgY2FjaGU6ICJyZWxvYWQiIH0pKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogb3B0aW9uYWwgKi8gfSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5za2lwV2FpdGluZygpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJhY3RpdmF0ZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5rZXlzKCkudGhlbihmdW5jdGlvbiAoa2V5cykgewogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoa2V5cy5tYXAoZnVuY3Rpb24gKGtleSkgewogICAgICAgIHJldHVybiBrZXkgPT09IENBQ0hFID8gbnVsbCA6IGNhY2hlcy5kZWxldGUoa2V5KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7CiAgICAgIGlmIChzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZCkgewogICAgICAgIHJldHVybiBzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZC5lbmFibGUoKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogdW5zdXBwb3J0ZWQg4oCUIHBsYWluIGZldGNoIHN0aWxsIHdvcmtzICovIH0pOwogICAgICB9CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuY2xpZW50cy5jbGFpbSgpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJtZXNzYWdlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgaWYgKGV2ZW50LmRhdGEgJiYgZXZlbnQuZGF0YS50eXBlID09PSAiU0tJUF9XQUlUSU5HIikgc2VsZi5za2lwV2FpdGluZygpOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiZmV0Y2giLCBmdW5jdGlvbiAoZXZlbnQpIHsKICB2YXIgcmVxID0gZXZlbnQucmVxdWVzdDsKICBpZiAocmVxLm1ldGhvZCAhPT0gIkdFVCIpIHJldHVybjsKICB2YXIgdXJsID0gbmV3IFVSTChyZXEudXJsKTsKICB2YXIgc2FtZU9yaWdpbiA9IHVybC5vcmlnaW4gPT09IHNlbGYubG9jYXRpb24ub3JpZ2luOwogIHZhciBpc0ZvbnQgPSB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nb29nbGVhcGlzLmNvbSIgfHwKICAgIHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdzdGF0aWMuY29tIjsKICBpZiAoIXNhbWVPcmlnaW4gJiYgIWlzRm9udCkgcmV0dXJuOwoKICBpZiAocmVxLm1vZGUgPT09ICJuYXZpZ2F0ZSIpIHsKICAgIC8qIE5ldHdvcmstZmlyc3QsIEhUVFAgY2FjaGUgYnlwYXNzZWQ6IHRoZSBsYXRlc3QgcGFnZSAoYW5kCiAgICAgICBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaCBuZXZlciByZWFjaGVzIHRoZSBuZXR3b3JrKQogICAgICAgYWx3YXlzIHdpbnMgb25saW5lOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzIG9ubHkgdGhlCiAgICAgICBvZmZsaW5lIGZhbGxiYWNrLiBOYXZpZ2F0aW9uIHByZWxvYWQgaXMgc2tpcHBlZCBmb3IgYW4KICAgICAgIFVwZGF0ZS1ub3cgcmVsb2FkIHNvIG5vdGhpbmcgcHJlLWZldGNoZWQgY2FuIGFuc3dlciBpdC4gKi8KICAgIHZhciBpc1VwZGF0ZVJlbG9hZCA9IHVybC5zZWFyY2hQYXJhbXMuaGFzKCJ1cGQiKSB8fAogICAgICB1cmwuc2VhcmNoUGFyYW1zLmhhcygiZnJlc2giKTsKICAgIHZhciBwcmVsb2FkID0gaXNVcGRhdGVSZWxvYWQKICAgICAgPyBQcm9taXNlLnJlc29sdmUobnVsbCkKICAgICAgOiAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSk7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgcHJlbG9hZAogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsKICAgICAgICAgIHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2hOb1N0b3JlKHJlcS51cmwpOwogICAgICAgIH0pCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgICB9CiAgICAgICAgICByZXR1cm4gcmVzOwogICAgICAgIH0pCiAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsKICAgICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pCiAgICAgICAgICAgIC50aGVuKGZ1bmN0aW9uIChjYWNoZWQpIHsKICAgICAgICAgICAgICByZXR1cm4gY2FjaGVkIHx8IGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSwKICAgICAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICAgICAgICB9KTsKICAgICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIFRoZSBwYWdlJ3MgdXBkYXRlIGNoZWNrIGZldGNoZXMgaW5kZXguaHRtbD90cz0uLi4gd2l0aAogICAgIG5vLXN0b3JlIHRvIGNvbXBhcmUgQVBQX1ZFUlNJT04uIFRoYXQgbXVzdCByZWFjaCB0aGUgbmV0d29yazoKICAgICBjYWNoZS1maXJzdCB3aXRoIGlnbm9yZVNlYXJjaCB3b3VsZCBoYW5kIGJhY2sgdGhlIHByZWNhY2hlZAogICAgIG9sZCBwYWdlIGFuZCB0aGUgY2hlY2sgd291bGQgbmV2ZXIgc2VlIGEgbmV3ZXIgcmVsZWFzZS4KICAgICBOby1zdG9yZSBuZXR3b3JrLWZpcnN0IGhlcmUgdG9vLCBmcmVzaCBjb3B5IHN0b3JlZCB1bmRlcgogICAgIHRoZSBjYW5vbmljYWwga2V5LCBjYWNoZWQgc2hlbGwgd2hlbiBvZmZsaW5lLiAqLwogIGlmIChzYW1lT3JpZ2luICYmIC9cL2luZGV4XC5odG1sJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgZmV0Y2hOb1N0b3JlKHJlcS51cmwpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==",
           { scope: "./", updateViaCache: "none" });
     registration.then(watchSwRegistration).catch(function () {
       if (!PWA.rootHost) return; /* no offline shell; autosave still applies */
       return navigator.serviceWorker
-        .register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MjgiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgovKiBGZXRjaCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGUuIEZhbGxzIGJhY2sgdG8gYSBwbGFpbiBmZXRjaAogICB3aGVyZSB0aGUgY2FjaGUgbW9kZSBpcyB1bnN1cHBvcnRlZCwgc28gYSBuYXZpZ2F0aW9uIGNhbgogICBuZXZlciBmYWlsIGp1c3QgYmVjYXVzZSBuby1zdG9yZSB3YXMgcmVqZWN0ZWQuICovCmZ1bmN0aW9uIGZldGNoTm9TdG9yZSh1cmwpIHsKICB2YXIgcmVxdWVzdDsKICB0cnkgewogICAgcmVxdWVzdCA9IGZldGNoKHVybCwgeyBjYWNoZTogIm5vLXN0b3JlIiwgY3JlZGVudGlhbHM6ICJzYW1lLW9yaWdpbiIgfSk7CiAgfSBjYXRjaCAoZSkgewogICAgcmV0dXJuIGZldGNoKHVybCk7CiAgfQogIHJldHVybiByZXF1ZXN0LmNhdGNoKGZ1bmN0aW9uIChlcnIpIHsKICAgIHJldHVybiBmZXRjaCh1cmwpLmNhdGNoKGZ1bmN0aW9uICgpIHsgdGhyb3cgZXJyOyB9KTsKICB9KTsKfQoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJpbnN0YWxsIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgIC8qIEFkZCBmaWxlcyBvbmUgYnkgb25lLCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGU6IGEgc2luZ2xlCiAgICAgICAgIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdCBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lCiAgICAgICAgIHNoZWxsLCBhbmQgYSBzdGFsZSBIVFRQLWNhY2hlZCBwYWdlIG11c3QgbmV2ZXIgYmUKICAgICAgICAgcHJlY2FjaGVkIGFzIHRoZSBuZXcgdmVyc2lvbi4gKi8KICAgICAgcmV0dXJuIFByb21pc2UuYWxsKHNoZWxsVXJscygpLm1hcChmdW5jdGlvbiAodXJsKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlLmFkZChuZXcgUmVxdWVzdCh1cmwsIHsgY2FjaGU6ICJyZWxvYWQiIH0pKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogb3B0aW9uYWwgKi8gfSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5za2lwV2FpdGluZygpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJhY3RpdmF0ZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5rZXlzKCkudGhlbihmdW5jdGlvbiAoa2V5cykgewogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoa2V5cy5tYXAoZnVuY3Rpb24gKGtleSkgewogICAgICAgIHJldHVybiBrZXkgPT09IENBQ0hFID8gbnVsbCA6IGNhY2hlcy5kZWxldGUoa2V5KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7CiAgICAgIGlmIChzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZCkgewogICAgICAgIHJldHVybiBzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZC5lbmFibGUoKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogdW5zdXBwb3J0ZWQg4oCUIHBsYWluIGZldGNoIHN0aWxsIHdvcmtzICovIH0pOwogICAgICB9CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuY2xpZW50cy5jbGFpbSgpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJtZXNzYWdlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgaWYgKGV2ZW50LmRhdGEgJiYgZXZlbnQuZGF0YS50eXBlID09PSAiU0tJUF9XQUlUSU5HIikgc2VsZi5za2lwV2FpdGluZygpOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiZmV0Y2giLCBmdW5jdGlvbiAoZXZlbnQpIHsKICB2YXIgcmVxID0gZXZlbnQucmVxdWVzdDsKICBpZiAocmVxLm1ldGhvZCAhPT0gIkdFVCIpIHJldHVybjsKICB2YXIgdXJsID0gbmV3IFVSTChyZXEudXJsKTsKICB2YXIgc2FtZU9yaWdpbiA9IHVybC5vcmlnaW4gPT09IHNlbGYubG9jYXRpb24ub3JpZ2luOwogIHZhciBpc0ZvbnQgPSB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nb29nbGVhcGlzLmNvbSIgfHwKICAgIHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdzdGF0aWMuY29tIjsKICBpZiAoIXNhbWVPcmlnaW4gJiYgIWlzRm9udCkgcmV0dXJuOwoKICBpZiAocmVxLm1vZGUgPT09ICJuYXZpZ2F0ZSIpIHsKICAgIC8qIE5ldHdvcmstZmlyc3QsIEhUVFAgY2FjaGUgYnlwYXNzZWQ6IHRoZSBsYXRlc3QgcGFnZSAoYW5kCiAgICAgICBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaCBuZXZlciByZWFjaGVzIHRoZSBuZXR3b3JrKQogICAgICAgYWx3YXlzIHdpbnMgb25saW5lOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzIG9ubHkgdGhlCiAgICAgICBvZmZsaW5lIGZhbGxiYWNrLiBOYXZpZ2F0aW9uIHByZWxvYWQgaXMgc2tpcHBlZCBmb3IgYW4KICAgICAgIFVwZGF0ZS1ub3cgcmVsb2FkIHNvIG5vdGhpbmcgcHJlLWZldGNoZWQgY2FuIGFuc3dlciBpdC4gKi8KICAgIHZhciBpc1VwZGF0ZVJlbG9hZCA9IHVybC5zZWFyY2hQYXJhbXMuaGFzKCJ1cGQiKSB8fAogICAgICB1cmwuc2VhcmNoUGFyYW1zLmhhcygiZnJlc2giKTsKICAgIHZhciBwcmVsb2FkID0gaXNVcGRhdGVSZWxvYWQKICAgICAgPyBQcm9taXNlLnJlc29sdmUobnVsbCkKICAgICAgOiAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSk7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgcHJlbG9hZAogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsKICAgICAgICAgIHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2hOb1N0b3JlKHJlcS51cmwpOwogICAgICAgIH0pCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgICB9CiAgICAgICAgICByZXR1cm4gcmVzOwogICAgICAgIH0pCiAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsKICAgICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pCiAgICAgICAgICAgIC50aGVuKGZ1bmN0aW9uIChjYWNoZWQpIHsKICAgICAgICAgICAgICByZXR1cm4gY2FjaGVkIHx8IGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSwKICAgICAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICAgICAgICB9KTsKICAgICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIFRoZSBwYWdlJ3MgdXBkYXRlIGNoZWNrIGZldGNoZXMgaW5kZXguaHRtbD90cz0uLi4gd2l0aAogICAgIG5vLXN0b3JlIHRvIGNvbXBhcmUgQVBQX1ZFUlNJT04uIFRoYXQgbXVzdCByZWFjaCB0aGUgbmV0d29yazoKICAgICBjYWNoZS1maXJzdCB3aXRoIGlnbm9yZVNlYXJjaCB3b3VsZCBoYW5kIGJhY2sgdGhlIHByZWNhY2hlZAogICAgIG9sZCBwYWdlIGFuZCB0aGUgY2hlY2sgd291bGQgbmV2ZXIgc2VlIGEgbmV3ZXIgcmVsZWFzZS4KICAgICBOby1zdG9yZSBuZXR3b3JrLWZpcnN0IGhlcmUgdG9vLCBmcmVzaCBjb3B5IHN0b3JlZCB1bmRlcgogICAgIHRoZSBjYW5vbmljYWwga2V5LCBjYWNoZWQgc2hlbGwgd2hlbiBvZmZsaW5lLiAqLwogIGlmIChzYW1lT3JpZ2luICYmIC9cL2luZGV4XC5odG1sJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgZmV0Y2hOb1N0b3JlKHJlcS51cmwpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==",
+        .register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MjkiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgovKiBGZXRjaCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGUuIEZhbGxzIGJhY2sgdG8gYSBwbGFpbiBmZXRjaAogICB3aGVyZSB0aGUgY2FjaGUgbW9kZSBpcyB1bnN1cHBvcnRlZCwgc28gYSBuYXZpZ2F0aW9uIGNhbgogICBuZXZlciBmYWlsIGp1c3QgYmVjYXVzZSBuby1zdG9yZSB3YXMgcmVqZWN0ZWQuICovCmZ1bmN0aW9uIGZldGNoTm9TdG9yZSh1cmwpIHsKICB2YXIgcmVxdWVzdDsKICB0cnkgewogICAgcmVxdWVzdCA9IGZldGNoKHVybCwgeyBjYWNoZTogIm5vLXN0b3JlIiwgY3JlZGVudGlhbHM6ICJzYW1lLW9yaWdpbiIgfSk7CiAgfSBjYXRjaCAoZSkgewogICAgcmV0dXJuIGZldGNoKHVybCk7CiAgfQogIHJldHVybiByZXF1ZXN0LmNhdGNoKGZ1bmN0aW9uIChlcnIpIHsKICAgIHJldHVybiBmZXRjaCh1cmwpLmNhdGNoKGZ1bmN0aW9uICgpIHsgdGhyb3cgZXJyOyB9KTsKICB9KTsKfQoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJpbnN0YWxsIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgIC8qIEFkZCBmaWxlcyBvbmUgYnkgb25lLCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGU6IGEgc2luZ2xlCiAgICAgICAgIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdCBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lCiAgICAgICAgIHNoZWxsLCBhbmQgYSBzdGFsZSBIVFRQLWNhY2hlZCBwYWdlIG11c3QgbmV2ZXIgYmUKICAgICAgICAgcHJlY2FjaGVkIGFzIHRoZSBuZXcgdmVyc2lvbi4gKi8KICAgICAgcmV0dXJuIFByb21pc2UuYWxsKHNoZWxsVXJscygpLm1hcChmdW5jdGlvbiAodXJsKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlLmFkZChuZXcgUmVxdWVzdCh1cmwsIHsgY2FjaGU6ICJyZWxvYWQiIH0pKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogb3B0aW9uYWwgKi8gfSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5za2lwV2FpdGluZygpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJhY3RpdmF0ZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5rZXlzKCkudGhlbihmdW5jdGlvbiAoa2V5cykgewogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoa2V5cy5tYXAoZnVuY3Rpb24gKGtleSkgewogICAgICAgIHJldHVybiBrZXkgPT09IENBQ0hFID8gbnVsbCA6IGNhY2hlcy5kZWxldGUoa2V5KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7CiAgICAgIGlmIChzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZCkgewogICAgICAgIHJldHVybiBzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZC5lbmFibGUoKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogdW5zdXBwb3J0ZWQg4oCUIHBsYWluIGZldGNoIHN0aWxsIHdvcmtzICovIH0pOwogICAgICB9CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuY2xpZW50cy5jbGFpbSgpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJtZXNzYWdlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgaWYgKGV2ZW50LmRhdGEgJiYgZXZlbnQuZGF0YS50eXBlID09PSAiU0tJUF9XQUlUSU5HIikgc2VsZi5za2lwV2FpdGluZygpOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiZmV0Y2giLCBmdW5jdGlvbiAoZXZlbnQpIHsKICB2YXIgcmVxID0gZXZlbnQucmVxdWVzdDsKICBpZiAocmVxLm1ldGhvZCAhPT0gIkdFVCIpIHJldHVybjsKICB2YXIgdXJsID0gbmV3IFVSTChyZXEudXJsKTsKICB2YXIgc2FtZU9yaWdpbiA9IHVybC5vcmlnaW4gPT09IHNlbGYubG9jYXRpb24ub3JpZ2luOwogIHZhciBpc0ZvbnQgPSB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nb29nbGVhcGlzLmNvbSIgfHwKICAgIHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdzdGF0aWMuY29tIjsKICBpZiAoIXNhbWVPcmlnaW4gJiYgIWlzRm9udCkgcmV0dXJuOwoKICBpZiAocmVxLm1vZGUgPT09ICJuYXZpZ2F0ZSIpIHsKICAgIC8qIE5ldHdvcmstZmlyc3QsIEhUVFAgY2FjaGUgYnlwYXNzZWQ6IHRoZSBsYXRlc3QgcGFnZSAoYW5kCiAgICAgICBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaCBuZXZlciByZWFjaGVzIHRoZSBuZXR3b3JrKQogICAgICAgYWx3YXlzIHdpbnMgb25saW5lOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzIG9ubHkgdGhlCiAgICAgICBvZmZsaW5lIGZhbGxiYWNrLiBOYXZpZ2F0aW9uIHByZWxvYWQgaXMgc2tpcHBlZCBmb3IgYW4KICAgICAgIFVwZGF0ZS1ub3cgcmVsb2FkIHNvIG5vdGhpbmcgcHJlLWZldGNoZWQgY2FuIGFuc3dlciBpdC4gKi8KICAgIHZhciBpc1VwZGF0ZVJlbG9hZCA9IHVybC5zZWFyY2hQYXJhbXMuaGFzKCJ1cGQiKSB8fAogICAgICB1cmwuc2VhcmNoUGFyYW1zLmhhcygiZnJlc2giKTsKICAgIHZhciBwcmVsb2FkID0gaXNVcGRhdGVSZWxvYWQKICAgICAgPyBQcm9taXNlLnJlc29sdmUobnVsbCkKICAgICAgOiAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSk7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgcHJlbG9hZAogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsKICAgICAgICAgIHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2hOb1N0b3JlKHJlcS51cmwpOwogICAgICAgIH0pCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgICB9CiAgICAgICAgICByZXR1cm4gcmVzOwogICAgICAgIH0pCiAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsKICAgICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pCiAgICAgICAgICAgIC50aGVuKGZ1bmN0aW9uIChjYWNoZWQpIHsKICAgICAgICAgICAgICByZXR1cm4gY2FjaGVkIHx8IGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSwKICAgICAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICAgICAgICB9KTsKICAgICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIFRoZSBwYWdlJ3MgdXBkYXRlIGNoZWNrIGZldGNoZXMgaW5kZXguaHRtbD90cz0uLi4gd2l0aAogICAgIG5vLXN0b3JlIHRvIGNvbXBhcmUgQVBQX1ZFUlNJT04uIFRoYXQgbXVzdCByZWFjaCB0aGUgbmV0d29yazoKICAgICBjYWNoZS1maXJzdCB3aXRoIGlnbm9yZVNlYXJjaCB3b3VsZCBoYW5kIGJhY2sgdGhlIHByZWNhY2hlZAogICAgIG9sZCBwYWdlIGFuZCB0aGUgY2hlY2sgd291bGQgbmV2ZXIgc2VlIGEgbmV3ZXIgcmVsZWFzZS4KICAgICBOby1zdG9yZSBuZXR3b3JrLWZpcnN0IGhlcmUgdG9vLCBmcmVzaCBjb3B5IHN0b3JlZCB1bmRlcgogICAgIHRoZSBjYW5vbmljYWwga2V5LCBjYWNoZWQgc2hlbGwgd2hlbiBvZmZsaW5lLiAqLwogIGlmIChzYW1lT3JpZ2luICYmIC9cL2luZGV4XC5odG1sJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgZmV0Y2hOb1N0b3JlKHJlcS51cmwpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==",
           { scope: "./", updateViaCache: "none" })
         .then(watchSwRegistration)
         .catch(function () { /* scoring still works; shell just won't cache */ });
@@ -10115,6 +10211,161 @@ function changeSharedAdminPin(currentPin, newPin, cb) {
     });
   });
 }
+/* --------------------------------- finished-match resume rules (v2.83)
+   Opening a finished match is viewing only: it never goes back
+   in progress by itself — not from the match list, a deep link,
+   a transfer link, a lock poll, or a stale in-progress copy on
+   some phone syncing over it. Resuming one takes an explicit
+   confirmation (resume confirmation sheet, or the undo
+   confirmation on the finished screen), stays admin-only as
+   before, and is only possible within two days of the finish;
+   after that the result is locked for good. */
+var FINISHED_RESUME_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
+/* The one confirmed resume this session: {matchId, finishedAtMs}.
+   Keyed to the finish time, so finishing the match again (a new
+   last ball) needs a fresh confirmation. Never persisted — a
+   refresh asks again. */
+var finishedResumeConfirmed = null;
+/** When this match finished (ms epoch), or 0 when not finished /
+    no usable stamp. Ended-early time wins, then the last scoring
+    entry (a settings change after the finish doesn't count),
+    then the archive / meta stamps. */
+function finishedAtMs(state) {
+  if (!state || state.phase !== "finished") return 0;
+  var stamps = [];
+  if (state.ended && state.ended.at) stamps.push(state.ended.at);
+  var last = "";
+  (state.innings || []).forEach(function (inn) {
+    (inn.events || []).forEach(function (ev) {
+      if (ev && ev.ts && ev.type !== "configChange" &&
+          ev.ts > last) last = ev.ts;
+    });
+  });
+  if (last) stamps.push(last);
+  var archive = state.matchId && typeof archiveCache !== "undefined"
+    ? archiveCache[state.matchId] : null;
+  if (archive && archive.status === "finished" &&
+      archive.finishedAt) stamps.push(archive.finishedAt);
+  var meta = state.matchId ? matchMeta[state.matchId] : null;
+  if (meta && meta.finishedAt) stamps.push(meta.finishedAt);
+  if (state.finalizedAt) stamps.push(state.finalizedAt);
+  for (var i = 0; i < stamps.length; i++) {
+    var ms = Date.parse(stamps[i] || "");
+    if (isFinite(ms) && ms > 0) return ms;
+  }
+  return 0;
+}
+function finishedResumeDeadlineMs(state) {
+  var at = finishedAtMs(state);
+  return at ? at + FINISHED_RESUME_WINDOW_MS : 0;
+}
+/** True once the two-day resume window has closed. A finished
+    match with no finish stamp at all is treated as locked:
+    its age can't be proved inside the window. */
+function finishedResumeExpired(state) {
+  if (!state || state.phase !== "finished") return false;
+  var deadline = finishedResumeDeadlineMs(state);
+  return !deadline || Date.now() > deadline;
+}
+function fmtFinishedResumeDeadline(state) {
+  var deadline = finishedResumeDeadlineMs(state);
+  if (!deadline) return "";
+  return new Date(deadline).toLocaleString([], {
+    day: "numeric", month: "short",
+    hour: "numeric", minute: "2-digit",
+  });
+}
+function finishedResumeConfirmedFor(state) {
+  return !!(state && finishedResumeConfirmed &&
+    finishedResumeConfirmed.matchId === state.matchId &&
+    finishedResumeConfirmed.finishedAtMs === finishedAtMs(state) &&
+    finishedAtMs(state) > 0);
+}
+function confirmFinishedResume(state) {
+  if (!state || state.phase !== "finished") return;
+  finishedResumeConfirmed = {
+    matchId: state.matchId,
+    finishedAtMs: finishedAtMs(state),
+  };
+}
+/** Archive/index status for a match, freshest record wins:
+    {status, updatedAt} or null when neither knows it. */
+function archiveStatusFor(matchId) {
+  var best = null;
+  var consider = function (status, updatedAt) {
+    if (!status) return;
+    if (!best ||
+        String(updatedAt || "") >= String(best.updatedAt || "")) {
+      best = { status: status, updatedAt: updatedAt || "" };
+    }
+  };
+  if (typeof archiveIndex !== "undefined") {
+    archiveIndex.forEach(function (e) {
+      if (e && e.matchId === matchId) {
+        consider(e.status, e.updatedAt);
+      }
+    });
+  }
+  var cached = typeof archiveCache !== "undefined"
+    ? archiveCache[matchId] : null;
+  if (cached) consider(cached.status, cached.updatedAt);
+  return best;
+}
+/** True when the shared archive still says this match is
+    finished (not reopened/deleted since): an in-progress line
+    for it anywhere — directory, saved copy, published snapshot —
+    is then a stale copy, never a resume. A genuine confirmed
+    resume marks the archive "reopened" first (afterMatchUpdate),
+    which is what lets the in-progress line win from then on. */
+function archiveSaysFinished(matchId) {
+  var record = archiveStatusFor(matchId);
+  return !!record && record.status === "finished";
+}
+/** Would replacing `existing` with the incoming published state
+    silently un-finish a finished match? Only a genuine reopen
+    may do that: the archive already marked reopened, or the
+    incoming history carries a resume/undo/settings entry from
+    after the finish (a stale pre-finish snapshot has neither). */
+function incomingUnfinishes(existing, incoming) {
+  if (!existing || existing.phase !== "finished" ||
+      !incoming || incoming.phase === "finished") return false;
+  if (!archiveSaysFinished(existing.matchId)) {
+    var record = archiveStatusFor(existing.matchId);
+    if (record && record.status === "reopened") return false;
+  }
+  var finishedMs = finishedAtMs(existing);
+  var reopened = (incoming.historyLog || []).some(function (h) {
+    return h && (h.kind === "resume" || h.kind === "undo" ||
+        h.kind === "settings") &&
+      Date.parse(h.at || "") > finishedMs;
+  });
+  return !reopened;
+}
+/** Ask before resuming a finished match. `pending` names what
+    runs on confirm: "resume-match" | "resume-scoring" |
+    "settings" | "redo" | "redo-all". Returns true when the
+    caller must stop here (sheet shown, or window closed). */
+function askResumeFinished(pending, sheetExtra) {
+  if (!match || match.phase !== "finished") return false;
+  if (adminBlocksFinishedEdit()) return true;
+  if (finishedResumeExpired(match)) {
+    showToast("🔒 This match finished over two days ago — " +
+      "it can no longer be resumed.");
+    render();
+    return true;
+  }
+  if (finishedResumeConfirmedFor(match)) return false;
+  ui.sheet = { kind: "resumeFinished", pending: pending };
+  if (sheetExtra) {
+    Object.keys(sheetExtra).forEach(function (k) {
+      ui.sheet[k] = sheetExtra[k];
+    });
+  }
+  haptic(HAPTIC.popup);
+  render();
+  return true;
+}
+
 /** Guard for altering a match after it has ended (undo, resume,
     settings, transfer, shot-map edit, resuming scoring):
     returns true and surfaces the admin gate when blocked.
@@ -10492,7 +10743,12 @@ function matchFinishedAt(state) {
   var last = "";
   (state.innings || []).forEach(function (inn) {
     (inn.events || []).forEach(function (ev) {
-      if (ev.ts && ev.ts > last) last = ev.ts;
+      /* A settings change after the finish is not the finish:
+         it must not move the finish time (or the two-day
+         resume deadline) later. */
+      if (ev.ts && ev.type !== "configChange" && ev.ts > last) {
+        last = ev.ts;
+      }
     });
   });
   if (last) return last;
@@ -10739,8 +10995,27 @@ function mergeMatchDirectory(remoteList) {
   matchDirectory.concat(sanitizeMatchDirectory(remoteList))
     .forEach(function (e) {
       var existing = byId[e.matchId];
-      if (!existing ||
-          String(e.updatedAt || "") >= String(existing.updatedAt || "")) {
+      if (!existing) { byId[e.matchId] = e; return; }
+      /* A finished line is never downgraded to in-progress by a
+         stale copy (v2.83): while the archive still says
+         finished, an in-progress directory line — however fresh
+         its timestamp, e.g. seeded/touched by a phone holding
+         an old copy — loses. A genuine confirmed resume marks
+         the archive reopened, and only then may the
+         in-progress line win (freshest line rules as before). */
+      if (existing.phase === "finished" &&
+          e.phase !== "finished" && !e.deleted &&
+          archiveSaysFinished(e.matchId)) {
+        return;
+      }
+      if (e.phase === "finished" &&
+          existing.phase !== "finished" && !existing.deleted &&
+          archiveSaysFinished(e.matchId)) {
+        byId[e.matchId] = e;
+        return;
+      }
+      if (String(e.updatedAt || "") >=
+          String(existing.updatedAt || "")) {
         byId[e.matchId] = e;
       }
     });
@@ -10792,14 +11067,26 @@ function upsertDirectoryEntry(entry, force) {
   }
 }
 /** List/refresh this match in the shared directory. Called on
- *  every scoring change; the sheet write itself is throttled. */
-function noteDirectoryMatch(state, force) {
+ *  every scoring change; the sheet write itself is throttled.
+ *  `atIso` overrides the line's timestamp when seeding from a
+ *  saved copy, so merely opening the app / a match never makes
+ *  a stale line look fresh. */
+function noteDirectoryMatch(state, force, atIso) {
   if (!state || !state.matchId) return;
   var existingEntry = null;
   matchDirectory.forEach(function (e) {
     if (e.matchId === state.matchId) existingEntry = e;
   });
   if (existingEntry && existingEntry.deleted) return; // tombstone wins
+  /* Never downgrade a finished directory line to in-progress
+     from a stale copy (v2.83). A genuine confirmed resume has
+     already marked the archive reopened (afterMatchUpdate runs
+     before this in update()), so its line goes through. */
+  if (existingEntry && existingEntry.phase === "finished" &&
+      state.phase !== "finished" &&
+      archiveSaysFinished(state.matchId)) {
+    return;
+  }
   var meta = matchMeta[state.matchId] || {};
   var summary = "";
   try { summary = matchSummaryLine(state); } catch (e) { summary = ""; }
@@ -10811,7 +11098,7 @@ function noteDirectoryMatch(state, force) {
     summary: summary,
     result: state.result || "",
     date: (meta.createdAt || "").slice(0, 10),
-    updatedAt: new Date().toISOString(),
+    updatedAt: atIso || new Date().toISOString(),
     deleted: false,
   }, force);
 }
@@ -10859,7 +11146,15 @@ function seedMatchDirectory() {
     var known = matchDirectory.some(function (e) {
       return e.matchId === state.matchId;
     });
-    if (!known) noteDirectoryMatch(state, false);
+    if (!known) {
+      /* Seed with the copy's own last-updated stamp, not now:
+         a stale in-progress copy on this phone must not outrank
+         the sheet's finished line just because the app opened
+         (v2.83). */
+      var meta = matchMeta[state.matchId] || {};
+      noteDirectoryMatch(state, false,
+        meta.updatedAt || meta.finishedAt || undefined);
+    }
   });
 }
 
@@ -10969,12 +11264,18 @@ function maybeArchiveMatch(state, opts) {
 function markArchiveStatus(matchId, status, info) {
   var archive = archiveCache[matchId];
   if (!archive) {
-    if (status !== "deleted") return;
+    if (status === "reopened" && !archiveSaysFinished(matchId)) {
+      return; // never finished: nothing to reopen, no tombstone
+    }
     /* No archive cached here (in-progress match, or finished
        one this phone never fetched): still write a tombstone
-       archive + index entry so stats and other phones drop it. */
+       archive + index entry so stats and other phones drop it.
+       A confirmed reopen needs the same tombstone (v2.83):
+       without it the index would keep saying "finished" and
+       every other phone would (rightly) refuse to show the
+       match back in progress. */
     archive = {
-      matchId: matchId, status: "deleted",
+      matchId: matchId, status: status,
       date: (info && info.date) || "",
       finishedAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -11001,12 +11302,19 @@ function markArchiveStatus(matchId, status, info) {
   queueSync("index", "_index", null);
   saveLocal();
 }
-function afterMatchUpdate(next) {
+function afterMatchUpdate(next, prevPhase) {
   if (!next || !next.matchId) return;
   if (next.phase === "finished") {
     maybeArchiveMatch(next, { force: true });
+  } else if (prevPhase === "finished" ||
+      (finishedResumeConfirmed &&
+       finishedResumeConfirmed.matchId === next.matchId)) {
+    /* Only a genuine confirmed reopen withdraws the archive
+       (v2.83). A stale in-progress copy scoring on some phone
+       (prevPhase live, no confirmation) must not mark a
+       finished match reopened for everyone. */
+    markArchiveStatus(next.matchId, "reopened");
   }
-  else markArchiveStatus(next.matchId, "reopened");
 }
 function backfillArchives() {
   savedMatches.forEach(function (state) {
@@ -11316,6 +11624,13 @@ function loadPlayerBackend(opts) {
       remote.forEach(function (e) { remoteById[e.matchId] = e; });
       var pushNeeded = matchDirectory.some(function (e) {
         var r = remoteById[e.matchId];
+        /* Heal a stale in-progress line on the sheet back to
+           finished (v2.83): the archive says finished and the
+           merged local line is finished, whatever the sheet
+           line's timestamp claims. */
+        if (r && e.phase === "finished" &&
+            r.phase !== "finished" && !r.deleted &&
+            archiveSaysFinished(e.matchId)) return true;
         return !r ||
           String(e.updatedAt || "") > String(r.updatedAt || "");
       });
@@ -13939,8 +14254,18 @@ function undoTarget(state) {
 function askUndo() {
   if (!match || ui.sheet.kind === "undo") return;
   /* Altering an ended match is admin-only: surface that gate
-     instead of a confirmation the scorer can't act on. */
+     instead of a confirmation the scorer can't act on. Undoing
+     a finished match also reopens it, so after two days it is
+     locked like every other resume (v2.83); inside the window
+     the undo sheet itself is the confirmation, and it says so. */
   if (adminBlocksFinishedEdit()) return;
+  if (match.phase === "finished" &&
+      finishedResumeExpired(match)) {
+    showToast("🔒 This match finished over two days ago — " +
+      "it can no longer be resumed.");
+    render();
+    return;
+  }
   if (!undoTarget(match)) return;
   ui.sheet = { kind: "undo", from: ui.sheet.kind };
   haptic(HAPTIC.popup);
@@ -13954,8 +14279,21 @@ function closeUndoSheet() {
 function undo() {
   if (!match) return;
   /* Undoing a ball in a finished match alters an ended
-     match — admin-only. Undo while scoring stays open. */
+     match — admin-only. Undo while scoring stays open.
+     undo() only runs from the undo confirmation sheet, which
+     on a finished match is the resume confirmation (v2.83);
+     after two days even that is locked. */
   if (adminBlocksFinishedEdit()) return;
+  if (match.phase === "finished") {
+    if (finishedResumeExpired(match)) {
+      showToast("🔒 This match finished over two days ago — " +
+        "it can no longer be resumed.");
+      ui.sheet = { kind: "none" };
+      render();
+      return;
+    }
+    confirmFinishedResume(match);
+  }
   var next = cloneState(match);
   /* Capture the exact state Redo must restore before anything
      is popped (v2.69): phase / result / bowler / ended stamp,
@@ -14108,8 +14446,23 @@ function applyRedoEntry(next) {
 function redo(all) {
   if (!match || redoCount(match) === 0) return;
   /* Redoing into / within a finished match alters an ended
-     match — admin-only, like undo there. */
+     match — admin-only, like undo there. If the redo would
+     put the finished match back in progress, it is a resume:
+     confirmation first, two-day window only (v2.83). */
   if (adminBlocksFinishedEdit()) return;
+  if (match.phase === "finished") {
+    var probe = cloneState(match);
+    var probeDone = 0;
+    while (redoCount(probe) > 0) {
+      if (applyRedoEntry(probe) === null) break;
+      probeDone += 1;
+      if (!all) break;
+    }
+    if (probeDone > 0 && probe.phase !== "finished" &&
+        askResumeFinished(all ? "redo-all" : "redo")) {
+      return;
+    }
+  }
   var next = cloneState(match);
   var done = 0;
   var lastLabel = "";
@@ -14459,6 +14812,24 @@ function confirmSettings(closeNow) {
       next.currentBowler = null; // reopened between overs
     }
   }
+  /* A settings change that puts a finished match back in
+     progress is a resume (v2.83): confirmation first, and
+     never after two days. Settings that keep it finished
+     (a result correction) apply as before. */
+  if (match.phase === "finished" && next.phase !== "finished") {
+    if (finishedResumeExpired(match)) {
+      ui.cfg.error = "This match finished over two days ago — " +
+        "it can no longer be resumed, so settings that would " +
+        "reopen it can't be applied.";
+      ui.cfg.confirmClose = false;
+      render();
+      return;
+    }
+    if (askResumeFinished("settings",
+        { closeNow: !!closeNow })) {
+      return; // ui.cfg kept; confirm re-runs confirmSettings
+    }
+  }
   ui.sheet = { kind: "none" };
   ui.cfg = null;
   ui.tab = "score";
@@ -14608,8 +14979,10 @@ function confirmEndMatch() {
 /** Reopen a match ended early by mistake, exactly where it stopped. */
 function resumeMatch() {
   if (!match || !match.ended) return;
-  /* Reopening a match ended early is admin-only. */
+  /* Reopening a match ended early is admin-only, takes the
+     resume confirmation, and only inside two days (v2.83). */
   if (adminBlocksFinishedEdit()) return;
+  if (askResumeFinished("resume-match")) return;
   var next = cloneState(match);
   next.ended = null;
   next.finalizedAt = null;
@@ -14876,6 +15249,24 @@ function allMatchesEntries() {
   function put(entry, priority) {
     if (!entry || !entry.matchId) return;
     var existing = byId[entry.matchId];
+    /* Finished beats stale in-progress (v2.83): while the
+       archive still says finished, no in-progress line — from
+       the directory or a saved copy touched by merely opening
+       it — may put the match back in progress on this list.
+       A genuine confirmed resume marks the archive reopened,
+       and the in-progress line wins again from then on. */
+    if (existing && existing.phase === "finished" &&
+        entry.phase !== "finished" && !entry.deleted &&
+        archiveSaysFinished(entry.matchId)) {
+      return;
+    }
+    if (existing && entry.phase === "finished" &&
+        existing.phase !== "finished" && !existing.deleted &&
+        archiveSaysFinished(entry.matchId)) {
+      entry._priority = priority;
+      byId[entry.matchId] = entry;
+      return;
+    }
     if (!existing || priority > existing._priority ||
         (priority === existing._priority &&
          String(entry.updatedAt || "") >=
@@ -15126,13 +15517,27 @@ function pollLiveTicker() {
   if (active && active.getAttribute &&
       active.getAttribute("data-field")) return;
   liveTickerPollInFlight = true;
-  fetchSheetTab("_matches").then(function (res) {
+  /* Directory + archive index together (v2.83): a finished
+     match's in-progress directory line only counts when the
+     archive says it was genuinely reopened, so the index must
+     be as fresh as the directory or a confirmed resume would
+     stay hidden (and a stale line could look like one). */
+  Promise.all([fetchSheetTab("_matches"),
+    fetchSheetTab("_index")]).then(function (results) {
+    var res = results[0];
+    var indexRes = results[1];
     liveTickerPollInFlight = false;
     if (res.failed || !res.payload ||
         !Array.isArray(res.payload.matches)) return;
-    var before = JSON.stringify(matchDirectory);
+    var before = JSON.stringify(matchDirectory) + "|" +
+      JSON.stringify(archiveIndex);
+    if (!indexRes.failed && indexRes.payload &&
+        Array.isArray(indexRes.payload.matches)) {
+      mergeArchiveIndex(indexRes.payload.matches);
+    }
     mergeMatchDirectory(res.payload.matches);
-    if (JSON.stringify(matchDirectory) === before) return;
+    if (JSON.stringify(matchDirectory) + "|" +
+        JSON.stringify(archiveIndex) === before) return;
     saveLocal();
     /* Re-render only home, and never over an open sheet/menu
        or a field being typed in (Continue scoring PIN form). */
@@ -15160,7 +15565,23 @@ function openSharedMatch(id) {
   fetchLivePayload(id, function (payload, failed) {
     var finish = function () {
       ui.openingMatchId = "";
-      if (findSavedMatch(id)) {
+      var local = findSavedMatch(id);
+      /* The published match is finished but this phone only
+         holds a stale in-progress copy and the full finished
+         state couldn't be loaded: never open that stale copy
+         as if the match were back in progress (v2.83). */
+      if (payload && payload.status === "finished" &&
+          archiveSaysFinished(id) &&
+          (!local || local.phase !== "finished")) {
+        ui.view = "home";
+        ui.notice = "🏁 This match has finished" +
+          (payload.result ? " — " + payload.result : "") +
+          ". Its full scorecard couldn't be loaded on this " +
+          "phone just now; please try opening it again.";
+        render();
+        return;
+      }
+      if (local) {
         openSavedMatch(id);
       } else {
         ui.view = "home";
@@ -15194,6 +15615,20 @@ function openSharedMatch(id) {
       if (state && state.matchId === id) {
         delete state.scorerHandoff;
         var existing = findSavedMatch(id);
+        /* Opening a finished match never un-finishes it
+           (v2.83): a stale in-progress snapshot (equal balls
+           when it ended early, or sheet read lag) does not
+           replace the finished copy on this phone. */
+        if (existing && incomingUnfinishes(existing, state)) {
+          finish();
+          return;
+        }
+        if (payload.status === "finished" &&
+            state.phase !== "finished" &&
+            archiveSaysFinished(id)) {
+          finish(); // stale snapshot; notice above, nothing saved
+          return;
+        }
         if (!existing ||
             totalEvents(state) >= totalEvents(existing)) {
           upsertSavedMatch(state, true);
@@ -15545,6 +15980,13 @@ function importBackupText(text, sourceLabel) {
       return;
     }
     if (JSON.stringify(existing) === JSON.stringify(incoming)) {
+      kept += 1;
+      return;
+    }
+    /* A backup from before the finish never un-finishes the
+       finished copy here (v2.83) — resuming takes the resume
+       confirmation on the finished screen, not an import. */
+    if (incomingUnfinishes(existing, incoming)) {
       kept += 1;
       return;
     }
@@ -17339,6 +17781,7 @@ function shareMatchPdf() {
 
 function finishedHtml(d) {
   var ended = match.ended || null;
+  var resumeExpired = finishedResumeExpired(match);
   var motm = computeManOfTheMatch(match);
   var icon = ended && ended.outcome === "no-result" ? "🏁"
     : ended && ended.outcome === "draw" ? "🤝" : "🏆";
@@ -17425,7 +17868,15 @@ function finishedHtml(d) {
   }
   h += '<p class="small dim">Full scorecard and player stats are in the tabs above. ' +
     "The final result stands on this match's live link — share it with anyone " +
-    "who missed the finish.</p>";
+    "who missed the finish.</p>" +
+    (resumeExpired
+      ? '<p class="small" style="font-weight:700">🔒 This match ' +
+        "finished over two days ago, so it can no longer be " +
+        "resumed — the final result is locked.</p>"
+      : '<p class="small dim">Opening this match doesn\'t resume ' +
+        "it. An admin can resume it — with confirmation — until " +
+        esc(fmtFinishedResumeDeadline(match)) +
+        ", two days after the finish.</p>");
   if (!isAdminUnlocked()) {
     /* Altering / reopening an ended match is admin-only;
        viewing the result, scorecard, stats and PDF stays
@@ -17438,10 +17889,11 @@ function finishedHtml(d) {
       'style="margin:12px 0 0;font-weight:700">' +
       esc(ui.admin.status) + "</p>";
   }
-  if (ended && !isLockedOut() && isAdminUnlocked()) {
-    h += '<button type="button" class="btn btn-accent btn-block" data-act="resume-match" ' +
+  if (ended && !resumeExpired && !isLockedOut() &&
+      isAdminUnlocked()) {
+    h += '<button type="button" class="btn btn-accent btn-block" data-act="resume-match" aria-haspopup="dialog" ' +
       'style="margin-top:8px;padding:14px;font-size:17px">↩ Resume match — ended by mistake</button>' +
-      '<p class="small dim">Resuming reopens scoring exactly where it stopped and clears this result.</p>';
+      '<p class="small dim">You\'ll be asked to confirm. Resuming reopens scoring exactly where it stopped and clears this result.</p>';
   }
   h += '<div class="action-row">' +
     '<button type="button" class="btn btn-accent" data-act="share-pdf">Share PDF</button>' +
@@ -17459,7 +17911,7 @@ function finishedHtml(d) {
           : " \u2014 unlock admin above to redo them.") + "</p>"
       : "") +
     ((totalEvents > 0 || redoCount(match) > 0) &&
-        !isLockedOut() && isAdminUnlocked()
+        !resumeExpired && !isLockedOut() && isAdminUnlocked()
       ? '<div class="action-row">' +
         (totalEvents > 0
           ? '<button type="button" class="btn btn-ghost" data-act="undo" aria-haspopup="dialog">↩ Undo last ball</button>'
@@ -17478,7 +17930,7 @@ function finishedHtml(d) {
     '<div class="small-actions center">' +
     (isLockedOut() || ended || !isAdminUnlocked() ? "" :
       '<button type="button" class="text-btn" data-act="open-settings">🌧️ Overs / DLS settings</button>') +
-    (isLockedOut() || !isAdminUnlocked() ? "" :
+    (isLockedOut() || resumeExpired || !isAdminUnlocked() ? "" :
       '<button type="button" class="text-btn" data-act="open-transfer">⇄ Transfer scoring</button>') +
     '<button type="button" class="text-btn" data-act="open-history">\u{1F558} Scoring history</button>' +
     '<button type="button" class="text-btn" data-act="open-share">📡 Share live</button>' +
@@ -19449,12 +19901,61 @@ function undoSheetHtml() {
     '<p class="small dim">This takes the entry above back' +
     (target.shell ? ", and the 2nd innings start with it" : "") +
     ". Changed your mind after? \u21AA Redo restores it exactly.</p>" +
+    (match.phase === "finished"
+      ? '<p class="small" style="font-weight:700">🏁 This match ' +
+        "has finished" +
+        (match.result ? " — " + esc(match.result) : "") +
+        ". Undoing reopens it and puts it back in progress. " +
+        "Resume is possible until " +
+        esc(fmtFinishedResumeDeadline(match)) +
+        " (two days after the finish).</p>"
+      : "") +
     '<div class="action-row">' +
     '<button type="button" class="btn btn-ghost" data-act="undo-cancel" ' +
     'style="padding:14px;font-size:17px">Cancel</button>' +
     '<button type="button" class="btn btn-wicket" data-act="undo-confirm" ' +
     'style="padding:14px;font-size:17px">\u21A9 Yes, undo</button></div>';
   return sheetShell("Undo last entry?", body, "", true);
+}
+
+/* Resume confirmation (v2.83): a finished match only goes back
+   in progress when an admin confirms here — opening it, from
+   anywhere, never resumes it. The sheet names the result and
+   the two-day deadline; Cancel / ✕ / backdrop / Escape leaves
+   the finished match exactly as it was. Not in the restore
+   list, so a refresh with it open simply closes it. */
+function resumeFinishedSheetHtml() {
+  if (!match || match.phase !== "finished") return "";
+  var pending = ui.sheet.pending || "resume-match";
+  var what = pending === "resume-scoring"
+    ? "Resume scoring on this finished match?"
+    : pending === "settings"
+      ? "Apply these settings and resume this match?"
+      : pending === "redo" || pending === "redo-all"
+        ? "Redo and resume this finished match?"
+        : "Resume this finished match?";
+  var body = '<p style="font-weight:700;font-size:17px;margin:10px 0 0">' +
+    esc(match.teamA) + " vs " + esc(match.teamB) + "</p>" +
+    (match.result
+      ? '<p class="small dim" style="margin:4px 0 0">🏁 ' +
+        esc(match.result) + "</p>"
+      : "") +
+    '<p class="small dim">This match has finished. Confirming ' +
+    "puts it back in progress: the result is cleared, scoring " +
+    "reopens exactly where it stopped, and its career stats " +
+    "are withdrawn until it finishes again.</p>" +
+    '<p class="small dim">Resume is possible until <strong>' +
+    esc(fmtFinishedResumeDeadline(match)) +
+    "</strong> — two days after the finish. After that the " +
+    "result is locked and the match cannot be resumed.</p>" +
+    '<div class="action-row">' +
+    '<button type="button" class="btn btn-ghost" ' +
+    'data-act="resume-finished-cancel" ' +
+    'style="padding:14px;font-size:17px">Keep finished</button>' +
+    '<button type="button" class="btn btn-accent" ' +
+    'data-act="resume-finished-confirm" ' +
+    'style="padding:14px;font-size:17px">\u21A9 Yes, resume</button></div>';
+  return sheetShell(what, body, "", true);
 }
 
 function declareSheetHtml() {
@@ -19940,6 +20441,7 @@ function sheetHtml() {
     case "declare": return declareSheetHtml();
     case "swap": return swapSheetHtml();
     case "undo": return undoSheetHtml();
+    case "resumeFinished": return resumeFinishedSheetHtml();
     case "settings": return settingsSheetHtml();
     case "end": return endSheetHtml();
     case "deleteMatch": return deleteMatchSheetHtml();
@@ -19957,8 +20459,17 @@ function sheetHtml() {
 function openTransfer() {
   if (!match) return;
   /* Handing an ended match to another phone to alter is
-     admin-only, like altering it here. */
+     admin-only, like altering it here — and after two days it
+     cannot be resumed anywhere, so there is nothing to hand
+     over (v2.83). */
   if (adminBlocksFinishedEdit()) return;
+  if (match.phase === "finished" &&
+      finishedResumeExpired(match)) {
+    showToast("🔒 This match finished over two days ago — " +
+      "it can no longer be resumed or transferred for scoring.");
+    render();
+    return;
+  }
   ui.sheet = { kind: "transfer" };
   ui.transferLink = "";
   ui.transferShortLink = "";
@@ -20776,6 +21287,11 @@ document.addEventListener("keydown", function (e) {
   }
   if (e.key === "Escape" && ui.sheet.kind === "undo") {
     closeUndoSheet(); return;
+  }
+  if (e.key === "Escape" && ui.sheet.kind === "resumeFinished") {
+    ui.sheet = { kind: ui.sheet.pending === "settings" && ui.cfg
+      ? "settings" : "none" };
+    render(); return;
   }
   if (e.key === "Escape" && ui.qrFull) {
     ui.qrFull = false; render(); return;
@@ -21900,6 +22416,35 @@ document.addEventListener("click", function (e) {
     case "undo": askUndo(); break;
     case "undo-confirm": undo(); break;
     case "undo-cancel": closeUndoSheet(); break;
+    case "resume-finished-cancel":
+      ui.sheet = { kind: ui.sheet.pending === "settings" && ui.cfg
+        ? "settings" : "none" };
+      render(); break;
+    case "resume-finished-confirm": {
+      var resumePending = ui.sheet.pending || "resume-match";
+      var resumeCloseNow = !!ui.sheet.closeNow;
+      ui.sheet = { kind: "none" };
+      if (!match || match.phase !== "finished") { render(); break; }
+      if (adminBlocksFinishedEdit()) break;
+      if (finishedResumeExpired(match)) {
+        showToast("🔒 This match finished over two days ago — " +
+          "it can no longer be resumed.");
+        render(); break;
+      }
+      if (resumePending !== "resume-scoring" &&
+          (isLockedOut() || scorerLock.mode === "checking")) {
+        showToast("👀 Other scorer is scoring — you're watching live.");
+        render(); break;
+      }
+      confirmFinishedResume(match);
+      if (resumePending === "resume-scoring") resumeScoring(false);
+      else if (resumePending === "settings") {
+        confirmSettings(resumeCloseNow);
+      } else if (resumePending === "redo") redo(false);
+      else if (resumePending === "redo-all") redo(true);
+      else resumeMatch();
+      break;
+    }
     case "redo": redo(false); break;
     case "redo-all": redo(true); break;
     case "open-history":
@@ -21945,6 +22490,11 @@ document.addEventListener("click", function (e) {
              sheet Undo was tapped from (next-bowler popup). */
           ui.sheet = { kind: ui.sheet.from === "bowler"
             ? "bowler" : "none" };
+        } else if (closing === "resumeFinished") {
+          /* Cancelling the resume confirmation leaves the match
+             finished; a settings resume returns to its sheet. */
+          ui.sheet = { kind: ui.sheet.pending === "settings" &&
+            ui.cfg ? "settings" : "none" };
         } else {
           if (closing === "bowler") {
             ui.bowlerDismissedKey = bowlerBoundaryKey();
@@ -22380,7 +22930,13 @@ function loadTransferred(payload, fromPaste) {
     delete state.scorerPinPlain;
     var existing = findSavedMatch(state.matchId);
     var keptNewer = false;
-    if (existing && totalEvents(existing) > totalEvents(state)) {
+    if (existing && incomingUnfinishes(existing, state)) {
+      /* An old transfer link from before the finish must not
+         un-finish the finished copy on this device (v2.83). */
+      match = existing;
+      keptNewer = true;
+    } else if (existing &&
+        totalEvents(existing) > totalEvents(state)) {
       /* Re-opening an old transfer link must not roll back balls
          already scored on this device for the same match. */
       match = existing;
@@ -22397,15 +22953,37 @@ function loadTransferred(payload, fromPaste) {
     ui.pasteLink = "";
     ensureRegisteredPlayers(collectMatchNames(match),
       { silent: true });
-    if (match.phase === "finished") maybeArchiveMatch(match);
-    noteDirectoryMatch(match, true);
+    if (match.phase === "finished") {
+      maybeArchiveMatch(match);
+      /* Listing a finished match keeps its finish-time stamp:
+         opening it must not make it look freshly in progress
+         anywhere (v2.83). */
+      var finishedMs = finishedAtMs(match);
+      noteDirectoryMatch(match, false,
+        finishedMs ? new Date(finishedMs).toISOString()
+          : undefined);
+    } else {
+      noteDirectoryMatch(match, true);
+    }
     saveLocal();
     // Hash state wins on first load; clear it so refresh resumes the
     // latest scored state from localStorage, not this snapshot.
     if (location.hash) {
       history.replaceState(null, "", location.pathname + location.search);
     }
-    if (handoff && handoff.from === scorerId()) {
+    if (match.phase === "finished") {
+      /* A transfer link to a finished match opens it view-only
+         (v2.83): it never claims scoring or puts the match
+         back in progress. Resuming needs admin + confirmation
+         within two days, from the finished screen. */
+      beginLockCheck();
+      render();
+      showToast(finishedResumeExpired(match)
+        ? "🏁 Match ended — finished over two days ago, so it " +
+          "can no longer be resumed."
+        : "🏁 Match ended — viewing the final result. Opening " +
+          "it doesn't resume it.");
+    } else if (handoff && handoff.from === scorerId()) {
       beginLockCheck(); // own link reopened — no handoff to claim
       maybeOpenBowlerSheet();
       render();
