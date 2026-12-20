@@ -1866,7 +1866,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.69";
+var APP_VERSION = "v2.70";
 var APP_VERSION_DATE = "Dec 19, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -13535,6 +13535,42 @@ function applyDeclareInnings() {
   update(next);
 }
 
+/* Undo confirmation (v2.70): tapping Undo (or Ctrl/Cmd+Z) asks
+   first, naming the exact entry that would be taken back, so a
+   stray thumb can't silently erase balls — the Dec 19 accident
+   undid overs 5-7 before anyone noticed. Cancel / ✕ / backdrop /
+   Escape leaves the score untouched and returns to the sheet Undo
+   was tapped from (the next-bowler popup); only "Yes, undo" runs
+   undo() itself. The sheet is not in the restore list, so a
+   refresh with it open simply closes it — nothing is undone. */
+function undoTarget(state) {
+  if (!state || !state.innings || !state.innings.length) return null;
+  var innIdx = state.innings.length - 1;
+  var shell = false;
+  if (state.innings[innIdx].events.length === 0 && innIdx > 0) {
+    shell = true; // empty 2nd innings goes back with the entry
+    innIdx -= 1;
+  }
+  var events = state.innings[innIdx].events;
+  if (!events.length) return null;
+  return { innIdx: innIdx, ev: events[events.length - 1],
+    shell: shell };
+}
+function askUndo() {
+  if (!match || ui.sheet.kind === "undo") return;
+  /* Altering an ended match is admin-only: surface that gate
+     instead of a confirmation the scorer can't act on. */
+  if (adminBlocksFinishedEdit()) return;
+  if (!undoTarget(match)) return;
+  ui.sheet = { kind: "undo", from: ui.sheet.kind };
+  haptic(HAPTIC.popup);
+  render();
+}
+function closeUndoSheet() {
+  ui.sheet = { kind: ui.sheet.from === "bowler" ? "bowler" : "none" };
+  render();
+}
+
 function undo() {
   if (!match) return;
   /* Undoing a ball in a finished match alters an ended
@@ -13621,7 +13657,7 @@ function undo() {
     next.redoStack = next.redoStack.slice(-REDO_CAP);
   var curAfter = currentInn(deriveMatch(next));
   var overLabel = !popped.type && curAfter
-    ? (Math.floor(curAfter.balls / 6) + 1) + "." + (curAfter.balls % 6 + 1)
+    ? Math.floor(curAfter.balls / 6) + "." + (curAfter.balls % 6 + 1)
     : "";
   var label = describeEvent(next, innIdx, popped, overLabel);
   pushHistory(next, "undo", "Undid: " + label +
@@ -13656,7 +13692,7 @@ function applyRedoEntry(next) {
   stack.pop();
   var curBefore = currentInn(deriveMatch(next));
   var overLabel = !entry.ev.type && curBefore
-    ? (Math.floor(curBefore.balls / 6) + 1) + "." +
+    ? Math.floor(curBefore.balls / 6) + "." +
       (curBefore.balls % 6 + 1)
     : "";
   var inn = next.innings[entry.inn];
@@ -15961,7 +15997,7 @@ function scoringPadHtml(current, totalEvents) {
   h += '<div class="row3">' +
     '<button type="button" class="wicket-btn" data-act="sheet" data-sheet="wicket">WICKET</button>' +
     '<button type="button" class="plain-btn" data-act="sheet" data-sheet="custom">Overthrow / 7+…</button>' +
-    '<button type="button" class="plain-btn" data-act="undo" ' +
+    '<button type="button" class="plain-btn" data-act="undo" aria-haspopup="dialog" ' +
     'aria-label="Undo last ball or penalty award"' +
     (totalEvents > 0 ? "" : " disabled") + ">↩ Undo</button>" +
     redoBtnHtml("plain-btn") + "</div>";
@@ -16118,7 +16154,7 @@ function bowlerSheetHtml() {
     '<button type="button" class="btn btn-accent" style="flex:1" data-act="nb-confirm"' +
     (nb.name.trim() ? "" : " disabled") + ">Bowl " +
     (nameHtml(nb.name.trim()) || "…") + "</button>" +
-    '<button type="button" class="btn btn-ghost" style="padding:12px 14px" data-act="undo">↩ Undo</button>' +
+    '<button type="button" class="btn btn-ghost" style="padding:12px 14px" data-act="undo" aria-haspopup="dialog">↩ Undo</button>' +
     redoBtnHtml("btn btn-ghost", "padding:12px 14px") + "</div>" +
     (redoCount(match) > 0
       ? '<p class="small dim" style="margin:6px 0 0">\u21AA ' +
@@ -16150,7 +16186,7 @@ function nbPlaceholderHtml(current) {
     " for " + esc(teamName(match, current.bowlingTeam)) + ".</p>" +
     '<div class="nb-actions">' +
     '<button type="button" class="btn btn-accent" style="flex:1" data-act="open-bowler">Choose next bowler</button>' +
-    '<button type="button" class="btn btn-ghost" style="padding:12px 14px" data-act="undo">↩ Undo</button>' +
+    '<button type="button" class="btn btn-ghost" style="padding:12px 14px" data-act="undo" aria-haspopup="dialog">↩ Undo</button>' +
     redoBtnHtml("btn btn-ghost", "padding:12px 14px") +
     "</div></section>";
 }
@@ -16237,7 +16273,7 @@ function secondInningsHtml(current) {
   if (si.error) h += '<p class="err" role="alert">' + esc(si.error) + "</p>";
   h += '<div style="display:flex;gap:8px;margin-top:8px">' +
     '<button type="button" class="btn btn-accent" style="flex:1" data-act="si-start">Start 2nd innings</button>' +
-    '<button type="button" class="btn btn-ghost" style="padding:12px 14px" data-act="undo">↩ Undo</button>' +
+    '<button type="button" class="btn btn-ghost" style="padding:12px 14px" data-act="undo" aria-haspopup="dialog">↩ Undo</button>' +
     redoBtnHtml("btn btn-ghost", "padding:12px 14px") +
     "</div></section>";
   return h;
@@ -17057,7 +17093,7 @@ function finishedHtml(d) {
         !isLockedOut() && isAdminUnlocked()
       ? '<div class="action-row">' +
         (totalEvents > 0
-          ? '<button type="button" class="btn btn-ghost" data-act="undo">↩ Undo last ball</button>'
+          ? '<button type="button" class="btn btn-ghost" data-act="undo" aria-haspopup="dialog">↩ Undo last ball</button>'
           : "") +
         (redoCount(match) > 0
           ? redoBtnHtml("btn btn-ghost") +
@@ -18955,6 +18991,41 @@ function swapSheetHtml() {
   return sheetShell("Swap strike?", body);
 }
 
+/* Undo confirmation sheet (v2.70): names the entry Undo would
+   take back (same one-line description the history log uses)
+   with the current score, so the scorer confirms the right ball
+   — and is reminded Redo can restore it. */
+function undoSheetHtml() {
+  var target = undoTarget(match);
+  if (!target) return "";
+  var inn = derivedNow().innings[target.innIdx];
+  var overLabel = "";
+  if (!target.ev.type && inn) {
+    var legal = target.ev.extraType !== "wide" &&
+      target.ev.extraType !== "noball";
+    var balls = legal ? inn.balls - 1 : inn.balls;
+    if (balls >= 0)
+      overLabel = Math.floor(balls / 6) + "." + (balls % 6 + 1);
+  }
+  var body = '<p style="font-weight:700;font-size:17px;margin:10px 0 0">' +
+    esc(describeEvent(match, target.innIdx, target.ev, overLabel)) +
+    "</p>" +
+    (inn
+      ? '<p class="small dim tnum">Now: ' +
+        esc(teamName(match, inn.battingTeam)) + " " + inn.runs + "/" +
+        inn.wickets + " (" + inn.oversText + " ov)</p>"
+      : "") +
+    '<p class="small dim">This takes the entry above back' +
+    (target.shell ? ", and the 2nd innings start with it" : "") +
+    ". Changed your mind after? \u21AA Redo restores it exactly.</p>" +
+    '<div class="action-row">' +
+    '<button type="button" class="btn btn-ghost" data-act="undo-cancel" ' +
+    'style="padding:14px;font-size:17px">Cancel</button>' +
+    '<button type="button" class="btn btn-wicket" data-act="undo-confirm" ' +
+    'style="padding:14px;font-size:17px">\u21A9 Yes, undo</button></div>';
+  return sheetShell("Undo last entry?", body);
+}
+
 function declareSheetHtml() {
   var state = match;
   var d = derivedNow();
@@ -19426,6 +19497,7 @@ function sheetHtml() {
     case "retire": return retireSheetHtml();
     case "declare": return declareSheetHtml();
     case "swap": return swapSheetHtml();
+    case "undo": return undoSheetHtml();
     case "settings": return settingsSheetHtml();
     case "end": return endSheetHtml();
     case "deleteMatch": return deleteMatchSheetHtml();
@@ -20057,9 +20129,12 @@ document.addEventListener("keydown", function (e) {
     } else if (e.key === "y" || e.key === "Y" || e.shiftKey) {
       redo(false);
     } else {
-      undo();
+      askUndo(); // Ctrl/Cmd+Z asks first, like the Undo button
     }
     return;
+  }
+  if (e.key === "Escape" && ui.sheet.kind === "undo") {
+    closeUndoSheet(); return;
   }
   if (e.key === "Escape" && ui.qrFull) {
     ui.qrFull = false; render(); return;
@@ -20204,6 +20279,7 @@ document.addEventListener("click", function (e) {
   /* Handoff lock: while another scorer holds it (or we're still
      checking), every scoring action is refused on this phone. */
   var scoringActs = ["ball", "swap-strike", "swap-confirm", "undo",
+    "undo-confirm",
     "redo", "redo-all", "sheet",
     "extras-record", "extras-wicket", "custom-record", "wk-confirm",
     "pen-team", "pen-runs", "pen-confirm",
@@ -21177,7 +21253,9 @@ document.addEventListener("click", function (e) {
       applySwapStrike();
       render(); // dialog closes even if the swap guard refused
       break;
-    case "undo": undo(); break;
+    case "undo": askUndo(); break;
+    case "undo-confirm": undo(); break;
+    case "undo-cancel": closeUndoSheet(); break;
     case "redo": redo(false); break;
     case "redo-all": redo(true); break;
     case "open-history":
@@ -21218,6 +21296,11 @@ document.addEventListener("click", function (e) {
         if (closing === "shot") {
           ui.shot = null; // closing the map = skipping it
           ui.sheet = { kind: needsBowlerNow() ? "bowler" : "none" };
+        } else if (closing === "undo") {
+          /* Cancelling the undo confirmation returns to the
+             sheet Undo was tapped from (next-bowler popup). */
+          ui.sheet = { kind: ui.sheet.from === "bowler"
+            ? "bowler" : "none" };
         } else {
           if (closing === "bowler") {
             ui.bowlerDismissedKey = bowlerBoundaryKey();
