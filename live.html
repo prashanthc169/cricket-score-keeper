@@ -417,7 +417,7 @@
   .commentary{margin-top:12px}
   .commentary-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 2px 10px}
   .commentary-head h2{margin:0;font-size:19px}
-  .commentary-head .live-tag{color:var(--accent);font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+  .commentary-head .live-tag{color:var(--accent);font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap}
   .commentary-list{
     background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);
     overflow:hidden;
@@ -1758,7 +1758,7 @@
       aria-label="TEST/PPE testing sheet — tap to switch to Live"
       title="TEST/PPE testing sheet — tap to switch to Live">🧪 PPE</a>
     <button type="button" class="sound-toggle" id="soundToggle" aria-pressed="false"
-      aria-label="Enable loud crowd cheering and match event sounds: coin toss, boundaries, wickets and the result">🔊 Enable sound</button>
+      aria-label="Enable sound: live commentary read aloud, loud crowd cheering and match event sounds">🔊 Enable sound</button>
   </div>
   <div id="updateBanner" class="update-banner" role="status" hidden>
     <div class="update-banner-text"><span id="updateBannerText"></span>
@@ -1818,8 +1818,8 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.44";
-  var APP_VERSION_DATE = "Dec 17, 2026";
+  var APP_VERSION = "v1.45";
+  var APP_VERSION_DATE = "Dec 20, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
   /* The one uniform logo, embedded in the page itself: the approved
@@ -2264,6 +2264,8 @@
   // Commentary / effects bookkeeping (in memory only, per page load).
   var seenCommentary = {};       // keys already shown -> don't re-animate
   var commentaryPrimed = false;  // first feed shown shouldn't all animate in
+  var spokenCommentary = {};     // keys already heard -> don't read twice
+  var commentarySpeechPrimed = false; // first feed is history, never read aloud
   var commentaryExpanded = false; // top feed: recent lines, or the full list
   var fxPrimed = false;          // first load records lastEvent, never replays it
   var lastEventTs = null;        // newest lastEvent.ts we've acted on (ms)
@@ -2365,9 +2367,7 @@
         crowdBus.gain.setValueAtTime(1, audioCtx.currentTime);
       } catch (e) { /* noop */ }
     }
-    if (window.speechSynthesis) {
-      try { window.speechSynthesis.cancel(); } catch (e) { /* noop */ }
-    }
+    clearSpeechQueue(); // commentator stops mid-line, queue emptied
   }
 
   function panner(dest) {
@@ -2581,78 +2581,292 @@
     } catch (e) { /* noop */ }
   }
 
-  function speak(text, interrupt, delayMs) {
-    if (!text || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+  /* ---------- spoken commentary (the phone's own voice) ----------
+     While sound is on, every new live-commentary line is read aloud
+     ball by ball with the device's built-in speech voice — the same
+     lines already in the feed, so it costs nothing to run. One
+     utterance at a time through this queue, in chronological order;
+     event shouts (FOUR! / WICKET! …) still fire when no commentary
+     line covers that moment, and are suppressed when one does, so
+     the commentator never talks over himself. */
+  var speechQueue = [];      // pending utterances, oldest first
+  var speechCurrent = null;  // utterance being spoken, if any
+  var speechWatchdog = null;
+  var commentarySpeechSuppress = {}; // event kind -> when its line was queued
+
+  function speechAvailable() {
+    return !!(window.speechSynthesis && window.SpeechSynthesisUtterance);
+  }
+
+  /* Indian English first (the names read most naturally), then
+     British, then US. Asked fresh each utterance so a voice list
+     that loads late is still picked up. */
+  function pickVoice() {
+    var voices = [];
+    try { voices = window.speechSynthesis.getVoices() || []; }
+    catch (e) { voices = []; }
+    var pick = null;
+    ["en-IN", "en-GB", "en-US", "en"].forEach(function (lang) {
+      if (!pick) {
+        pick = voices.filter(function (v) {
+          return v.lang && v.lang.replace("_", "-").indexOf(lang) === 0;
+        })[0] || null;
+      }
+    });
+    return pick;
+  }
+  if (window.speechSynthesis &&
+      window.speechSynthesis.addEventListener) {
+    // Warm the voice list as soon as the browser publishes it.
+    window.speechSynthesis.addEventListener("voiceschanged", function () {
+      pickVoice();
+    });
+  }
+
+  function clearSpeechQueue() {
+    speechQueue = [];
+    speechCurrent = null;
+    if (speechWatchdog) {
+      clearTimeout(speechWatchdog);
+      speechWatchdog = null;
+    }
+    if (window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch (e) { /* noop */ }
+    }
+  }
+
+  function pumpSpeech() {
+    if (speechCurrent || !speechQueue.length) return;
+    if (!soundOn || !speechAvailable()) { speechQueue = []; return; }
+    var item = speechQueue.shift();
+    speechCurrent = item;
+    try {
+      var u = new SpeechSynthesisUtterance(item.text);
+      u.rate = item.rate; u.pitch = item.pitch; u.volume = 1;
+      var voice = pickVoice();
+      if (voice) { u.voice = voice; u.lang = voice.lang; }
+      var done = false;
+      function finish() {
+        if (done) return;
+        done = true;
+        if (speechWatchdog) {
+          clearTimeout(speechWatchdog);
+          speechWatchdog = null;
+        }
+        if (speechCurrent === item) speechCurrent = null;
+        pumpSpeech();
+      }
+      u.onend = finish;
+      u.onerror = finish;
+      var words = item.text.split(/\s+/).length;
+      duckCrowd(400 + words * 430 / item.rate);
+      /* Watchdog: some browsers never fire onend after a cancel or
+         a screen lock, and one stuck utterance must not mute the
+         rest of the match. The estimate is generous (well under
+         100 words a minute, plus slack) so it never cuts a line
+         that is still being read. */
+      speechWatchdog = setTimeout(function () {
+        speechWatchdog = null;
+        if (speechCurrent !== item) return;
+        try { window.speechSynthesis.cancel(); } catch (e) { /* noop */ }
+        finish();
+      }, Math.max(5000, words * 620 / item.rate + 3000));
+      window.speechSynthesis.speak(u);
+      // Chrome can stall a long utterance mid-line; a resume nudge
+      // keeps it going and is harmless where it isn't needed.
+      if (window.speechSynthesis.resume) {
+        try { window.speechSynthesis.resume(); } catch (e) { /* noop */ }
+      }
+    } catch (e) {
+      /* Speech is a bonus; never break the page. */
+      if (speechWatchdog) {
+        clearTimeout(speechWatchdog);
+        speechWatchdog = null;
+      }
+      speechCurrent = null;
+      pumpSpeech();
+    }
+  }
+
+  function enqueueSpeech(text, opts) {
+    opts = opts || {};
+    if (!text || !soundOn || !speechAvailable()) return false;
+    if (opts.interrupt) clearSpeechQueue();
+    speechQueue.push({
+      text: String(text),
+      rate: opts.rate || 1.0,
+      pitch: opts.pitch || 1.3, // event shouts stay full-volume excited
+      kind: opts.kind || ""
+    });
+    pumpSpeech();
+    return true;
+  }
+
+  function speak(text, interrupt, delayMs, opts) {
+    if (!text || !speechAvailable()) return;
+    opts = opts || {};
     later(function () {
       if (!soundOn) return;
-      try {
-        if (interrupt && window.speechSynthesis.speaking) {
-          window.speechSynthesis.cancel();
-        }
-        var u = new SpeechSynthesisUtterance(text);
-        u.rate = 1.0; u.pitch = 1.3; u.volume = 1; // full-volume shout
-        var voices = window.speechSynthesis.getVoices() || [];
-        var pick = null;
-        ["en-IN", "en-GB", "en-US", "en"].forEach(function (lang) {
-          if (!pick) {
-            pick = voices.filter(function (v) {
-              return v.lang && v.lang.replace("_", "-").indexOf(lang) === 0;
-            })[0] || null;
-          }
-        });
-        if (pick) { u.voice = pick; u.lang = pick.lang; }
-        var words = String(text).split(/\s+/).length;
-        duckCrowd(500 + words * 420);
-        window.speechSynthesis.speak(u);
-      } catch (e) { /* speech is a bonus; never break the page */ }
+      enqueueSpeech(text, {
+        interrupt: interrupt,
+        rate: opts.rate, pitch: opts.pitch, kind: opts.kind
+      });
     }, delayMs || 0);
   }
 
-  // One entry per event kind: synthesized bed + commentator line.
+  /* A feed line as the commentator should say it: short player
+     names (as in the event shouts), no emoji or over.ball label
+     (the pill on screen carries it), scores as "32 for 1", and the
+     scorecard abbreviations spelled out. Very long lines are cut
+     at a sentence so one AI paragraph can't fall balls behind. */
+  function commentarySpeechText(c) {
+    var ai = isAiLine(c);
+    var text = String(ai && c.aiText ? c.aiText : c.text || "");
+    text = shortenNamesInText(text)
+      .replace(/[\uD83C-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u27BF\uFE0F]/g, " ")
+      .replace(/^\s*\d+\.\d+\s+/, "")
+      .replace(/(\d+)\s*\/\s*(\d+)/g, "$1 for $2")
+      .replace(/(\d+)\s*×\s*4\b/g, "$1 fours")
+      .replace(/(\d+)\s*×\s*6\b/g, "$1 sixes")
+      .replace(/\bSR\b/g, "strike rate")
+      .replace(/\bov\b/g, "overs")
+      .replace(/\bwkts\b/gi, "wickets")
+      .replace(/\bwkt\b/gi, "wicket")
+      .replace(/\bnb\b/gi, "no ball")
+      .replace(/\bwd\b/gi, "wide")
+      .replace(/\blbw\b/gi, "L B W")
+      .replace(/\bDLS\b/g, "D L S")
+      .replace(/&/g, " and ")
+      .replace(/[*#]/g, "")
+      .replace(/\s*[—–]\s*/g, ", ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (text.length > 300) {
+      var cut = text.slice(0, 300);
+      var stop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "),
+        cut.lastIndexOf("? "));
+      text = stop > 120 ? cut.slice(0, stop + 1)
+        : cut.replace(/\s+\S*$/, "") + ".";
+    }
+    if (text && !/[.!?]$/.test(text)) text += ".";
+    return text;
+  }
+
+  /* When a commentary line is queued for a boundary / wicket /
+     milestone / innings / result (or says the toss or Man of the
+     Match), the matching event shout would only repeat it — mark
+     it so playEventSound keeps the crowd and fanfare but drops
+     the duplicate shout. */
+  function markCommentarySpeechSuppress(line) {
+    var now = Date.now();
+    var kinds = [];
+    if (["four", "six", "wicket", "innings", "result"]
+        .indexOf(line.kind) >= 0) {
+      kinds.push(line.kind);
+    }
+    if (line.kind === "milestone") {
+      kinds.push("milestone30", "milestone50", "milestone100",
+        "haul3", "haul5");
+    }
+    var text = String(line.c.aiText || line.c.text || "");
+    if (/won the toss/i.test(text)) kinds.push("toss");
+    if (/man of the match/i.test(text)) kinds.push("motm");
+    kinds.forEach(function (k) { commentarySpeechSuppress[k] = now; });
+  }
+
+  var COMM_SPEECH_IMPORTANT = {
+    four: 1, six: 1, wicket: 1, milestone: 1, over: 1,
+    innings: 1, result: 1, dls: 1, ai: 1
+  };
+
+  /* Read a batch of new lines (chronological). A normal poll brings
+     one ball, or ball + end-of-over + AI comparison together, and
+     all of it is read. A big batch means the page was away (locked
+     phone, background tab): only the important, latest lines are
+     read so the voice rejoins live instead of replaying history.
+     If the queue is already behind, pending ordinary ball lines
+     are dropped the same way — the line being spoken and every
+     important line are always kept. */
+  function queueCommentarySpeech(lines) {
+    if (!lines.length || !soundOn || !speechAvailable()) return;
+    var batch = lines;
+    if (batch.length > 4) {
+      var important = batch.filter(function (line) {
+        return COMM_SPEECH_IMPORTANT[line.kind];
+      });
+      batch = important.length ? important.slice(-3) : [];
+      // The newest line always makes the cut, important or not, so
+      // the voice lands on the latest ball.
+      var newest = lines[lines.length - 1];
+      if (batch[batch.length - 1] !== newest) batch.push(newest);
+    }
+    if (speechQueue.length >= 3) {
+      speechQueue = speechQueue.filter(function (item) {
+        return item.kind !== "ball";
+      });
+    }
+    batch.forEach(function (line) {
+      var text = commentarySpeechText(line.c);
+      if (!text) return;
+      var excited = line.kind === "four" || line.kind === "six" ||
+        line.kind === "wicket";
+      if (enqueueSpeech(text, {
+        kind: line.kind,
+        rate: excited ? 1.06 : 1.02,
+        pitch: excited ? 1.16 : 1.05
+      })) {
+        markCommentarySpeechSuppress(line);
+      }
+    });
+  }
+
+  // One entry per event kind: synthesized bed + commentator shout.
+  // The shout is skipped (noVoice) when a live-commentary line for
+  // the same moment is already queued to be read aloud.
   // Durations double as the cooldown so events never pile up.
   var EVENT_SOUND = {
-    toss:        { dur: 3200, run: function (text) {
+    toss:        { dur: 3200, run: function (text, noVoice) {
                      coinSound();
                      later(function () { if (soundOn) cheer(2.0, 0.75); }, 620);
-                     speak(text || "The toss is done!", false, 1050); } },
-    four:        { dur: 3400, run: function () {
+                     if (!noVoice) speak(text || "The toss is done!", false, 1050); } },
+    four:        { dur: 3400, run: function (text, noVoice) {
                      cheer(2.9, 1.05); // loud, sustained boundary roar
-                     speak("FOUR! What a shot!", true, 400); } },
-    six:         { dur: 5400, run: function () {
+                     if (!noVoice) speak("FOUR! What a shot!", true, 400); } },
+    six:         { dur: 5400, run: function (text, noVoice) {
                      cheer(4.8, 1.3); // the whole stadium on its feet
-                     speak("SIX! That's huge! Into the stands!", true, 450); } },
-    wicket:      { dur: 4900, run: function () {
+                     if (!noVoice) speak("SIX! That's huge! Into the stands!", true, 450); } },
+    wicket:      { dur: 4900, run: function (text, noVoice) {
                      cheer(4.3, 1.28); // full LOUD crowd roar, like a boundary
                      tone(190, 0, 0.14, "square", 0.22, 90); // stumps clatter
                      tone(150, 0.09, 0.14, "square", 0.18, 80);
                      tone(240, 0.16, 0.12, "square", 0.14, 110);
-                     speak("WICKET! He's gone!", true, 480); } },
-    milestone30: { dur: 3800, run: function (text) {
+                     if (!noVoice) speak("WICKET! He's gone!", true, 480); } },
+    milestone30: { dur: 3800, run: function (text, noVoice) {
                      cheer(3.3, 0.95);
-                     speak(text || "Thirty runs!", true, 420); } },
-    milestone50: { dur: 4800, run: function (text) {
+                     if (!noVoice) speak(text || "Thirty runs!", true, 420); } },
+    milestone50: { dur: 4800, run: function (text, noVoice) {
                      cheer(4.3, 1.15);
-                     speak(text || "Fifty! What an innings!", true, 450); } },
-    milestone100:{ dur: 6400, run: function (text) {
+                     if (!noVoice) speak(text || "Fifty! What an innings!", true, 450); } },
+    milestone100:{ dur: 6400, run: function (text, noVoice) {
                      cheer(5.8, 1.35); fanfare();
-                     speak(text || "Century! Take a bow!", true, 500); } },
-    haul3:       { dur: 4300, run: function (text) {
+                     if (!noVoice) speak(text || "Century! Take a bow!", true, 500); } },
+    haul3:       { dur: 4300, run: function (text, noVoice) {
                      cheer(3.8, 1.05);
-                     speak(text || "Three-wicket haul!", true, 450); } },
-    haul5:       { dur: 6000, run: function (text) {
+                     if (!noVoice) speak(text || "Three-wicket haul!", true, 450); } },
+    haul5:       { dur: 6000, run: function (text, noVoice) {
                      cheer(5.4, 1.3); fanfare();
-                     speak(text || "Five-wicket haul! Outstanding bowling!", true, 500); } },
-    innings:     { dur: 4000, run: function (text) {
+                     if (!noVoice) speak(text || "Five-wicket haul! Outstanding bowling!", true, 500); } },
+    innings:     { dur: 4000, run: function (text, noVoice) {
                      cheer(3.5, 0.9);
-                     speak(text || "End of the innings.", false, 450); } },
-    result:      { dur: 8200, run: function (text) {
+                     if (!noVoice) speak(text || "End of the innings.", false, 450); } },
+    result:      { dur: 8200, run: function (text, noVoice) {
                      fanfare();
                      cheer(6.8, 1.45); // match-winning roar, longest & loudest
                      later(function () { if (soundOn) cheer(3.2, 1.1); }, 3400);
-                     speak("And that's the match! " + (text || ""), false, 650); } },
-    motm:        { dur: 5400, run: function (text) {
+                     if (!noVoice) speak("And that's the match! " + (text || ""), false, 650); } },
+    motm:        { dur: 5400, run: function (text, noVoice) {
                      cheer(4.8, 1.15); fanfare();
-                     speak(text || "Man of the Match!", false, 550); } }
+                     if (!noVoice) speak(text || "Man of the Match!", false, 550); } }
   };
 
   function playEventSound(kind, text) {
@@ -2661,12 +2875,19 @@
     var conf = EVENT_SOUND[kind];
     if (!conf || !ensureAudio()) return;
     var now = Date.now();
+    /* A commentary line queued in this same update already says
+       this moment: crowd and fanfare still play, the duplicate
+       shout doesn't. Decided now, not when the bed starts, so a
+       queued-up bed can't shout over the line later. */
+    var suppressAt = commentarySpeechSuppress[kind];
+    var noVoice = !!(suppressAt && now - suppressAt < 3000);
+    if (suppressAt) delete commentarySpeechSuppress[kind];
     var wait = Math.max(0, soundBusyUntil - now);
     if (wait > 6000) return; // queue is full — drop rather than spam late
     soundBusyUntil = now + wait + conf.dur * 0.8;
     later(function () {
       if (!soundOn) return;
-      try { conf.run(text); } catch (e) { /* audio must never break scoring view */ }
+      try { conf.run(text, noVoice); } catch (e) { /* audio must never break scoring view */ }
     }, wait);
   }
 
@@ -4295,6 +4516,31 @@
       return String(c.ts || "") + "|" + String(c.over || "") + "|" +
         String(main || "");
     }
+    /* Commentary audio: genuinely new lines are read aloud in
+       chronological order while sound is on (the feed itself is
+       newest-first, hence the reverse). The first feed shown is
+       history and is never read, and lines that arrive while
+       sound is off are marked heard too — turning sound on
+       mid-match starts from the next ball, not the backlog. This
+       runs on every render, whichever tab is open, so the voice
+       keeps going while the scorecard is being read. */
+    var freshSpeechLines = [];
+    items.forEach(function (c) {
+      var key = commKey(c);
+      if (spokenCommentary[key]) return;
+      spokenCommentary[key] = true;
+      var ai = isAiLine(c);
+      var kind = ai ? "ai"
+        : (["ball", "four", "six", "wicket", "milestone", "over",
+            "innings", "result", "dls"].indexOf(c.kind) >= 0
+          ? c.kind : "ball");
+      freshSpeechLines.push({ c: c, kind: kind });
+    });
+    if (!commentarySpeechPrimed) {
+      commentarySpeechPrimed = true;
+    } else if (freshSpeechLines.length) {
+      queueCommentarySpeech(freshSpeechLines.reverse());
+    }
     // Lines hidden behind "Show earlier" count as seen, so expanding
     // later doesn't replay their entrance animation.
     items.slice(visible.length).forEach(function (c) {
@@ -4339,7 +4585,9 @@
       : "";
     return '<section class="commentary" aria-label="Live commentary">' +
       '<div class="commentary-head"><h2>Live Commentary</h2>' +
-      (d.status === "finished" ? "" : '<span class="live-tag">Ball by ball</span>') +
+      (d.status === "finished" ? ""
+        : '<span class="live-tag">' +
+          (soundOn ? "🔊 Reading aloud" : "Ball by ball") + "</span>") +
       '</div><div class="commentary-list">' + rows + moreBtn + "</div></section>";
   }
 
@@ -7433,14 +7681,16 @@
     soundBtn.textContent = soundOn ? "🔊 Sound on" : "🔊 Enable sound";
     soundBtn.setAttribute("aria-pressed", soundOn ? "true" : "false");
     soundBtn.setAttribute("aria-label", soundOn
-      ? "Loud crowd cheering and match sounds are on. Tap to mute."
-      : "Enable loud crowd cheering and match event sounds: coin toss, boundaries, wickets and the result");
+      ? "Sound is on: live commentary read aloud, crowd cheering and match sounds. Tap to mute."
+      : "Enable sound: live commentary read aloud, loud crowd cheering and match event sounds");
   }
   soundBtn.addEventListener("click", function () {
+    var y = window.scrollY;
     if (soundOn) {
       soundOn = false;
       stopAllSound(); // instant mute: crowd, fanfare and commentator
       paintSoundBtn();
+      render(); window.scrollTo(0, y); // commentary tag back to Ball by ball
       return;
     }
     if (!ensureAudio()) {
@@ -7449,10 +7699,11 @@
     }
     soundOn = true;
     paintSoundBtn();
+    render(); window.scrollTo(0, y); // commentary tag shows Reading aloud
     // Prime speech inside the tap (iOS requires it) and confirm with a
     // proper loud cheer so viewers hear exactly what they're getting.
     try { cheer(2.4, 1.1); } catch (e) { /* noop */ }
-    speak("Sound on! Enjoy the match!", true, 550);
+    speak("Sound on! Live commentary audio on. Enjoy the match!", false, 550);
     if (window.speechSynthesis) {
       try { window.speechSynthesis.getVoices(); } catch (e) { /* noop */ }
     }
