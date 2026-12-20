@@ -1168,6 +1168,35 @@ td,th{overflow-wrap:anywhere}
   touch-action:manipulation;cursor:crosshair;-webkit-tap-highlight-color:transparent}
 .shot-actions{display:flex;gap:8px;margin-top:14px}
 .shot-actions .btn{flex:1;padding:13px 8px}
+/* Shot-map popup on one screen (v2.78): one-line note, no
+   right/left toggle (automatic from player data), compact
+   captions / buttons, and the diagrams capped by
+   viewport height so Skip / Save and the small actions below
+   them are always visible without scrolling — short phones and
+   foldable outer screens included. The cap only shrinks the
+   pair together; each SVG box keeps its viewBox aspect, which
+   the tap mapping reads. */
+.sheet.sheet-shot{max-height:var(--vv-height,100dvh);
+  padding-top:10px;
+  padding-bottom:calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+@media (min-width:640px){
+  .sheet.sheet-shot{max-height:calc(var(--vv-height,100dvh) - 24px)}
+}
+.sheet-shot .sheet-head{padding:0}
+.sheet-shot .sheet-head h2{font-size:18px}
+.sheet-shot .sheet-head .icon-btn{width:40px;height:40px;min-height:40px}
+.shot-note{margin:4px 0 0;font-size:13px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.sheet-shot .shot-grid{margin:8px auto 0;
+  max-width:min(100%,calc((var(--vv-height,100dvh) - 254px)*1.62))}
+.sheet-shot .shot-grid.pitch-only{
+  max-width:min(280px,100%,calc((var(--vv-height,100dvh) - 254px)*0.69))}
+.sheet-shot .shot-grid figcaption{margin-top:4px;font-size:12.5px;
+  line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet-shot .shot-actions{margin-top:10px}
+.sheet-shot .shot-actions .btn{min-height:48px;padding:11px 8px}
+.sheet-shot .small-actions{margin-top:2px}
+.sheet-shot .text-btn{min-height:40px;padding:6px 2px}
 .analysis-svg{width:100%;height:auto;display:block;max-width:380px;margin:8px auto 0}
 .pitch-svg{max-width:250px}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;
@@ -1893,7 +1922,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.77";
+var APP_VERSION = "v2.78";
 var APP_VERSION_DATE = "Dec 20, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -3617,21 +3646,12 @@ function pitchLineName(x) {
   if (x >= -0.62) return "leg side";
   return "down the leg side";
 }
-/** Facing handedness for the shot map (v2.77): the last hand this
-    batsman was mapped with in this match (the scorer can flip it
-    on the map), else their registered batting style, else
-    right-handed — the map as it has always been drawn. */
+/** Facing handedness for the shot map (v2.78): automatic from
+    the batsman's player data — a registered "Left-hand bat"
+    mirrors the field positions; no player data (or no batting
+    style on it) defaults to right-hand bat. There is no manual
+    right/left choice on the map. */
 function shotHandednessFor(state, name) {
-  var key = playerKey(name);
-  var found = null;
-  ((state && state.innings) || []).forEach(function (inn) {
-    (inn.events || []).forEach(function (ev) {
-      if (ev && !ev.type && playerKey(ev.striker) === key &&
-          (ev.handedness === "left" || ev.handedness === "right"))
-        found = ev.handedness;
-    });
-  });
-  if (found) return found;
   var reg = typeof findRegistered === "function"
     ? findRegistered(name) : null;
   return reg && /^left/i.test(reg.battingStyle || "")
@@ -13477,9 +13497,7 @@ function openShotForLastBall() {
           wagon: ev.wagon ? cloneState(ev.wagon) : null,
           pitch: ev.pitch ? cloneState(ev.pitch) : null,
           pitchOnly: !!(ev.wicket && ev.wicket.type === "bowled"),
-          handedness: ev.handedness === "left" ||
-              ev.handedness === "right"
-            ? ev.handedness : shotHandednessFor(match, ev.striker),
+          handedness: shotHandednessFor(match, ev.striker),
           label: ballLabel(ev) + " · " + displayName(ev.striker) +
             " vs " + displayName(ev.bowler),
         };
@@ -19550,52 +19568,38 @@ function shareSheetHtml() {
 function shotSheetHtml() {
   var shot = ui.shot;
   if (!shot) return "";
-  var wagonSel = shot.wagon
-    ? wagonZone(shot.wagon.angle) + " · " +
-      Math.round(shot.wagon.dist * 100) + "% to the rope"
-    : "Tap the field (optional)";
-  var pitchSel = shot.pitch
-    ? pitchLengthName(shot.pitch.y) + ", " + pitchLineName(shot.pitch.x)
-    : "Tap the pitch (optional)";
+  /* One-line captions (v2.78): the question until tapped, then
+     the selection in its place — no second line under either
+     diagram, so the whole popup fits without scrolling. */
+  var wagonCap = shot.wagon
+    ? "🏏 " + wagonZone(shot.wagon.angle) + " · " +
+      Math.round(shot.wagon.dist * 100) + "% to rope"
+    : "🏏 Where it went";
+  var pitchCap = shot.pitch
+    ? "🎯 " + pitchLengthName(shot.pitch.y) + ", " +
+      pitchLineName(shot.pitch.x)
+    : "🎯 Where it pitched";
   /* Bowled wicket (v2.76): pitch map only — the ball hit the
      stumps, so there is no ground/wagon shot to map. Any wagon
      saved earlier stays saved; it just isn't shown or cleared. */
   var pitchOnly = !!shot.pitchOnly;
   var hasSel = pitchOnly ? !!shot.pitch : !!(shot.wagon || shot.pitch);
   var handedness = shot.handedness === "left" ? "left" : "right";
-  var left = handedness === "left";
-  var body = '<p class="small dim" style="margin-top:2px"><strong>' +
-    esc(shot.label || "Last ball") + "</strong> — ball already scored. " +
-    (pitchOnly
-      ? "Map where it pitched in one tap, or skip and keep scoring. "
-      : "Map it in two taps, or skip and keep scoring. ") +
-    "Batsman at the top, bowler at the bottom; " +
-    (left
-      ? "left-handed batsman — off side right, leg side left."
-      : "right-handed batsman — off side left, leg side right.") +
-    "</p>" +
-    /* Facing hand (v2.77): seeded from the batsman's registered
-       batting style / last mapped ball; flipping mirrors both
-       diagrams and every field position. A tap already made
-       keeps its zone / line — it just draws on the other side. */
-    '<div class="chips" role="group" aria-label="Batsman handedness" ' +
-    'style="justify-content:center;margin-bottom:2px">' +
-    [["right", "Right-hand bat"], ["left", "Left-hand bat"]]
-      .map(function (o) {
-        return '<button type="button" class="chip' +
-          (handedness === o[0] ? " on" : "") +
-          '" data-act="shot-hand" data-value="' + o[0] +
-          '" aria-pressed="' + (handedness === o[0]) + '">' +
-          o[1] + "</button>";
-      }).join("") + "</div>" +
+  /* One short line on top (v2.78): which ball, and tap or skip.
+     Batsman-top / off-leg orientation is labelled inside the
+     diagrams; the facing hand is automatic from the batsman's
+     player data (shotHandednessFor, default right-hand) — no
+     right/left choice on this screen (v2.78). */
+  var body = '<p class="shot-note dim"><strong>' +
+    esc(shot.label || "Last ball") + "</strong> — " +
+    (pitchOnly ? "tap the pitch, or Skip."
+      : "tap both maps, or Skip.") + "</p>" +
     '<div class="shot-grid' + (pitchOnly ? " pitch-only" : "") + '">' +
     (pitchOnly ? "" :
       "<figure>" + wagonSvg([], shot.wagon, true, handedness) +
-      "<figcaption>🏏 Where did it go?<span class=\"sel\">" +
-      esc(wagonSel) + "</span></figcaption></figure>") +
+      "<figcaption>" + esc(wagonCap) + "</figcaption></figure>") +
     "<figure>" + pitchSvg([], shot.pitch, true, handedness) +
-    "<figcaption>🎯 Where did it pitch?<span class=\"sel\">" +
-    esc(pitchSel) + "</span></figcaption></figure></div>" +
+    "<figcaption>" + esc(pitchCap) + "</figcaption></figure></div>" +
     '<div class="shot-actions">' +
     '<button type="button" class="btn btn-ghost" data-act="shot-skip">Skip</button>' +
     '<button type="button" class="btn btn-accent" data-act="shot-save">' +
@@ -19606,11 +19610,9 @@ function shotSheetHtml() {
         (pitchOnly ? "Clear" : "Clear both") + "</button>"
       : "") +
     '<button type="button" class="text-btn" data-act="shot-disable">' +
-    "Don't ask again</button></div>" +
-    '<p class="small dim" style="text-align:center;margin:2px 0 0">' +
-    "Turn prompts back on anytime in Analysis or below the score.</p>";
+    "Don't ask again</button></div>";
   return sheetShell(pitchOnly ? "Pitch map (optional)"
-    : "Shot map (optional)", body, "", true);
+    : "Shot map (optional)", body, "sheet-shot", true);
 }
 
 /** Scoring history (v2.69): every ball / action / undo / redo,
@@ -21901,14 +21903,6 @@ document.addEventListener("click", function (e) {
       };
       render(); break;
     }
-    case "shot-hand":
-      if (ui.shot) {
-        ui.shot.handedness =
-          el.getAttribute("data-value") === "left"
-            ? "left" : "right";
-        render();
-      }
-      break;
     case "shot-save": saveShot(); break;
     case "shot-skip":
       ui.sheet = { kind: needsBowlerNow() ? "bowler" : "none" };
