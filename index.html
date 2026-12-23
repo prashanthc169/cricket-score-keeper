@@ -1958,7 +1958,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.90";
+var APP_VERSION = "v2.91";
 var APP_VERSION_DATE = "Dec 23, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -15138,7 +15138,11 @@ function finishCompletedMatch() {
 /**
  * Name input with one-tap suggestion chips. `field` is a dotted path
  * into ui (e.g. "wk.newBatsman"); chips filter as you type without a
- * full re-render so the keyboard/focus stays put.
+ * full re-render. Whenever matching chips are showing, the on-screen
+ * keyboard is dismissed (v2.91) so the suggestions are never hidden
+ * under it — tapping the field again brings the keyboard back to
+ * type further letters, and typing again re-dismisses it while
+ * suggestions remain. With no matches the keyboard stays up.
  */
 function nameField(opts) {
   /* No browser / keyboard suggestions from the outside world
@@ -20707,8 +20711,11 @@ function render() {
      field + caret here and restore them onto its replacement
      below, synchronously, so the keyboard never leaves. Only
      within the same screen and sheet, and only when the field
-     still exists afterwards: picking a suggestion chip blurs
-     the field before any render (v2.89), and confirming /
+     still exists afterwards: typing that leaves suggestions
+     showing blurs the field (v2.91), as does picking a
+     suggestion chip (v2.89) — so neither is captured here;
+     only a field the scorer tapped back into is restored —
+     and confirming /
      closing a sheet removes the field, so those still dismiss
      the keyboard exactly as before. Scoped to PIN fields
      (type=password: admin gate, Continue scoring, watching
@@ -20900,10 +20907,19 @@ document.addEventListener("input", function (e) {
     cfg.value = e.target.value;
     var box = document.querySelector('[data-chips-for="' + field + '"]');
     if (box) box.innerHTML = chipsHtml(cfg);
-    /* Matches just appeared below the field: on a foldable
-       outer screen that is under the keyboard unless the
-       popup scrolls now (v2.74). */
-    ensureSuggestionsVisible(e.target);
+    if (box && box.children.length &&
+        dismissKeyboardForSuggestions(e.target, field)) {
+      /* Suggestions are showing (v2.91): the keyboard is now
+         hidden so the chips sit in the open, ready to tap,
+         instead of underneath it. Tapping the field again
+         brings the keyboard back for further letters. */
+    } else {
+      /* No suggestions for what was typed (or a hardware
+         keyboard): the keyboard stays up so typing can
+         continue — same as PIN fields, which never reach
+         this branch at all. Just keep the field in view. */
+      ensureSuggestionsVisible(e.target);
+    }
   }
   if (field === "end.note" && ui.end && match) {
     var preview = document.querySelector(".end-preview .fd");
@@ -21204,6 +21220,45 @@ function ensureSuggestionsVisible(el) {
       Math.max(0, wrapRect.top - 8));
     if (pageDelta > 0) window.scrollBy(0, pageDelta);
   }
+}
+/* Suggestions are showing for this field: hide the on-screen
+   keyboard (v2.91) by blurring the field, so the chips below it
+   are visible and tappable instead of covered by the keyboard —
+   scrolling the popup (v2.74) could not always clear it. This
+   runs on every keystroke that leaves suggestions showing, so
+   after tapping back into the field to type further letters the
+   keyboard hides again as soon as the narrowed list is ready.
+   Only where a virtual keyboard is actually in play (coarse
+   pointer, or the visual viewport already shrunk by one): on a
+   desktop with a hardware keyboard, blurring mid-typing would
+   just steal focus. Returns false there, and the caller keeps
+   the field in view instead. Fields with no suggestions never
+   call this, so the keyboard stays up for a name with no match
+   and for every PIN field. */
+function dismissKeyboardForSuggestions(input, field) {
+  var coarse = !!(window.matchMedia &&
+    window.matchMedia("(pointer: coarse)").matches);
+  if (!coarse && !kbViewportShrunk) return false;
+  var typed = input.value;
+  input.blur();
+  /* Once the keyboard has slid away and the sheet has expanded
+     back (kb-open drops after the focusout delay), make sure
+     the chips are actually in view — the sheet may have been
+     scrolled for the keyboard-up layout. Skipped if the scorer
+     has already tapped back into a field, picked a chip (the
+     value changed), or moved on to another screen. */
+  setTimeout(function () {
+    if (isTextEntry(document.activeElement)) return;
+    var cur = document.querySelector(
+      '[data-field="' + field + '"]');
+    if (!cur || cur.value !== typed) return;
+    var chips = document.querySelector(
+      '[data-chips-for="' + field + '"]');
+    if (chips && chips.children.length) {
+      ensureSuggestionsVisible(cur);
+    }
+  }, 500);
+  return true;
 }
 /* After a match is tapped the confirm button is the next tap:
    bring it above the keyboard too (wicket footer is already
