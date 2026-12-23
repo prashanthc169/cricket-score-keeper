@@ -1958,8 +1958,8 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.88";
-var APP_VERSION_DATE = "Dec 20, 2026";
+var APP_VERSION = "v2.89";
+var APP_VERSION_DATE = "Dec 23, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
 }
@@ -21454,17 +21454,23 @@ document.addEventListener("keydown", function (e) {
    can be lost on touch devices: the input blurs, the sheet
    scrolls as the keyboard dismisses, and the tap is cancelled
    before click fires. So chips select on tap release
-   (pointerup/touchend) with preventDefault keeping focus and
-   the keyboard open — but only a real tap: the press is tracked
-   without preventDefault, and any movement past a few px (or a
+   (pointerup/touchend) with preventDefault keeping focus until
+   the selection has landed — then selectNameChip blurs the
+   field so the keyboard disappears (v2.89), revealing the
+   confirm button / scoring controls underneath. The field
+   stays fully editable: tapping it again refocuses it and the
+   keyboard returns to enter or edit further letters. Only a
+   real tap selects: the press is tracked without
+   preventDefault, and any movement past a few px (or a
    pointercancel as the browser takes over the gesture) turns
    it into a scroll of the popup instead of a selection.
    Selecting on touchstart, as before, killed every scroll
    gesture that started on a chip. The compatibility click that
    follows a tap is swallowed; keyboard users tabbing to a chip
-   still select it with Enter/Space through the click handler. */
+   still select it with Enter/Space through the click handler
+   (and keep their focus — no blur on that path). */
 var lastChipPointer = { act: "", field: "", name: "", at: 0 };
-function selectNameChip(field, name) {
+function selectNameChip(field, name, dismissKeyboard) {
   setField(field, name);
   var input = document.querySelector('[data-field="' + field + '"]');
   if (input) input.value = name;
@@ -21488,6 +21494,12 @@ function selectNameChip(field, name) {
       wkBtn.textContent = wkConfirmLabel(name);
     }
   }
+  /* Player chosen: drop the keyboard (v2.89). Blur only — the
+     field is never disabled or made read-only, so tapping it
+     again brings the keyboard back to type further letters.
+     Before the ret.replacement re-render, so the blur (not the
+     DOM swap) is what dismisses it on iOS. */
+  if (dismissKeyboard && input) input.blur();
   if (field === "ret.replacement") render();
   scheduleSave();
 }
@@ -21539,9 +21551,9 @@ function chipTapEnd(e) {
   }
   lastChipPointer = { act: tap.act, field: tap.field,
     name: tap.name, at: now };
-  e.preventDefault(); // no blur: keyboard stays up, tap can't cancel
+  e.preventDefault(); // no blur yet: tap lands, then selection blurs
   if (tap.act === "chip") {
-    selectNameChip(tap.field, tap.name);
+    selectNameChip(tap.field, tap.name, true);
   }
 }
 document.addEventListener("pointerdown", chipTapStart);
@@ -22793,7 +22805,9 @@ document.addEventListener("click", function (e) {
           lastChipPointer.field === field &&
           lastChipPointer.name === name &&
           Date.now() - lastChipPointer.at < 700) break;
-      selectNameChip(field, name);
+      /* detail > 0 = a real tap/click: dismiss the keyboard.
+         detail 0 = Enter/Space on a tabbed-to chip: keep focus. */
+      selectNameChip(field, name, e.detail > 0);
       break;
     }
     /* wagon wheel / pitch map */
