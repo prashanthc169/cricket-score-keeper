@@ -1958,7 +1958,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.93";
+var APP_VERSION = "v2.94";
 var APP_VERSION_DATE = "Dec 23, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -2062,17 +2062,25 @@ function motmTeamLabel(state, team) {
   if (!name) return String(team || "");
   return name.replace(/^team\s+/i, "") || name;
 }
+function motmTeamsLabel(state, motm) {
+  var teams = (motm && Array.isArray(motm.teams) && motm.teams.length)
+    ? motm.teams : [motm && motm.team];
+  return teams.map(function (t) {
+    return motmTeamLabel(state, t);
+  }).join(" + ");
+}
 function motmLabel(state, motm) {
   return normPlayerName(motm.name) + " (" +
-    motmTeamLabel(state, motm.team) + ")";
+    motmTeamsLabel(state, motm) + ")";
 }
 
 /* Consolidated player identity (v2.81): the same registered
    player can appear in one match under several names — scored
    as "Prasad" in one over and "Prasad Kurapati" in the next,
    "Aditya" / "Aditya Narala", "Nithin" / "Nitin Kirit",
-   "Murty A" / "Murthy" — and can even bat for one side and
-   field for the other. Every per-match stat aggregation
+   "Murty A" / "Murthy" — and, in friendly Fun Cricket, can
+   play for BOTH sides in one match (bat, bowl and field for
+   each team, v2.94). Every per-match stat aggregation
    (player stats, Man of the Match, PDF, match archive) keys
    by this identity, so a player's figures are always the sum
    of every name variant in the match data, never one variant
@@ -3506,6 +3514,9 @@ function computeManOfTheMatch(state) {
       a = {
         name: who.name,
         team,
+        teams: [],
+        batInnings: [],
+        bowlInnings: [],
         batRuns: 0,
         batBalls: 0,
         fours: 0,
@@ -3522,12 +3533,19 @@ function computeManOfTheMatch(state) {
       };
       map.set(who.key, a);
     }
+    if (team && a.teams.indexOf(team) === -1) a.teams.push(team);
     return a;
   };
   for (const inn of d.innings) {
     for (const b of inn.batsmen) {
       const a = ensure(b.name, inn.battingTeam);
       a.batted = true;
+      /* Per-innings figures kept apart (v2.94): a both-sides
+         player bats in each innings, and milestones / the
+         summary are per innings, never two innings merged
+         into one imaginary fifty. Totals still add up. */
+      a.batInnings.push({ team: inn.battingTeam, runs: b.runs,
+        balls: b.balls, out: b.out });
       a.batRuns += b.runs;
       a.batBalls += b.balls;
       a.fours += b.fours;
@@ -3536,6 +3554,9 @@ function computeManOfTheMatch(state) {
     }
     for (const b of inn.bowlers) {
       const a = ensure(b.name, inn.bowlingTeam);
+      if (b.balls > 0 || b.runs > 0)
+        a.bowlInnings.push({ team: inn.bowlingTeam,
+          balls: b.balls, runs: b.runs, wickets: b.wickets });
       a.bowlBalls += b.balls;
       a.maidens += b.maidens;
       a.bowlRuns += b.runs;
@@ -3563,28 +3584,36 @@ function computeManOfTheMatch(state) {
     if (a.batted)
       add("Batting (" + a.batRuns + " runs)", a.batRuns);
     let milestone = 0;
-    if (a.batRuns >= 30)
-      milestone += 10;
-    if (a.batRuns >= 50)
-      milestone += 25;
-    if (a.batRuns >= 100)
-      milestone += 50;
+    let bestBatInnings = 0;
+    for (const bi of a.batInnings) {
+      bestBatInnings = Math.max(bestBatInnings, bi.runs);
+      if (bi.runs >= 30) milestone += 10;
+      if (bi.runs >= 50) milestone += 25;
+      if (bi.runs >= 100) milestone += 50;
+    }
     if (milestone)
-      add(a.batRuns >= 100 ? "Century milestone"
-        : a.batRuns >= 50 ? "Fifty milestone" : "30+ milestone", milestone);
+      add(bestBatInnings >= 100 ? "Century milestone"
+        : bestBatInnings >= 50 ? "Fifty milestone" : "30+ milestone",
+        milestone);
     if (a.wickets)
       add("Wickets (" + a.wickets + " x 25)", a.wickets * 25);
     let haul = 0;
-    if (a.wickets >= 3)
-      haul += 15;
-    if (a.wickets >= 5)
-      haul += 40;
+    let bestHaul = 0;
+    for (const wi of a.bowlInnings) {
+      bestHaul = Math.max(bestHaul, wi.wickets);
+      if (wi.wickets >= 3) haul += 15;
+      if (wi.wickets >= 5) haul += 40;
+    }
     if (haul)
-      add(a.wickets >= 5 ? "Five-wicket haul" : "Three-wicket haul", haul);
+      add(bestHaul >= 5 ? "Five-wicket haul" : "Three-wicket haul", haul);
     const fieldingCount = a.catches + a.stumpings + a.runOuts;
     if (fieldingCount)
       add("Fielding (" + fieldingCount + " x 10)", fieldingCount * 10);
-    if (winner !== null && a.team === winner)
+    /* A both-sides player was on the losing side too, so no
+       winning-team bonus — their runs/wickets for both teams
+       already count in full above. */
+    if (winner !== null && a.teams.length === 1 &&
+        a.team === winner)
       add("Winning team", 10);
     if (a.batBalls >= 10) {
       const sr = a.batRuns / a.batBalls * 100;
@@ -3599,9 +3628,14 @@ function computeManOfTheMatch(state) {
     const rounded = Math.round(points);
     const parts = [];
     if (a.batted)
-      parts.push(`${a.batRuns}${a.out ? "" : "*"} (${a.batBalls})`);
+      parts.push(a.batInnings.length > 1
+        ? a.batInnings.map((bi) =>
+            `${bi.runs}${bi.out ? "" : "*"} (${bi.balls})`).join(" + ")
+        : `${a.batRuns}${a.out ? "" : "*"} (${a.batBalls})`);
     if (a.bowlBalls > 0)
-      parts.push(`${a.wickets}/${a.bowlRuns}`);
+      parts.push(a.bowlInnings.length > 1
+        ? a.bowlInnings.map((wi) => `${wi.wickets}/${wi.runs}`).join(" + ")
+        : `${a.wickets}/${a.bowlRuns}`);
     if (a.catches + a.stumpings + a.runOuts > 0) {
       parts.push(`${a.catches + a.stumpings + a.runOuts} fielding dismissal${a.catches + a.stumpings + a.runOuts === 1 ? "" : "s"}`);
     }
@@ -3613,8 +3647,9 @@ function computeManOfTheMatch(state) {
          "Full Name (X)" wording as the scorer and PDF. */
       displayName: a.name,
       team: a.team,
-      teamName: motmTeamLabel(state, a.team),
-      label: a.name + " (" + motmTeamLabel(state, a.team) + ")",
+      teams: a.teams.slice(),
+      teamName: motmTeamsLabel(state, a),
+      label: a.name + " (" + motmTeamsLabel(state, a) + ")",
       summary: parts.join(" & ") || "—",
       points: rounded,
       breakdown,
@@ -4914,14 +4949,22 @@ function buildPlayerStats(state) {
   var d = deriveMatch(state);
   var map = new Map();
   function ensure(name, team) {
+    /* One entry per player PER TEAM (v2.94): a friendly
+       both-sides player gets an entry for each side with only
+       the figures earned for that side (batting in one
+       innings, bowling/fielding in the other, or all three
+       for both). Name variants still consolidate within a
+       team; the match archive re-combines the entries into
+       career totals, keeping the per-innings split. */
     var who = consolidatedPlayer(name, team);
-    var a = map.get(who.key);
+    var key = who.key + "|" + team;
+    var a = map.get(key);
     if (!a) {
       a = {
         name: who.name, team: team, bat: null, bowl: null,
         fielding: { catches: 0, runOuts: 0, stumpings: 0 },
       };
-      map.set(who.key, a);
+      map.set(key, a);
     }
     return a;
   }
@@ -8960,12 +9003,20 @@ window.addEventListener("appinstalled", function () {
 /**
  * Fun Cricket has no fixed teams: every registered player is a
  * candidate for either side, divided game by game as names are
- * entered. Suggestions are the registered pool first (players
- * already known to be on the relevant side this match, then the
+ * entered — and this is friendly cricket, so a few players can
+ * play for BOTH sides in the same match (v2.94): bat for one
+ * team and bowl/field for the other, in either innings, or
+ * even swap sides mid-innings once they are out / done
+ * bowling. Suggestions are the registered pool first (players
+ * already known to be on the relevant side this match, then
+ * players already known to be on the other side, then the
  * rest of the pool), then any unregistered names already used
- * for that side. Players already known to be on the OTHER side
- * this match are never suggested. A typed name that isn't
- * registered joins the pool when it is confirmed.
+ * in the match. Nobody is hidden for having played for the
+ * other team; callers pass excludeNames only for players who
+ * cannot take this role right now (at the crease, bowling
+ * this over, already out this innings, bowled the last over…).
+ * A typed name that isn't registered joins the pool when it
+ * is confirmed.
  */
 function playerSuggestions(state, relevantTeam, excludeNames) {
   var fromEvents = { A: [], B: [] };
@@ -9000,27 +9051,30 @@ function playerSuggestions(state, relevantTeam, excludeNames) {
     });
   });
   var other = otherTeam(relevantTeam);
-  var knownRelevant = {};
+  var knownRelevant = {}, knownOther = {};
   (state.players[relevantTeam] || []).concat(fromEvents[relevantTeam])
     .forEach(function (n) { knownRelevant[playerKey(n)] = true; });
+  (state.players[other] || []).concat(fromEvents[other])
+    .forEach(function (n) { knownOther[playerKey(n)] = true; });
   var excluded = {};
   (excludeNames || []).forEach(function (n) {
     if (n) excluded[playerKey(n)] = true;
   });
-  (state.players[other] || []).concat(fromEvents[other])
-    .forEach(function (n) {
-      if (!knownRelevant[playerKey(n)]) excluded[playerKey(n)] = true;
-    });
   var seen = {};
-  var relevantRegistered = [], poolRegistered = [], unregistered = [];
+  var relevantRegistered = [], otherRegistered = [],
+    poolRegistered = [], unregistered = [];
   playerRegistry.forEach(function (player) {
     var key = playerKey(player.name);
     if (excluded[key] || seen[key]) return;
     seen[key] = true;
-    (knownRelevant[key] ? relevantRegistered : poolRegistered)
-      .push(player.name);
+    (knownRelevant[key] ? relevantRegistered
+      : knownOther[key] ? otherRegistered
+      : poolRegistered).push(player.name);
   });
-  (state.players[relevantTeam] || []).concat(fromEvents[relevantTeam])
+  /* Unregistered names from either side: a common player typed
+     in for one team must be pickable for the other too. */
+  (state.players[relevantTeam] || []).concat(fromEvents[relevantTeam],
+      state.players[other] || [], fromEvents[other])
     .forEach(function (name) {
       var clean = normPlayerName(name);
       var key = playerKey(clean);
@@ -9030,6 +9084,7 @@ function playerSuggestions(state, relevantTeam, excludeNames) {
     });
   var byName = function (a, b) { return a.localeCompare(b); };
   return relevantRegistered.sort(byName)
+    .concat(otherRegistered.sort(byName))
     .concat(poolRegistered.sort(byName))
     .concat(unregistered.sort(byName));
 }
@@ -10851,9 +10906,14 @@ function buildMatchArchive(state) {
   var playerStats = [];
   function entryFor(name, team) {
     /* One archive entry per consolidated player (v2.81): name
-       variants of the same registered player — and a player who
-       batted for one side and fielded for the other — share the
-       entry, and their figures below ADD together. */
+       variants of the same registered player — and a both-sides
+       player who batted/bowled/fielded for each team (v2.94) —
+       share the entry, and their figures below ADD together
+       into career totals. teams[] + battingInnings[] /
+       bowlingInnings[] keep the per-team, per-innings split,
+       so career innings, not-outs, high score, milestones and
+       best bowling count each innings separately instead of
+       merging two innings into one. */
     var who = consolidatedPlayer(name, team);
     if (!byKey[who.key]) {
       var reg = findRegistered(who.name);
@@ -10861,13 +10921,19 @@ function buildMatchArchive(state) {
         playerId: reg ? reg.id : null,
         name: who.name,
         team: team,
+        teams: [],
         batting: null,
+        battingInnings: [],
         bowling: null,
+        bowlingInnings: [],
         fielding: { catches: 0, runOuts: 0, stumpings: 0 },
       };
       playerStats.push(byKey[who.key]);
     }
-    return byKey[who.key];
+    var entry = byKey[who.key];
+    if (team && entry.teams.indexOf(team) === -1)
+      entry.teams.push(team);
+    return entry;
   }
   /* Did-not-bat openers (chase finished before they faced a
      ball) appear in buildPlayerStats with 0 (0) not out; they
@@ -10878,8 +10944,10 @@ function buildMatchArchive(state) {
     inn.batsmen.forEach(function (b) {
       if (b.balls > 0 || b.out || b.retiredHurt ||
           (b.dismissal && b.dismissal !== "not out")) {
+        /* Per team: batting for one side must not turn a
+           did-not-bat for the other side into an innings. */
         battedKeys[consolidatedPlayer(b.name,
-          inn.battingTeam).key] = true;
+          inn.battingTeam).key + "|" + inn.battingTeam] = true;
       }
     });
   });
@@ -10891,7 +10959,8 @@ function buildMatchArchive(state) {
        only the last variant (Prasad Kurapati's 2 overs / 3
        wickets were overwritten by "Prasad" 1 over / 0). */
     if (s.batting &&
-        battedKeys[consolidatedPlayer(s.name, s.team).key]) {
+        battedKeys[consolidatedPlayer(s.name, s.team).key +
+          "|" + s.team]) {
       if (!e.batting) {
         e.batting = { runs: 0, balls: 0, fours: 0, sixes: 0,
           out: false };
@@ -10901,6 +10970,12 @@ function buildMatchArchive(state) {
       e.batting.fours += s.batting.fours || 0;
       e.batting.sixes += s.batting.sixes || 0;
       e.batting.out = e.batting.out || !!s.batting.out;
+      e.battingInnings.push({
+        team: s.team,
+        runs: s.batting.runs || 0, balls: s.batting.balls || 0,
+        fours: s.batting.fours || 0, sixes: s.batting.sixes || 0,
+        out: !!s.batting.out,
+      });
     }
     if (s.bowling) {
       if (!e.bowling) {
@@ -10913,6 +10988,17 @@ function buildMatchArchive(state) {
       e.bowling.wickets += s.bowling.wickets || 0;
       e.bowling.wides += s.bowling.wides || 0;
       e.bowling.noBalls += s.bowling.noBalls || 0;
+      if ((s.bowling.balls || 0) > 0 || (s.bowling.runs || 0) > 0) {
+        e.bowlingInnings.push({
+          team: s.team,
+          balls: s.bowling.balls || 0,
+          maidens: s.bowling.maidens || 0,
+          runs: s.bowling.runs || 0,
+          wickets: s.bowling.wickets || 0,
+          wides: s.bowling.wides || 0,
+          noBalls: s.bowling.noBalls || 0,
+        });
+      }
     }
     e.fielding.catches += s.fielding.catches || 0;
     e.fielding.runOuts += s.fielding.runOuts || 0;
@@ -10927,12 +11013,14 @@ function buildMatchArchive(state) {
   });
   return {
     matchId: state.matchId,
-    /* Archive stats format (v2.81): 2 = name variants of one
-       player consolidated, no invented winner for a no-result.
-       maybeArchiveMatch re-pushes a rebuilt archive whose
-       statsVersion is newer, so past matches heal in the
-       shared sheet instead of keeping their split figures. */
-    statsVersion: 2,
+    /* Archive stats format: 2 = name variants of one player
+       consolidated, no invented winner for a no-result (v2.81);
+       3 = both-sides players carry teams[] and per-innings
+       batting/bowling splits (v2.94). maybeArchiveMatch
+       re-pushes a rebuilt archive whose statsVersion is newer,
+       so past matches heal in the shared sheet instead of
+       keeping their split figures. */
+    statsVersion: 3,
     status: "finished",
     date: finishedAt.slice(0, 10),
     finishedAt: finishedAt,
@@ -10954,6 +11042,7 @@ function buildMatchArchive(state) {
       playerId: (findRegistered(motm.name) || {}).id || null,
       name: canonicalPlayerName(motm.name),
       team: motm.team,
+      teams: motm.teams || [motm.team],
       summary: motm.summary,
     } : null,
     playerStats: playerStats,
@@ -11858,10 +11947,13 @@ function aggregateCareer() {
     /* Consolidate first (v2.81): an archive can hold two
        entries that resolve to the same player (name variants
        recorded before consolidation, or a later merge/rename
-       joining them). They are ONE match, ONE innings and one
-       bowling spell for that player, with figures added —
-       counting each entry separately double-counted matches
-       and split best figures / high scores. */
+       joining them). They are ONE match for that player, with
+       figures added — counting each entry separately
+       double-counted matches. A both-sides player (v2.94)
+       is still one match, but their battingInnings /
+       bowlingInnings splits survive consolidation, so two
+       batting innings count as two career innings (and two
+       spells for best bowling), never one merged innings. */
     var combined = {}, combinedOrder = [];
     (archive.playerStats || []).forEach(function (entry) {
       var resolved = resolveArchivePlayer(entry);
@@ -11873,14 +11965,21 @@ function aggregateCareer() {
             playerId: entry.playerId || null,
             name: resolved.name,
             team: entry.team,
+            teams: [],
             batting: null,
+            battingInnings: [],
             bowling: null,
+            bowlingInnings: [],
             fielding: { catches: 0, runOuts: 0, stumpings: 0 },
           },
         };
         combinedOrder.push(slot);
       }
       var e = slot.entry;
+      (Array.isArray(entry.teams) && entry.teams.length
+        ? entry.teams : [entry.team]).forEach(function (t) {
+        if (t && e.teams.indexOf(t) === -1) e.teams.push(t);
+      });
       if (entry.batting) {
         if (!e.batting) {
           e.batting = { runs: 0, balls: 0, fours: 0, sixes: 0,
@@ -11891,6 +11990,23 @@ function aggregateCareer() {
         e.batting.fours += entry.batting.fours || 0;
         e.batting.sixes += entry.batting.sixes || 0;
         e.batting.out = e.batting.out || !!entry.batting.out;
+        /* Per-innings split when the archive carries it;
+           older archives synthesise their one innings. */
+        if (Array.isArray(entry.battingInnings) &&
+            entry.battingInnings.length) {
+          entry.battingInnings.forEach(function (bi) {
+            e.battingInnings.push(bi);
+          });
+        } else {
+          e.battingInnings.push({
+            team: entry.team,
+            runs: entry.batting.runs || 0,
+            balls: entry.batting.balls || 0,
+            fours: entry.batting.fours || 0,
+            sixes: entry.batting.sixes || 0,
+            out: !!entry.batting.out,
+          });
+        }
       }
       if (entry.bowling) {
         if (!e.bowling) {
@@ -11903,6 +12019,23 @@ function aggregateCareer() {
         e.bowling.wickets += entry.bowling.wickets || 0;
         e.bowling.wides += entry.bowling.wides || 0;
         e.bowling.noBalls += entry.bowling.noBalls || 0;
+        if (Array.isArray(entry.bowlingInnings) &&
+            entry.bowlingInnings.length) {
+          entry.bowlingInnings.forEach(function (wi) {
+            e.bowlingInnings.push(wi);
+          });
+        } else if ((entry.bowling.balls || 0) > 0 ||
+            (entry.bowling.runs || 0) > 0) {
+          e.bowlingInnings.push({
+            team: entry.team,
+            balls: entry.bowling.balls || 0,
+            maidens: entry.bowling.maidens || 0,
+            runs: entry.bowling.runs || 0,
+            wickets: entry.bowling.wickets || 0,
+            wides: entry.bowling.wides || 0,
+            noBalls: entry.bowling.noBalls || 0,
+          });
+        }
       }
       var ef = entry.fielding || {};
       e.fielding.catches += ef.catches || 0;
@@ -11916,12 +12049,17 @@ function aggregateCareer() {
         (map[resolved.key] = emptyCareer(resolved.name,
           resolved.player));
       c.matches += 1;
-      if (archive.winnerTeam && entry.team === archive.winnerTeam) {
+      /* On the winning side counts, even when a both-sides
+         player also turned out for the losers. */
+      if (archive.winnerTeam &&
+          entry.teams.indexOf(archive.winnerTeam) !== -1) {
         c.wins += 1;
       }
       if (motmKey && motmKey === resolved.key) c.motm += 1;
-      if (entry.batting) {
-        var b = entry.batting;
+      /* Each batting innings counts on its own: innings,
+         not-outs, high score, fifties/hundreds and ducks are
+         per innings, runs/balls/boundaries add across both. */
+      (entry.battingInnings || []).forEach(function (b) {
         c.innings += 1;
         if (!b.out) c.notOuts += 1;
         c.runs += b.runs || 0;
@@ -11936,7 +12074,7 @@ function aggregateCareer() {
         if (b.runs >= 100) c.hundreds += 1;
         else if (b.runs >= 50) c.fifties += 1;
         if (b.out && (b.runs || 0) === 0) c.ducks += 1;
-      }
+      });
       if (entry.bowling &&
           (entry.bowling.balls > 0 || entry.bowling.runs > 0)) {
         var w = entry.bowling;
@@ -11946,12 +12084,16 @@ function aggregateCareer() {
         c.wickets += w.wickets || 0;
         c.bowlWides += w.wides || 0;
         c.bowlNoBalls += w.noBalls || 0;
-        if ((w.wickets || 0) > c.bestWickets ||
-            ((w.wickets || 0) === c.bestWickets &&
-             (w.runs || 0) < c.bestRuns)) {
-          c.bestWickets = w.wickets || 0;
-          c.bestRuns = w.runs || 0;
-        }
+        /* Best bowling is per spell/innings, not two spells
+           for opposite teams merged into one figure. */
+        (entry.bowlingInnings || []).forEach(function (wi) {
+          if ((wi.wickets || 0) > c.bestWickets ||
+              ((wi.wickets || 0) === c.bestWickets &&
+               (wi.runs || 0) < c.bestRuns)) {
+            c.bestWickets = wi.wickets || 0;
+            c.bestRuns = wi.runs || 0;
+          }
+        });
       }
       var f = entry.fielding || {};
       c.catches += f.catches || 0;
@@ -13014,11 +13156,21 @@ function playerDetailHtml(c) {
       }).map(function (item) {
       var a = item.archive, e = item.entry;
       var line = [];
-      if (e.batting) {
+      if (e.battingInnings && e.battingInnings.length > 1) {
+        line.push("🏏 " + e.battingInnings.map(function (bi) {
+          return bi.runs + (bi.out ? "" : "*") +
+            " (" + bi.balls + "b)";
+        }).join(" + "));
+      } else if (e.batting) {
         line.push("🏏 " + e.batting.runs +
           (e.batting.out ? "" : "*") + " (" + e.batting.balls + "b)");
       } else line.push("did not bat");
-      if (e.bowling && e.bowling.balls > 0) {
+      if (e.bowlingInnings && e.bowlingInnings.length > 1) {
+        line.push("🎯 " + e.bowlingInnings.map(function (wi) {
+          return wi.wickets + "/" + wi.runs +
+            " (" + oversText(wi.balls) + " ov)";
+        }).join(" + "));
+      } else if (e.bowling && e.bowling.balls > 0) {
         line.push("🎯 " + e.bowling.wickets + "/" + e.bowling.runs +
           " (" + oversText(e.bowling.balls) + " ov)");
       }
@@ -13028,9 +13180,11 @@ function playerDetailHtml(c) {
         (fielding === 1 ? "" : "es"));
       var isMotm = a.motm &&
         resolveArchivePlayer(a.motm).key === c.key;
-      var outcome = a.winnerTeam
-        ? (e.team === a.winnerTeam ? "Won" : "Lost")
-        : "No result / tied";
+      var outcome = e.teams && e.teams.length > 1
+        ? "Played both sides"
+        : a.winnerTeam
+          ? (e.team === a.winnerTeam ? "Won" : "Lost")
+          : "No result / tied";
       return '<li class="saved-item"><div class="saved-head">' +
         "<h3>" + esc(a.teamA) + " vs " + esc(a.teamB) + "</h3>" +
         '<span class="status-pill">' + outcome + "</span>" +
@@ -16954,16 +17108,33 @@ function bowlerChipNote(current, name) {
       (fig.limitOvers || 0) >= match.maxOversPerBowler) {
     bits.push("max " + match.maxOversPerBowler + " overs bowled");
   }
+  if ((match.players[current.battingTeam] || []).some(function (n) {
+    return n.toLowerCase() === name.toLowerCase();
+  })) bits.push("also played for " +
+    teamName(match, current.battingTeam));
   return bits.join(" · ");
 }
 /** Same idea for a typed batsman match: a retired-hurt player
     resuming is flagged on the match, not listed upfront. */
 function batsmanChipNote(current, name) {
+  var bits = [];
   var hurt = current.batsmen.some(function (b) {
     return b.retiredHurt &&
       b.name.toLowerCase() === name.toLowerCase();
   });
-  return hurt ? "🏥 retired hurt — resume" : "";
+  if (hurt) bits.push("🏥 retired hurt — resume");
+  if ((match.players[current.bowlingTeam] || []).some(function (n) {
+    return n.toLowerCase() === name.toLowerCase();
+  })) bits.push("also played for " +
+    teamName(match, current.bowlingTeam));
+  return bits.join(" · ");
+}
+/** Fielder chip note: flag a both-sides player who has already
+    turned out for the batting team. */
+function fielderChipNote(current, name) {
+  return (match.players[current.battingTeam] || []).some(function (n) {
+    return n.toLowerCase() === name.toLowerCase();
+  }) ? "also played for " + teamName(match, current.battingTeam) : "";
 }
 
 /** True when the over is done and the next bowler is still to choose. */
@@ -17070,13 +17241,18 @@ function bowlerSheetHtml() {
     regNameField({
       label: "Next bowler",
       field: "nb.name", value: nb.name,
+      /* Both-sides players are welcome here — even one who
+         batted for the other team — just not the pair at the
+         crease right now, and not last over's bowler. */
       suggestions: playerSuggestions(state, current.bowlingTeam,
-        current.lastOverBowler ? [current.lastOverBowler] : []),
+        [current.lastOverBowler, current.striker,
+          current.nonStriker].filter(Boolean)),
       chipNote: function (name) { return bowlerChipNote(current, name); },
       placeholder: "Registered player or new player",
     }) +
     '<p class="small dim nb-hint" style="margin:6px 0 0">Type 3+ letters to see ' +
-    "matching players, or type a new player to add them.</p>";
+    "matching players, or type a new player to add them. " +
+    "A player can play for both sides.</p>";
   if (nb.error) h += '<p class="err" role="alert">' + esc(nb.error) + "</p>";
   h += '<div class="nb-actions">' +
     '<button type="button" class="btn btn-accent" data-act="nb-confirm"' +
@@ -17125,6 +17301,12 @@ function nbPick(candidate) {
   var trimmed = canonicalPlayerName(candidate || "");
   if (!ui.nb) ui.nb = { forBalls: current.balls, name: "", error: "", bringBack: null };
   if (!trimmed) { ui.nb.error = "Pick or enter the next bowler."; render(); return; }
+  if (trimmed.toLowerCase() === current.striker.toLowerCase() ||
+      trimmed.toLowerCase() === current.nonStriker.toLowerCase()) {
+    ui.nb.error = trimmed +
+      " is batting right now — pick a different bowler.";
+    ui.nb.name = trimmed; render(); return;
+  }
   var fig = current.bowlers.filter(function (b) {
     return b.name.toLowerCase() === trimmed.toLowerCase();
   })[0];
@@ -17178,6 +17360,9 @@ function secondInningsHtml(current) {
       : "") +
     '<div class="small-actions"><button type="button" class="text-btn" ' +
     'data-act="open-settings">🌧️ Adjust overs / DLS before the chase</button></div>' +
+    '<p class="small dim" style="margin:4px 0 0">Friendly game — ' +
+    "a player who played for one side in the 1st innings can bat, " +
+    "bowl or field for the other side now.</p>" +
     regNameField({
       label: "Striker (" + teamName(state, battingTeam) + ")", field: "si.striker",
       value: si.striker, suggestions: playerSuggestions(state, battingTeam),
@@ -17443,7 +17628,7 @@ function buildMatchPdfBlob() {
     /* "(X) - summary" directly under the full name (v2.85),
        so the banner reads "Prasad Kurapati (Shashikanth)"
        and the team can never be mistaken for a surname. */
-    textColor(nameX, "(" + motmTeamLabel(state, motm.team) + ")  -  " +
+    textColor(nameX, "(" + motmTeamsLabel(state, motm) + ")  -  " +
       motm.summary, 11, false, SKY);
     var dividerY = bannerTop - 84 - (nameLines.length - 1) * 22;
     ops().push(SKY + " RG 0.8 w " + (MARGIN + 16) + " " +
@@ -17645,8 +17830,10 @@ function buildMatchPdfBlob() {
   heading("Player stats");
   var rows = [], byKey = {};
   function ensureRow(name, team) {
+    /* Per team (v2.94): a both-sides player appears under
+       each team with that team's figures only. */
     var who = consolidatedPlayer(name, team);
-    var key = who.key;
+    var key = who.key + "|" + team;
     if (!byKey[key]) {
       byKey[key] = { name: who.name, team: team, batRuns: 0, batBalls: 0,
         fours: 0, sixes: 0, out: false, batted: false, bowlBalls: 0,
@@ -17678,6 +17865,11 @@ function buildMatchPdfBlob() {
       r.catches += f.catches; r.runOuts += f.runOuts; r.stumpings += f.stumpings;
     });
   });
+  var pdfRowCountByName = {};
+  rows.forEach(function (r) {
+    var k = r.name.toLowerCase();
+    pdfRowCountByName[k] = (pdfRowCountByName[k] || 0) + 1;
+  });
   ["A", "B"].forEach(function (team) {
     ensure(28); y -= 4;
     text(MARGIN, teamName(state, team), 12, true, 0.08); y -= 17;
@@ -17701,7 +17893,9 @@ function buildMatchPdfBlob() {
       if (r.stumpings) field.push(r.stumpings + " st");
       if (field.length) parts.push("Field " + field.join(", "));
       ensure(30);
-      text(MARGIN, r.name, 10.5, true, 0.08); y -= 13;
+      text(MARGIN, r.name +
+        (pdfRowCountByName[r.name.toLowerCase()] > 1
+          ? " (both sides)" : ""), 10.5, true, 0.08); y -= 13;
       wrapped(parts.join(" - "), 9.5, false, 0.35, 100, 13);
       y -= 3;
     });
@@ -17986,7 +18180,7 @@ function finishedHtml(d) {
   if (motm) {
     h += '<div class="pitch motm"><p class="cap">🏅 MAN OF THE MATCH</p>' +
       '<p class="name">' + esc(motm.name) + "<span> (" +
-      esc(motmTeamLabel(match, motm.team)) + ")</span></p>" +
+      esc(motmTeamsLabel(match, motm)) + ")</span></p>" +
       '<p class="tnum" style="margin:4px 0 0">' + esc(motm.summary) + " · " + motm.points + " pts</p>" +
       '<p class="small" style="opacity:.7;margin:8px 0 0">Points: 1/run (+10 for 30, +25 for 50, ' +
       "+50 for 100), 25/wicket (+15 for 3, +40 for 5), 10 per catch, stumping or run out, " +
@@ -18198,8 +18392,10 @@ function playerStatsHtml(d) {
   var rows = [];
   var byKey = {};
   function ensure(name, team) {
+    /* Per team (v2.94): a both-sides player appears under
+       each team with that team's figures only. */
     var who = consolidatedPlayer(name, team);
-    var key = who.key;
+    var key = who.key + "|" + team;
     if (!byKey[key]) {
       byKey[key] = {
         name: who.name, team: team, batRuns: 0, batBalls: 0, fours: 0, sixes: 0,
@@ -18233,6 +18429,11 @@ function playerStatsHtml(d) {
       r.catches += f.catches; r.runOuts += f.runOuts; r.stumpings += f.stumpings;
     });
   });
+  var rowCountByName = {};
+  rows.forEach(function (r) {
+    var k = r.name.toLowerCase();
+    rowCountByName[k] = (rowCountByName[k] || 0) + 1;
+  });
   var h = '<div class="stats-stack">';
   ["A", "B"].forEach(function (team) {
     var teamRows = rows.filter(function (r) { return r.team === team; });
@@ -18257,6 +18458,8 @@ function playerStatsHtml(d) {
       if (field.length) parts.push("Field " + field.join(", "));
       return "<li><span class=\"fd\" style=\"font-weight:800\">" +
         nameHtml(r.name) + "</span>" +
+        (rowCountByName[r.name.toLowerCase()] > 1
+          ? ' <span class="small dim">· both sides</span>' : "") +
         '<span class="small dim" style="display:block">' + esc(parts.join(" · ")) + "</span></li>";
     }).join("") + "</ul></section>";
   });
@@ -19480,12 +19683,16 @@ function wicketSheetHtml() {
        retired-hurt player flagged on their match. */
     body += '<p class="pick-label">Next batsman' +
       ' <span class="dim">— type 3+ letters for matching ' +
-      "registered players, or type a new player to add them</span></p>";
+      "registered players, or type a new player to add them. " +
+      "A player can play for both sides.</span></p>";
     body += regNameField({
       label: "New batsman",
       field: "wk.newBatsman", value: wk.newBatsman,
       suggestions: battingSuggestions,
-      exclude: [current.striker, current.nonStriker],
+      /* Both-sides welcome (bowled/fielded for the other team
+         earlier is fine) — just not this over's bowler. */
+      exclude: [current.striker, current.nonStriker,
+        state.currentBowler].filter(Boolean),
       chipNote: function (name) { return batsmanChipNote(current, name); },
       placeholder: "Registered player or new player",
     });
@@ -19551,7 +19758,14 @@ function wicketSheetHtml() {
       label: wk.type === "caught" ? "Caught by (optional)"
         : wk.type === "stumped" ? "Stumped by / keeper (optional)" : "Fielder (optional)",
       field: "wk.fielder", value: wk.fielder,
-      suggestions: playerSuggestions(state, current.bowlingTeam),
+      /* Both-sides welcome — a player who batted for the
+         batting team earlier can field now; only the pair at
+         the crease cannot. */
+      suggestions: playerSuggestions(state, current.bowlingTeam,
+        [current.striker, current.nonStriker]),
+      chipNote: function (name) {
+        return fielderChipNote(current, name);
+      },
       placeholder: "Registered player or new player",
     });
   }
@@ -19589,6 +19803,22 @@ function wicketConfirm() {
     return b.name.toLowerCase() === wk.newBatsman.trim().toLowerCase() && (b.out || b.batting);
   })) {
     wk.error = wk.newBatsman.trim() + " has already batted or is at the crease.";
+    render(); return;
+  }
+  if (wk.newBatsman.trim() && state.currentBowler &&
+      canonicalPlayerName(wk.newBatsman).toLowerCase() ===
+        state.currentBowler.toLowerCase()) {
+    wk.error = wk.newBatsman.trim() +
+      " is bowling this over — pick a different batsman.";
+    render(); return;
+  }
+  if (wk.fielder.trim() &&
+      (canonicalPlayerName(wk.fielder).toLowerCase() ===
+         current.striker.toLowerCase() ||
+       canonicalPlayerName(wk.fielder).toLowerCase() ===
+         current.nonStriker.toLowerCase())) {
+    wk.error = wk.fielder.trim() +
+      " is batting right now — pick a different fielder.";
     render(); return;
   }
   var wicket = {
@@ -19672,7 +19902,8 @@ function retireSheetHtml() {
       body += regNameField({
         label: "Replacement batsman", field: "ret.replacement", value: ret.replacement,
         suggestions: battingSuggestions,
-        exclude: [current.striker, current.nonStriker],
+        exclude: [current.striker, current.nonStriker,
+          state.currentBowler].filter(Boolean),
         chipNote: function (name) { return batsmanChipNote(current, name); },
         placeholder: "Registered player or new player",
       });
@@ -19710,7 +19941,8 @@ function retireSheetHtml() {
     body += regNameField({
       label: "Replacement bowler", field: "ret.replacement", value: ret.replacement,
       suggestions: playerSuggestions(state, current.bowlingTeam,
-        [state.currentBowler]),
+        [state.currentBowler, current.striker,
+          current.nonStriker].filter(Boolean)),
       chipNote: function (name) { return bowlerChipNote(current, name); },
       placeholder: "Registered player or new player",
     });
@@ -19742,6 +19974,13 @@ function retireConfirmBatsman() {
     ret.error = ret.replacement.trim() + " has already batted or is at the crease.";
     render(); return;
   }
+  if (ret.replacement.trim() && match.currentBowler &&
+      canonicalPlayerName(ret.replacement).toLowerCase() ===
+        match.currentBowler.toLowerCase()) {
+    ret.error = ret.replacement.trim() +
+      " is bowling this over — pick a different batsman.";
+    render(); return;
+  }
   applyRetireBatsman(batsmanName, ret.mode,
     inningsEnds ? undefined : canonicalPlayerName(ret.replacement));
 }
@@ -19764,6 +20003,14 @@ function retireConfirmBowler() {
   }
   if (ret.replacement.trim().toLowerCase() === match.currentBowler.toLowerCase()) {
     ret.error = "The replacement must be a different bowler."; render(); return;
+  }
+  if (canonicalPlayerName(ret.replacement).toLowerCase() ===
+        current.striker.toLowerCase() ||
+      canonicalPlayerName(ret.replacement).toLowerCase() ===
+        current.nonStriker.toLowerCase()) {
+    ret.error = ret.replacement.trim() +
+      " is batting right now — pick a different bowler.";
+    render(); return;
   }
   var fig = current.bowlers.filter(function (b) {
     return b.name.toLowerCase() === ret.replacement.trim().toLowerCase();
