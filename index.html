@@ -1958,7 +1958,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.92";
+var APP_VERSION = "v2.93";
 var APP_VERSION_DATE = "Dec 23, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -15145,7 +15145,11 @@ function finishCompletedMatch() {
  * correct or extend the text, and backspacing / typing further
  * never dismisses it again while that picker stays open, however
  * the suggestions change. Picking a chip still dismisses it.
- * With no matches the keyboard stays up.
+ * Clearing the box completely is a fresh entry, though (v2.93):
+ * that re-arms the dismissal, so the next player's first three
+ * letters hide the keyboard and reveal their suggestions again
+ * instead of leaving them covered. With no matches the keyboard
+ * stays up.
  */
 function nameField(opts) {
   /* No browser / keyboard suggestions from the outside world
@@ -15253,14 +15257,18 @@ function regNameField(opts) {
   nameFieldConfigs[opts.field] = opts;
   return nameField(opts);
 }
-/* One auto-dismiss per picker session (v2.92). A field lands in
-   this map when its suggestions first appear and the keyboard is
-   hidden for them, when a suggestion chip is picked, or when the
-   scorer taps back into a field that already shows suggestions —
-   from then on they are editing on purpose, so backspace and
-   further typing must never hide the keyboard again in that
-   session (v2.91 re-dismissed on every keystroke, which made
-   correcting a name with suggestions showing impossible).
+/* One auto-dismiss per name entry (v2.92, re-armed v2.93). A
+   field lands in this map when its suggestions first appear and
+   the keyboard is hidden for them, when a suggestion chip is
+   picked, or when the scorer taps back into a field that already
+   shows suggestions — from then on they are editing on purpose,
+   so backspace and further typing must never hide the keyboard
+   again for that entry (v2.91 re-dismissed on every keystroke,
+   which made correcting a name with suggestions showing
+   impossible). Clearing the box completely ends the entry: the
+   input handler drops the field from this map, so typing a
+   different player's first three letters hides the keyboard and
+   reveals the new suggestions instead of covering them.
    render() prunes fields that have left the page (sheet closed,
    wizard step / view moved on), so the next time that picker
    opens it is a fresh session and the first suggestions hide the
@@ -20934,15 +20942,25 @@ document.addEventListener("input", function (e) {
   var cfg = nameFieldConfigs[field];
   if (cfg) {
     cfg.value = e.target.value;
+    /* Box cleared completely = a different player is being
+       entered (v2.93): forget this field's earlier auto-dismiss
+       so the new name's first suggestions hide the keyboard and
+       sit in the open. Backspacing only part-way to correct the
+       name never reaches empty, so that editing keeps its
+       keyboard exactly as v2.92 left it. Only registered name
+       fields reach this branch — PIN fields have no cfg, so
+       clearing and retyping a PIN never touches this logic. */
+    if (!e.target.value.trim()) delete kbSuggestDismissed[field];
     var box = document.querySelector('[data-chips-for="' + field + '"]');
     if (box) box.innerHTML = chipsHtml(cfg);
     if (box && box.children.length &&
         dismissKeyboardForSuggestions(e.target, field)) {
-      /* Suggestions just appeared for the first time in this
-         picker session (v2.91): the keyboard is now hidden so
-         the chips sit in the open, ready to tap, instead of
-         underneath it. Tapping the field again brings the
-         keyboard back to correct or extend the text. */
+      /* Suggestions just appeared for this entry (v2.91, and
+         again after a full clear, v2.93): the keyboard is now
+         hidden so the chips sit in the open, ready to tap,
+         instead of underneath it. Tapping the field again
+         brings the keyboard back to correct or extend the
+         text. */
     } else {
       /* No suggestions for what was typed, a hardware keyboard,
          or the scorer already tapped back in to edit (v2.92):
@@ -21256,19 +21274,23 @@ function ensureSuggestionsVisible(el) {
    keyboard (v2.91) by blurring the field, so the chips below it
    are visible and tappable instead of covered by the keyboard —
    scrolling the popup (v2.74) could not always clear it. Only
-   the first appearance in a picker session dismisses (v2.92):
-   once dismissed — or once the scorer has tapped back into a
-   field already showing suggestions — kbSuggestDismissed holds
-   the field and every later keystroke, backspace included,
-   keeps the keyboard up for editing. Only where a virtual
-   keyboard is actually in play (coarse pointer, or the visual
-   viewport already shrunk by one): on a desktop with a hardware
-   keyboard, blurring mid-typing would just steal focus.
-   Returns false in both keep-typing cases, and the caller keeps
-   the field in view instead. Fields with no suggestions never
-   call this, so the keyboard stays up for a name with no match
-   and for every PIN field. */
+   the first appearance for an entry dismisses (v2.92): once
+   dismissed — or once the scorer has tapped back into a field
+   already showing suggestions — kbSuggestDismissed holds the
+   field and every later keystroke, backspace included, keeps
+   the keyboard up for editing, until the box is cleared
+   completely and a new entry re-arms it (v2.93). Only where a
+   virtual keyboard is actually in play (coarse pointer, or the
+   visual viewport already shrunk by one): on a desktop with a
+   hardware keyboard, blurring mid-typing would just steal
+   focus. Returns false in both keep-typing cases, and the
+   caller keeps the field in view instead. Fields with no
+   suggestions never call this, so the keyboard stays up for a
+   name with no match — and PIN fields (type=password: admin,
+   scorer, set/change PIN) are refused outright below, so
+   entering, clearing or retyping a PIN is never impacted. */
 function dismissKeyboardForSuggestions(input, field) {
+  if (!input || input.type === "password") return false;
   if (kbSuggestDismissed[field]) return false;
   var coarse = !!(window.matchMedia &&
     window.matchMedia("(pointer: coarse)").matches);
@@ -21350,12 +21372,14 @@ syncVisualViewport();
 document.addEventListener("focusin", function (e) {
   /* Tapping (or tabbing / Enter-advancing) into a name field
      that already shows suggestions is deliberate editing
-     (v2.92): mark the session so backspace and further typing
-     never hide the keyboard again in this picker, even if the
-     text drops below three letters and suggestions reappear.
-     A field with no suggestions yet stays armed, so its first
-     suggestions still dismiss once. PIN fields have no chips
-     and are never marked. */
+     (v2.92): mark the entry so backspace and further typing
+     never hide the keyboard again, even if the text drops
+     below three letters and suggestions reappear — only
+     clearing the box completely starts a new entry and
+     re-arms the dismissal (v2.93). A field with no
+     suggestions yet stays armed, so its first suggestions
+     still dismiss once. PIN fields are not name fields, have
+     no chips and are never marked. */
   var focusField = e.target.getAttribute &&
     e.target.getAttribute("data-field");
   if (focusField && nameFieldConfigs[focusField]) {
