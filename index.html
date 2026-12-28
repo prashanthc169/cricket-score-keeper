@@ -1515,15 +1515,24 @@ html.kb-open .out-line{margin-top:6px;font-size:14px}
 .player-points .pts-total{font-family:var(--font-display);
   font-weight:900;font-size:16px;color:var(--accent)}
 .player-points .pts-break{color:var(--dim);font-size:13px}
-/* Discipline icons (v2.97): bat only for batting, red seamed
-   ball for bowling, catching hands for fielding — inline SVG,
-   since no emoji set has these (the cricket emoji is bat+ball,
-   the target said nothing about bowling and a plain glove reads
-   as wicketkeeper). Sized in em so they track the text beside
-   them, from stat captions up to section headings. */
+/* Discipline icons (v2.97, fielding redrawn v2.98): bat only
+   for batting and a red seamed ball for bowling (inline SVG —
+   the cricket emoji is bat+ball and a target said nothing about
+   bowling); fielding is both palms up and horizontal (the
+   palms-up emoji) with that same red seamed ball dropping into
+   them from above, short motion lines over the ball. Sized in
+   em so they track the text beside them, from stat captions up
+   to section headings; the fielding composite keeps the same
+   1.25em box height as the other two (the ball and its motion
+   lines overlay above it), so rows never grow taller. */
 .disc-ico{display:inline-flex;flex-shrink:0;vertical-align:-.22em;
   margin-right:.28em}
 .disc-ico svg{width:1.25em;height:1.25em;display:block}
+.disc-ico.field-ico{position:relative;width:1.5em;height:1.25em}
+.disc-ico .field-hands{position:absolute;left:50%;bottom:-.2em;
+  transform:translateX(-50%);font-size:1.22em;line-height:1}
+.disc-ico.field-ico svg.field-ball{position:absolute;left:50%;
+  top:-.5em;transform:translateX(-50%);width:.95em;height:1.19em}
 .rank-badge{display:inline-flex;align-items:center}
 .stat-section-head .disc-ico{margin-right:0}
 .chip .disc-ico{vertical-align:-.28em}
@@ -2042,21 +2051,23 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.97";
+var APP_VERSION = "v2.98";
 var APP_VERSION_DATE = "Dec 28, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
 }
 
-/* Discipline icons (v2.97): one consistent inline-SVG set for
-   the player stats — a cricket BAT only for batting, a red
-   seamed BALL for bowling, and catching HANDS (ball dropping
-   into two cupped hands) for fielding, which reads as a catch
-   where a plain glove read as wicketkeeper. Used wherever the
-   stats break points down by discipline: leaderboard rows, sort
+/* Discipline icons (v2.97, fielding redrawn v2.98): one set
+   for the player stats — a cricket BAT only for batting, a red
+   seamed BALL for bowling, and for fielding both palms up and
+   horizontal (palms-up emoji) with that same ball dropping
+   into them from above under short motion lines, which reads
+   as a catch where a plain glove read as wicketkeeper and the
+   earlier drawn hands did not read as hands at all. Used
+   wherever the stats break points down by discipline: leaderboard rows, sort
    chips, player-card badges / tiles / section headings, match
    history and the How points work sheet; drawDisciplineIcon()
-   paints the same three shapes on the share-card canvas.
+   draws the same three icons on the share-card canvas.
    Labelled (role/aria-label/title) where the icon stands with
    just a number; pass decorative=true where the word Batting /
    Bowling / Fielding already sits beside it, so screen readers
@@ -2084,20 +2095,27 @@ function disciplineIcon(kind, decorative) {
       'fill="#ffffff" opacity=".35" ' +
       'transform="rotate(-30 8.6 7.4)"/>';
   } else {
-    inner = '<circle cx="12" cy="6.6" r="4.3" fill="#c62828" ' +
-      'stroke="#8e1414" stroke-width="1.1"/>' +
-      '<path d="M9.7 3.4Q11.4 6.6 9.7 9.8M14.3 3.4Q12.6 6.6 14.3 9.8" ' +
-      'fill="none" stroke="#ffffff" stroke-width="1.2" ' +
-      'stroke-dasharray="1.8 1.6" stroke-linecap="round"/>' +
-      '<path d="M2.6 12.2Q2 17.8 6 20.4Q8.8 22.2 11.6 21.2L11.6 15.8' +
-      'Q8.2 16.4 5.6 14.4Q3.9 13.1 2.6 12.2Z" fill="#f2c094" ' +
-      'stroke="#9a6224" stroke-width="1.3" stroke-linejoin="round"/>' +
-      '<path d="M21.4 12.2Q22 17.8 18 20.4Q15.2 22.2 12.4 21.2L12.4 15.8' +
-      'Q15.8 16.4 18.4 14.4Q20.1 13.1 21.4 12.2Z" fill="#f2c094" ' +
-      'stroke="#9a6224" stroke-width="1.3" stroke-linejoin="round"/>' +
-      '<path d="M5.2 15.4Q7.6 17.4 10.6 17.6M18.8 15.4Q16.4 17.4 13.4 17.6" ' +
-      'fill="none" stroke="#c98a54" stroke-width="1.3" ' +
-      'stroke-linecap="round"/>';
+    /* Fielding composite: palms-up emoji hands with the bowling
+       ball (same red, white dashed seams and shine) dropping in
+       above them; motion lines sit over the ball. The SVG is
+       absolutely positioned by .field-ball, so the icon keeps
+       the other icons' box height inline. */
+    return '<span class="disc-ico field-ico" title="' + label + '"' +
+      (decorative ? ' aria-hidden="true"'
+        : ' role="img" aria-label="' + label + '"') +
+      '><span class="field-hands" aria-hidden="true">\uD83E\uDD32</span>' +
+      '<svg class="field-ball" viewBox="0 0 24 30" ' +
+      'aria-hidden="true" focusable="false">' +
+      '<path d="M6 1.2v4.3M12 .6v4.9M18 1.2v4.3" fill="none" ' +
+      'stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>' +
+      '<circle cx="12" cy="19" r="9.5" fill="#c62828" ' +
+      'stroke="#8e1414" stroke-width="1.2"/>' +
+      '<path d="M7.2 11.4Q11 19 7.2 26.6M16.8 11.4Q13 19 16.8 26.6" ' +
+      'fill="none" stroke="#ffffff" stroke-width="1.7" ' +
+      'stroke-dasharray="2.2 2" stroke-linecap="round"/>' +
+      '<ellipse cx="8.7" cy="15" rx="2.4" ry="1.5" ' +
+      'fill="#ffffff" opacity=".35" ' +
+      'transform="rotate(-30 8.7 15)"/></svg></span>';
   }
   return '<span class="disc-ico" title="' + label + '"' +
     (decorative ? ' aria-hidden="true"'
@@ -2108,9 +2126,9 @@ function disciplineIcon(kind, decorative) {
 var BAT_ICON = disciplineIcon("bat");
 var BALL_ICON = disciplineIcon("bowl");
 var FIELD_ICON = disciplineIcon("field");
-/* The same three icons painted on a canvas (player-card share
+/* The same three icons drawn on a canvas (player-card share
    image), top-left at (x, y) in a size x size box, mirroring
-   the SVG shapes above. */
+   the on-screen icons above. */
 function drawDisciplineIcon(ctx, kind, x, y, size) {
   ctx.save();
   ctx.translate(x, y);
@@ -2160,15 +2178,24 @@ function drawDisciplineIcon(ctx, kind, x, y, size) {
     ctx.fill();
     ctx.restore();
   } else {
-    ball(12, 6.6, 4.3, 1.2);
-    shape("M2.6 12.2Q2 17.8 6 20.4Q8.8 22.2 11.6 21.2L11.6 15.8" +
-      "Q8.2 16.4 5.6 14.4Q3.9 13.1 2.6 12.2Z",
-      "#f2c094", "#9a6224", 1.3);
-    shape("M21.4 12.2Q22 17.8 18 20.4Q15.2 22.2 12.4 21.2L12.4 15.8" +
-      "Q15.8 16.4 18.4 14.4Q20.1 13.1 21.4 12.2Z",
-      "#f2c094", "#9a6224", 1.3);
-    shape("M5.2 15.4Q7.6 17.4 10.6 17.6" +
-      "M18.8 15.4Q16.4 17.4 13.4 17.6", null, "#c98a54", 1.3);
+    /* Fielding (v2.98): palms-up emoji hands, the same red
+       seamed ball dropping in above them, motion lines over it
+       — mirroring the on-screen composite. */
+    ctx.font = "17.5px 'Apple Color Emoji','Segoe UI Emoji'," +
+      "'Noto Color Emoji',sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText("\uD83E\uDD32", 12, 24);
+    shape("M7.5 .6v2.2M12 .2v2.6M16.5 .6v2.2", null, "#94a3b8", 1.6);
+    ball(12, 7.6, 5, 1.2);
+    ctx.save();
+    ctx.translate(10.2, 5.2);
+    ctx.rotate(-Math.PI / 6);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 1.3, 0.8, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,.35)";
+    ctx.fill();
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -13159,9 +13186,9 @@ function buildPlayerCardCanvas(c) {
      fit the card width; yet-to-play players are unranked. */
   var cardPts = careerPoints(c);
   var cardRank = careerPointsRanks(aggregateCareer())[c.key];
-  /* Segments alternate text and discipline icons (v2.97: bat /
-     ball / catching hands, painted not emoji), laid out as one
-     centred line shrunk to fit the card width. */
+  /* Segments alternate text and discipline icons (v2.97 bat /
+     ball, v2.98 palms-up hands with the ball dropping in),
+     laid out as one centred line shrunk to fit the card width. */
   var ptsSegs = c.matches > 0 && cardRank
     ? ["⭐ Overall #" + cardRank.overall + "  ·  " +
         cardPts.total + " pts  ·  " +
