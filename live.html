@@ -538,6 +538,38 @@
     background:var(--accent);color:#ffffff;font-weight:850;font-size:13.5px;
     font-variant-numeric:tabular-nums;
   }
+  /* Live Man of the Match leader — a single-line ribbon under the
+     score card while the match is still running; it never wraps
+     and the full .motm card above replaces it once the match is
+     finished. If the text is wider than the ribbon,
+     setupMotmLeaderRibbon() adds .scrolling and the track marquees
+     right-to-left (pause at the start, scroll, pause at the end,
+     loop); if it fits it stays static and centred. With reduced
+     motion it never scrolls — ellipsis truncation instead, full
+     text in the title either way. */
+  .motm-leader{
+    margin-top:10px;padding:7px 12px;border-radius:999px;text-align:center;
+    background:linear-gradient(160deg,rgba(11,99,229,.16),rgba(11,99,229,.06));
+    border:1px dashed rgba(11,99,229,.6);
+    font-size:13.5px;font-weight:650;line-height:1.3;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .motm-leader-track{display:inline-block;white-space:nowrap}
+  .motm-leader.scrolling{text-align:left;text-overflow:clip}
+  .motm-leader.scrolling .motm-leader-track{
+    animation:motm-leader-scroll var(--motm-scroll-ms,8000ms) linear infinite;
+    will-change:transform;
+  }
+  @keyframes motm-leader-scroll{
+    0%,16%{transform:translateX(0)}
+    84%,100%{transform:translateX(calc(-1 * var(--motm-scroll-px,0px)))}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .motm-leader.scrolling{text-align:center;text-overflow:ellipsis}
+    .motm-leader.scrolling .motm-leader-track{animation:none}
+  }
+  .motm-leader-label{font-weight:850;color:var(--accent)}
+  .motm-leader-name{font-weight:900}
   .fx-sub{margin-top:8px;font-size:clamp(15px,4.4vw,20px);font-weight:650;line-height:1.4;color:var(--ink)}
   /* In fast, hold readable for the full 5s, out at the very end. */
   @keyframes fx-pop{
@@ -1818,8 +1850,8 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.45";
-  var APP_VERSION_DATE = "Dec 20, 2026";
+  var APP_VERSION = "v1.46";
+  var APP_VERSION_DATE = "Dec 28, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
   /* The one uniform logo, embedded in the page itself: the approved
@@ -3011,6 +3043,8 @@
     });
     var motm = obj(d.manOfTheMatch || d.manOfMatch);
     if (motm.name) registerPlayerName(motm.name, motm);
+    var motmLeader = obj(d.motmLeader);
+    if (motmLeader.name) registerPlayerName(motmLeader.name, motmLeader);
     /* Shot / pitch entries name their batter/bowler too. */
     [d.wagonWheel, d.shots, d.pitchMap, d.pitchLocations,
      obj(d.analysis).wagonWheel, obj(d.analysis).pitchMap]
@@ -4799,7 +4833,8 @@
     if (d.status !== "finished") return "";
     var m = obj(d.manOfTheMatch);
     if (!m.name) return "";
-    var team = m.team ? '<div class="motm-team">' + esc(teamName(match, m.team)) + "</div>" : "";
+    var fullTeam = m.teamName || (m.team ? teamName(match, m.team) : "");
+    var team = fullTeam ? '<div class="motm-team">' + esc(fullTeam) + "</div>" : "";
     var summary = m.summary
       ? '<div class="motm-summary">' + shortenNamesInHtml(m.summary) + "</div>" : "";
     var points = m.points != null && isFinite(Number(m.points))
@@ -4809,6 +4844,84 @@
       '<div class="motm-name" title="' + esc(m.name) + '">' +
       responsiveNameHtml(m.name, m) + "</div>" +
       team + summary + points + "</section>";
+  }
+
+  /* Live Man of the Match leader: the scorer publishes motmLeader
+     (same shape as manOfTheMatch — name, full teamName, label
+     "Name (Full Team Name)", summary, points) while the match is
+     running, and manOfTheMatch stays null until it is complete.
+     Show the compact leader banner only until then: once the final
+     Man of the Match is present (or the match is finished) the
+     full card above takes over and the leader is hidden. Older
+     payloads without motmLeader simply show nothing. */
+  function motmLeaderSection(d, match) {
+    if (d.status === "finished") return "";
+    if (obj(d.manOfTheMatch).name) return "";
+    var m = obj(d.motmLeader);
+    if (!m.name && !m.label) return "";
+    var fullTeam = m.teamName || (m.team ? teamName(match, m.team) : "");
+    var label = m.label || (m.name + (fullTeam ? " (" + fullTeam + ")" : ""));
+    var summary = m.summary
+      ? " · " + shortenNamesInHtml(m.summary) : "";
+    var fullText = "🏆 MOTM leader: " + label +
+      (m.summary ? " · " + m.summary : "");
+    return '<section class="motm-leader" title="' + esc(fullText) + '" ' +
+      'aria-label="' + esc(fullText) + '">' +
+      '<span class="motm-leader-track">' +
+      '<span class="motm-leader-label">🏆 MOTM leader:</span> ' +
+      '<span class="motm-leader-name">' + esc(label) + "</span>" +
+      summary + "</span></section>";
+  }
+
+  /* Marquee the leader ribbon only when its text overflows:
+     measure the track against the ribbon's inner width after each
+     render; overflow scrolls right-to-left and loops (the
+     keyframes pause at both ends), fitting text stays static and
+     centred, and reduced motion keeps the ellipsis. The cycle
+     start is remembered per leader text so the frequent score
+     re-renders resume mid-scroll instead of restarting it. */
+  var motmLeaderScroll = { key: null, start: 0, resizeBound: false };
+  function setupMotmLeaderRibbon() {
+    if (!motmLeaderScroll.resizeBound && window.addEventListener) {
+      motmLeaderScroll.resizeBound = true;
+      window.addEventListener("resize", function () {
+        setupMotmLeaderRibbon();
+      });
+    }
+    var ribbon = app.querySelector(".motm-leader");
+    if (!ribbon) return;
+    var track = ribbon.querySelector(".motm-leader-track");
+    if (!track) return;
+    ribbon.classList.remove("scrolling");
+    track.style.animationDelay = "";
+    if (reducedMotion()) return;
+    var style = window.getComputedStyle
+      ? window.getComputedStyle(ribbon) : null;
+    var padX = style
+      ? (parseFloat(style.paddingLeft) || 0) +
+        (parseFloat(style.paddingRight) || 0) : 24;
+    var overflow = track.scrollWidth - (ribbon.clientWidth - padX);
+    if (!(overflow > 2)) {
+      motmLeaderScroll.key = null;
+      return;
+    }
+    /* Scroll segment is 68% of the cycle (16% pause each end);
+       size the cycle for a steady ~45px/s through that segment. */
+    var duration = Math.min(20000,
+      Math.max(5000, Math.round((overflow / 45 * 1000) / 0.68)));
+    var key = ribbon.getAttribute("aria-label") || "";
+    var now = Date.now();
+    if (motmLeaderScroll.key !== key) {
+      motmLeaderScroll.key = key;
+      motmLeaderScroll.start = now;
+    }
+    ribbon.style.setProperty("--motm-scroll-px", overflow + "px");
+    ribbon.style.setProperty("--motm-scroll-ms", duration + "ms");
+    ribbon.classList.add("scrolling");
+    var elapsed = (now - motmLeaderScroll.start) % duration;
+    if (elapsed > 0) {
+      track.style.animationDelay = "-" + elapsed + "ms";
+    }
   }
 
   function showFx(kind, text) {
@@ -7384,11 +7497,14 @@
     // single-column screen the tabs show one pane at a time; unfolded
     // foldables and wide screens show both (CSS decides).
     /* Live commentary right below the score card — the latest ball
-       first, above win probability and every tracker card. Once the
-       match is finished the result / Man of the Match banner keeps
-       that spot and commentary follows it. */
+       first, above win probability and every tracker card. The
+       compact Man of the Match leader banner sits between the score
+       card and commentary while the match runs; once it is finished
+       the result / Man of the Match banner keeps that spot and
+       commentary follows it. */
     var livePane = hero +
-      (finished ? result + motmSection(d, match) : "") +
+      (finished ? result + motmSection(d, match)
+        : motmLeaderSection(d, match)) +
       commentary +
       (finished ? "" : result + motmSection(d, match)) +
       winProbSection(d, match) +
@@ -7519,6 +7635,7 @@
     } else {
       updateMatchTitle(state.data);
       app.innerHTML = renderMatch(state.data);
+      setupMotmLeaderRibbon();
     }
   }
 

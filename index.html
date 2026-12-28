@@ -2057,7 +2057,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v3.01";
+var APP_VERSION = "v3.02";
 var APP_VERSION_DATE = "Dec 28, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -3849,9 +3849,22 @@ function deriveMatch(state) {
     matchComplete: result !== null
   };
 }
-function computeManOfTheMatch(state) {
+/* Man of the Match points (live leader v3.02): one scoring
+   pass for both awards. The final award (no options) is
+   unchanged — complete match only, winning-team bonus,
+   ended-early / no-result handling exactly as before.
+   { live: true } scores the match so far for the live
+   view's "leader so far": same points for batting,
+   milestones, wickets, hauls, fielding and the SR/economy
+   adjustments, but NO winning-team bonus (winner unknown)
+   and null before any ball is bowled or while nobody has
+   points yet. The leader is published in the live payload
+   only (motmLeader) — the scorer UI never shows it; the
+   final banner at match end stays as it was. */
+function computeManOfTheMatch(state, options) {
+  const live = !!(options && options.live);
   const d = deriveMatch(state);
-  if (!d.matchComplete)
+  if (!live && !d.matchComplete)
     return null;
   // Ended early before any play: nobody to award.
   const ballsBowled = d.innings.reduce((sum, inn) => sum + inn.balls, 0);
@@ -3860,7 +3873,9 @@ function computeManOfTheMatch(state) {
   const d1 = d.innings[0];
   const d2 = d.innings[1];
   let winner = null;
-  if (state.ended) {
+  if (live) {
+    winner = null; // no winning-team bonus until the result
+  } else if (state.ended) {
     /* Ended early: the chosen outcome is final — a no-result /
        draw must not fall through to the target maths and invent
        a winner (v2.81). */
@@ -3937,6 +3952,7 @@ function computeManOfTheMatch(state) {
     }
   }
   let best = null;
+  const candidates = [];
   for (const a of map.values()) {
     // Points breakdown: every component that makes the total, so the
     // PDF trophy banner can show exactly how the award was earned.
@@ -4041,9 +4057,26 @@ function computeManOfTheMatch(state) {
         stumpings: a.stumpings
       }
     };
+    candidates.push(candidate);
     if (!best || candidate.points > best.points)
       best = candidate;
   }
+  if (!live) return best;
+  /* Live leader (v3.02): nobody on the board yet (a dot ball,
+     a wide) means no leader to show. Ties keep the first
+     player to the total as the named leader and carry the
+     rest so the live view can say "Name (Team) +1 tied"
+     (tiedWith capped at five names; tiedCount is exact). */
+  if (!best || best.points <= 0) return null;
+  const tied = candidates.filter((c) =>
+    c !== best && c.points === best.points);
+  best.live = true;
+  best.tiedCount = tied.length;
+  best.tiedWith = tied.slice(0, 5).map((c) => ({
+    name: c.name, team: c.team, teams: c.teams.slice(),
+    teamName: c.teamName, label: c.label,
+    summary: c.summary, points: c.points,
+  }));
   return best;
 }
 
@@ -5680,6 +5713,18 @@ function liveStateJson(state) {
     ? "finished" : "live";
   var built = buildCommentary(state);
   var obo = overByOver(state);
+  /* Final award vs live leader (v3.02): manOfTheMatch stays
+     null until the match completes; while it is live the
+     leader so far rides alongside as motmLeader (same
+     shape, no winning-team bonus, tiedCount/tiedWith for
+     ties) for the live view to show. The scorer UI itself
+     never renders the leader. */
+  var finalMotm = (d.matchComplete ||
+    state.phase === "finished" ||
+    finishedArchiveFor(state.matchId))
+    ? motmForDisplay(state) : null;
+  var motmLeader = finalMotm ? null
+    : motmLeaderForDisplay(state, d);
   var payload = {
     version: 1,
     env: APP_ENV,
@@ -5820,10 +5865,8 @@ function liveStateJson(state) {
     timing: compactTimingSummary(d.timing),
     matchTiming: deriveMatchTiming(state, d),
     playerStats: compactPlayerStats(buildPlayerStats(state)),
-    manOfTheMatch: (d.matchComplete ||
-      state.phase === "finished" ||
-      finishedArchiveFor(state.matchId))
-      ? motmForDisplay(state) : null,
+    manOfTheMatch: finalMotm,
+    motmLeader: motmLeader,
     /* Display-name maps (v2.44): full name -> the short name the
        scorer shows (nickname, else first part, for huge names),
        and full name -> nickname where one is registered. The
@@ -11028,6 +11071,20 @@ function archiveMotmFor(state) {
 function motmForDisplay(state) {
   if (!state) return null;
   return computeManOfTheMatch(state) || archiveMotmFor(state);
+}
+/** Live Man of the Match leader so far (v3.02), for the
+    live payload ONLY — the scorer UI never renders it, the
+    live view does. Same points as the final award minus
+    the winning-team bonus (see computeManOfTheMatch
+    {live:true}); null before any ball / no points yet, and
+    null once the match is complete, finished, or finished
+    in its archive, where manOfTheMatch takes over. */
+function motmLeaderForDisplay(state, d) {
+  if (!state || state.phase === "finished" ||
+      finishedArchiveFor(state.matchId)) return null;
+  var derived = d || deriveMatch(state);
+  if (derived.matchComplete) return null;
+  return computeManOfTheMatch(state, { live: true });
 }
 function resultForDisplay(state, d) {
   if (d && d.result) return d.result;
