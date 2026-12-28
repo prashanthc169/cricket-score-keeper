@@ -1086,6 +1086,20 @@ td,th{overflow-wrap:anywhere}
 .live-pill.is-live{color:var(--wicket);border-color:var(--wicket)}
 .live-pill.is-publishing{color:var(--text);border-color:var(--sky)}
 .live-pill.is-failed{color:#fff;background:var(--wicket);border-color:var(--wicket)}
+/* Players screen (v2.95): the Admin tile hides behind this
+   🔐 icon in the topbar so the leaderboard is on screen right
+   away on small phones; .on marks the tile as showing. */
+.players-admin-btn{font-size:19px;line-height:1}
+.players-admin-btn.on{border-color:var(--accent);
+  background:var(--surface-2);
+  box-shadow:inset 0 0 0 1px var(--accent)}
+/* The extra 🔐 icon would ellipsize "Fun Cricket players" on a
+   small phone, so this topbar alone runs a notch tighter. */
+@media (max-width:480px){
+  .players-wrap .topbar{gap:6px}
+  .players-wrap .topbar h1{font-size:14px}
+  .players-wrap .live-pill{padding-left:9px;padding-right:9px}
+}
 /* Live view counter (v2.55): read-only twin of the live page's
    views pill, sitting beside the Live pill in the scorer header. */
 .views-pill{flex-shrink:0;display:inline-flex;align-items:center;
@@ -1958,8 +1972,8 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.94";
-var APP_VERSION_DATE = "Dec 23, 2026";
+var APP_VERSION = "v2.95";
+var APP_VERSION_DATE = "Dec 28, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
 }
@@ -5930,6 +5944,8 @@ var ui = {
   analysis: { inn: "all", bat: "all", bowl: "all",
     graph: "worm", wicket: "", wicketMatch: "" },
   playerDetailId: "",     // Fun Cricket player detail (id or name:…)
+  playersAdminOpen: false, // Players screen Admin tile shown (v2.95:
+                          // hidden behind the topbar 🔐 icon)
   playersSort: "runs",
   playerSearch: "",
   newPlayerName: "",     // legacy single-name admin add (unused)
@@ -7480,7 +7496,8 @@ function attemptPinTakeover(matchId, pin, mode, cb) {
       verify.then(function (result) {
         if (result === "no-admin-pin") {
           cb("No shared admin PIN is set up yet — set one in " +
-            "☰ Menu → Players & career stats → Admin first.");
+            "☰ Menu → Players & career stats → tap the 🔐 " +
+            "Admin icon at the top first.");
           return;
         }
         if (!result) { cb(notePinFailure()); return; }
@@ -12827,8 +12844,11 @@ function playersListHtml() {
     return '<p class="small dim" style="padding:12px 0">' +
       (playerRegistry.length
         ? "No player matches that search."
-        : "No players registered yet — add the first one above, " +
-          "share the registration link, or just start a match: " +
+        : "No players registered yet — " +
+          (isAdminUnlocked()
+            ? "add the first one above"
+            : "tap the 🔐 icon at the top to add the first one") +
+          ", share the registration link, or just start a match: " +
           "every name entered while scoring joins the pool.") +
       "</p>";
   }
@@ -13398,6 +13418,20 @@ function adminGateHtml() {
   return h;
 }
 
+/** Bring the Players-screen Admin tile into view after the
+    topbar 🔐 icon opens it (unlocked, it sits below Register /
+    Merge, off screen on a small phone). Scroll only — never
+    focus the PIN field, so the keyboard stays down until the
+    admin taps into it. */
+function scrollPlayersAdminCardIntoView() {
+  setTimeout(function () {
+    var card = document.getElementById("players-admin-card");
+    if (!card) return;
+    try {
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) { card.scrollIntoView(); }
+  }, 60);
+}
 function playersHtml() {
   var h = '<main class="wrap players-wrap">';
   if (ui.playerDetailId) {
@@ -13413,11 +13447,21 @@ function playersHtml() {
     }
     ui.playerDetailId = "";
   }
+  /* Admin tile hidden behind the 🔐 icon (v2.95): it took most
+     of a small phone's first screen above the leaderboard.
+     Default hidden on entering (open-players resets it); the
+     icon toggles the same tile in its usual place below. */
+  var adminOpen = !!ui.playersAdminOpen;
   h += '<div class="topbar">' +
     '<button type="button" class="icon-btn" data-act="players-back" ' +
     'aria-label="Back">←</button>' +
     "<h1>" + brandHomeHtml("Fun Cricket players") + "</h1>" +
     ppeRibbonHtml() +
+    '<button type="button" class="icon-btn players-admin-btn' +
+    (adminOpen ? " on" : "") +
+    '" data-act="players-admin-toggle" aria-label="Admin" ' +
+    'title="Admin" aria-expanded="' + adminOpen + '" ' +
+    'aria-controls="players-admin-card">🔐</button>' +
     '<button type="button" class="live-pill" ' +
     'data-act="players-refresh">↻ Refresh</button></div>' +
     '<section class="pitch hero" style="margin-top:12px">' +
@@ -13431,20 +13475,23 @@ function playersHtml() {
     '<p class="small dim" style="margin:10px 0 0" role="status">' +
     esc(syncStatusText()) + "</p>";
   if (!isAdminUnlocked()) {
-    h += '<section class="card" style="margin-top:14px;' +
-      'padding-top:14px;padding-bottom:16px">' +
-      '<h2 style="font-size:17px">🔐 Admin</h2>' +
-      adminGateHtml() +
-      '<div class="action-row">' +
-      '<button type="button" class="btn btn-sky" ' +
-      'data-act="share-register">🔗 Registration link</button>' +
-      "</div>" +
-      '<p class="small dim">Scoring a match? Just type a ' +
-      "new player's name while setting up or scoring — " +
-      "they are added automatically, no admin PIN needed. " +
-      "Anyone can also register themselves with the " +
-      "registration link.</p>" +
-      "</section>";
+    if (adminOpen) {
+      h += '<section class="card" id="players-admin-card" ' +
+        'style="margin-top:14px;padding-top:14px;' +
+        'padding-bottom:16px">' +
+        '<h2 style="font-size:17px">🔐 Admin</h2>' +
+        adminGateHtml() +
+        '<div class="action-row">' +
+        '<button type="button" class="btn btn-sky" ' +
+        'data-act="share-register">🔗 Registration link</button>' +
+        "</div>" +
+        '<p class="small dim">Scoring a match? Just type a ' +
+        "new player's name while setting up or scoring — " +
+        "they are added automatically, no admin PIN needed. " +
+        "Anyone can also register themselves with the " +
+        "registration link.</p>" +
+        "</section>";
+    }
   } else {
   h += '<section class="card" style="margin-top:14px;padding-top:14px;' +
     'padding-bottom:16px"><h2 style="font-size:17px">' +
@@ -13497,10 +13544,15 @@ function playersHtml() {
     'role="status">' + esc(syncStatusText()) + "</p>" +
     "</section>";
   h += mergePlayersHtml();
-  h += '<section class="card" style="margin-top:14px;' +
-    'padding-top:14px;padding-bottom:16px">' +
-    '<h2 style="font-size:17px">🔐 Admin</h2>' +
-    adminGateHtml() + "</section>";
+  /* Register / Merge stay visible unlocked; only the Admin
+     tile itself collapses behind the 🔐 icon (v2.95). */
+  if (adminOpen) {
+    h += '<section class="card" id="players-admin-card" ' +
+      'style="margin-top:14px;padding-top:14px;' +
+      'padding-bottom:16px">' +
+      '<h2 style="font-size:17px">🔐 Admin</h2>' +
+      adminGateHtml() + "</section>";
+  }
   }
   h += '<section class="card" style="margin-top:14px;padding-top:14px;' +
     'padding-bottom:8px"><h2 style="font-size:17px">' +
@@ -13526,8 +13578,9 @@ function playersHtml() {
     (isAdminUnlocked()
       ? " Admin: tap ✏️ Rename beside any player to update " +
         "their name — stats stay with them."
-      : " Admin: unlock above, then ✏️ Rename appears beside " +
-        "every player to update their name.") +
+      : " Admin: tap the 🔐 icon at the top to unlock, then " +
+        "✏️ Rename appears beside every player to update " +
+        "their name.") +
     "</p></section>";
   h += appVersionFooterHtml() + "</main>";
   return h;
@@ -22146,6 +22199,7 @@ document.addEventListener("click", function (e) {
       ui.sheet = { kind: "none" };
       ui.playerDetailId = "";
       ui.playersStatus = "";
+      ui.playersAdminOpen = false; // Admin tile starts hidden (v2.95)
       ensureRegisterShortUrl();
       loadPlayerBackend();
       render(); break;
@@ -22161,6 +22215,11 @@ document.addEventListener("click", function (e) {
          the fresh sync so it can preserve those datasets. */
       loadPlayerBackend({ fresh: true });
       render(); break;
+    case "players-admin-toggle":
+      ui.playersAdminOpen = !ui.playersAdminOpen;
+      render();
+      if (ui.playersAdminOpen) scrollPlayersAdminCardIntoView();
+      break;
     case "share-register":
       shareRegisterLink(); break;
     /* shared admin PIN gate */
