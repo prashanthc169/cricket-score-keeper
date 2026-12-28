@@ -2057,7 +2057,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v3.00";
+var APP_VERSION = "v3.01";
 var APP_VERSION_DATE = "Dec 28, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -2291,7 +2291,7 @@ function nicknamesFor(names) {
   return out;
 }
 
-/* Man of the Match label (v2.85, full team name v3.00):
+/* Man of the Match label (v2.85, full team name v3.00, archive reconcile v3.01):
    always the FULL name plus the FULL stored team name in
    braces — "Aditya Narala (Team Buchi)" — on every surface
    (finished-match card, PDF banner, commentary, live
@@ -5280,13 +5280,14 @@ function buildCommentary(state) {
       kind: "result",
       ts: ts,
     });
-    var motm = computeManOfTheMatch(state);
+    var motm = motmForDisplay(state);
     if (motm) {
       entries.push({
         over: over,
         text: "🏅 Man of the Match: " + motmLabel(state, motm) +
-          " — " + motm.summary + ", " +
-          motm.points + " points.",
+          " — " + motm.summary +
+          (motm.points != null
+            ? ", " + motm.points + " points." : "."),
         kind: "result",
         ts: ts,
       });
@@ -5792,7 +5793,7 @@ function liveStateJson(state) {
       }),
     },
     penaltyAwards: penaltyAwards(state),
-    result: d.result,
+    result: resultForDisplay(state, d) || null,
     finalizedAt: state.finalizedAt || null,
     endedEarly: state.ended ? {
       reason: state.ended.reason,
@@ -5819,7 +5820,10 @@ function liveStateJson(state) {
     timing: compactTimingSummary(d.timing),
     matchTiming: deriveMatchTiming(state, d),
     playerStats: compactPlayerStats(buildPlayerStats(state)),
-    manOfTheMatch: d.matchComplete ? computeManOfTheMatch(state) : null,
+    manOfTheMatch: (d.matchComplete ||
+      state.phase === "finished" ||
+      finishedArchiveFor(state.matchId))
+      ? motmForDisplay(state) : null,
     /* Display-name maps (v2.44): full name -> the short name the
        scorer shows (nickname, else first part, for huge names),
        and full name -> nickname where one is registered. The
@@ -7367,9 +7371,11 @@ function flushPublish() {
     } catch (e) { /* unparseable: verification below will flag it */ }
   }
   var sentUpdatedAt = 0;
+  var sentParsed = null;
   try {
+    sentParsed = JSON.parse(payload.state);
     sentUpdatedAt =
-      Date.parse(JSON.parse(payload.state).updatedAt || "") || 0;
+      Date.parse(sentParsed.updatedAt || "") || 0;
   } catch (e) { sentUpdatedAt = 0; }
   livePub.lastSize = payload.state.length;
   livePub.pending = null;
@@ -7396,6 +7402,14 @@ function flushPublish() {
       ? "publishing" : "live");
     if (livePub.pending) flushPublish();
     else schedulePublishVerify(payload.matchId, sentUpdatedAt);
+    /* Finalize guard (v3.01): a finished publish gets its
+       own read-back below, independent of which match is
+       open by then — nbtsxn's final overs/finalize never
+       reached its live tab and nothing noticed. */
+    if (sentParsed && sentParsed.status === "finished") {
+      scheduleFinishedPublishCheck(payload, sentUpdatedAt,
+        sentParsed);
+    }
   }).catch(function () {
     livePub.inFlight = false;
     if (!livePub.pending) livePub.pending = payload;
@@ -7455,6 +7469,108 @@ function verifyPublish(matchId, sentUpdatedAt, seq, tries) {
         Math.min(30000, 2000 * Math.pow(2, Math.min(livePub.attempts, 4))));
     }
   });
+}
+/* Finished-publish read-back (v3.01): after a finalize
+   publish (status finished + result + manOfTheMatch in the
+   payload), read the live tab back and confirm it holds
+   that finished snapshot. The plain verifyPublish above
+   stands down when another match is opened, which is how
+   a silently-lost final publish stayed stale (nbtsxn:
+   archive finished, live tab stuck at 81/4). Here: one
+   recheck for gviz lag, one direct republish of the exact
+   final snapshot, one more read-back, then a visible sync
+   warning. A newer stored snapshot (match reopened /
+   rescored since) always stands — never republish over it. */
+function scheduleFinishedPublishCheck(payload, sentUpdatedAt,
+    sentParsed) {
+  if (!payload || !sentUpdatedAt || !BRIDGE_URL) return;
+  var key = payload.matchId + "@" + sentUpdatedAt;
+  if (livePub.finishedCheckKey === key) return;
+  livePub.finishedCheckKey = key;
+  setTimeout(function () {
+    verifyFinishedPublish(payload, sentUpdatedAt, sentParsed,
+      0, false);
+  }, 6000);
+}
+function verifyFinishedPublish(payload, sentUpdatedAt,
+    sentParsed, tries, republished) {
+  var key = payload.matchId + "@" + sentUpdatedAt;
+  if (livePub.finishedCheckKey !== key) return; // superseded
+  fetchLivePayload(payload.matchId, function (stored,
+      readFailed) {
+    if (livePub.finishedCheckKey !== key) return;
+    var storedAt = stored
+      ? (Date.parse(stored.updatedAt || "") || 0) : 0;
+    if (!readFailed && storedAt > sentUpdatedAt) return;
+    var motmOk = !sentParsed.manOfTheMatch ||
+      !!(stored && stored.manOfTheMatch &&
+        stored.manOfTheMatch.name ===
+          sentParsed.manOfTheMatch.name);
+    var resultOk = !sentParsed.result ||
+      !!(stored && stored.result === sentParsed.result);
+    if (!readFailed && stored &&
+        stored.status === "finished" &&
+        storedAt >= sentUpdatedAt && motmOk && resultOk) {
+      livePub.failed = false;
+      livePub.attempts = 0;
+      setLiveStatus("live");
+      return;
+    }
+    if (tries < 1) { // gviz can lag a few seconds
+      setTimeout(function () {
+        verifyFinishedPublish(payload, sentUpdatedAt,
+          sentParsed, tries + 1, republished);
+      }, 6000);
+      return;
+    }
+    if (readFailed) return; // couldn't read: don't blame it
+    if (!republished) {
+      /* Live tab still not finished: republish the exact
+         final snapshot once, then read back again. */
+      fetch(BRIDGE_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          token: BRIDGE_TOKEN,
+          env: APP_ENV,
+          matchId: payload.matchId,
+          state: payload.state,
+        }),
+        keepalive: true,
+      }).then(function () {
+        setTimeout(function () {
+          verifyFinishedPublish(payload, sentUpdatedAt,
+            sentParsed, 0, true);
+        }, 6000);
+      }).catch(function () {
+        warnFinishedPublishFailed(payload);
+      });
+      return;
+    }
+    warnFinishedPublishFailed(payload);
+  });
+}
+function warnFinishedPublishFailed(payload) {
+  livePub.failed = true;
+  livePub.attempts += 1;
+  setLiveStatus("offline");
+  var teams = "";
+  try {
+    var parsed = JSON.parse(payload.state);
+    teams = ((parsed.match || {}).teamA || "") + " vs " +
+      ((parsed.match || {}).teamB || "");
+  } catch (e) { teams = ""; }
+  ui.notice = "\u26A0\uFE0F The final result" +
+    (teams ? " for " + teams : "") +
+    " is saved in All Fun Cricket matches, but its live " +
+    "link is still showing an older score \u2014 check " +
+    "your connection and reopen the match to publish it " +
+    "again.";
+  showToast("\u26A0\uFE0F Final result saved, but the live " +
+    "link didn't update \u2014 check connection and reopen " +
+    "the match.");
+  if (ui.view === "home") render();
 }
 window.addEventListener("online", function () {
   livePub.attempts = 0;
@@ -10836,6 +10952,108 @@ function archiveSaysFinished(matchId) {
   var record = archiveStatusFor(matchId);
   return !!record && record.status === "finished";
 }
+/* Archive-wins reconcile (v3.01): a match can be finished in
+   its archive (arc-<id>: status finished + result + motm)
+   while the live tab / a saved copy still holds a stale
+   in-progress snapshot — Team sriteja vs Team avinash
+   (nbtsxn) sat at 81/4 chasing 93 on the live tab while its
+   archive had Team avinash 94/4, won by 6 wickets, motm
+   Vaayu, so computeManOfTheMatch (null unless the state
+   itself is complete) hid the banner. Wherever a finished
+   archive exists and the state in hand is incomplete, the
+   archive result + Man of the Match win; a genuine reopen
+   marks the archive "reopened" first, so this never blocks
+   resuming. The full stored team name rides in braces
+   exactly as motmLabel builds it (v3.00). */
+function finishedArchiveFor(matchId) {
+  if (!matchId || typeof archiveCache === "undefined") return null;
+  var archive = archiveCache[matchId];
+  if (!archive || archive.status !== "finished") return null;
+  return archiveSaysFinished(matchId) ? archive : null;
+}
+function archiveMotmFor(state) {
+  var archive = state && finishedArchiveFor(state.matchId);
+  if (!archive || !archive.motm || !archive.motm.name) return null;
+  var motm = archive.motm;
+  var entry = null;
+  (archive.playerStats || []).forEach(function (e) {
+    if (e && e.name === motm.name) entry = e;
+  });
+  var bat = entry && entry.batting ? entry.batting : null;
+  var bowl = entry && entry.bowling ? entry.bowling : null;
+  var field = entry && entry.fielding ? entry.fielding : {};
+  var teams = Array.isArray(motm.teams) && motm.teams.length
+    ? motm.teams : [motm.team];
+  var labelState = { teamA: archive.teamA || state.teamA,
+    teamB: archive.teamB || state.teamB };
+  return {
+    name: motm.name,
+    displayName: motm.name,
+    team: motm.team,
+    teams: teams.slice(),
+    teamName: motmTeamsLabel(labelState, { team: motm.team,
+      teams: teams }),
+    label: motmLabel(labelState, { name: motm.name,
+      team: motm.team, teams: teams }),
+    summary: motm.summary || "",
+    points: null, // archive keeps figures, not the points total
+    breakdown: [],
+    fromArchive: true,
+    stats: {
+      batted: !!bat,
+      batRuns: bat ? bat.runs || 0 : 0,
+      batBalls: bat ? bat.balls || 0 : 0,
+      fours: bat ? bat.fours || 0 : 0,
+      sixes: bat ? bat.sixes || 0 : 0,
+      out: bat ? !!bat.out : false,
+      strikeRate: bat && bat.balls > 0
+        ? Math.round(bat.runs / bat.balls * 100) : null,
+      bowlBalls: bowl ? bowl.balls || 0 : 0,
+      bowlOvers: oversText(bowl ? bowl.balls || 0 : 0),
+      maidens: bowl ? bowl.maidens || 0 : 0,
+      bowlRuns: bowl ? bowl.runs || 0 : 0,
+      wickets: bowl ? bowl.wickets || 0 : 0,
+      economy: bowl && bowl.balls > 0
+        ? Math.round(bowl.runs / bowl.balls * 600) / 100 : null,
+      catches: field.catches || 0,
+      runOuts: field.runOuts || 0,
+      stumpings: field.stumpings || 0,
+    },
+  };
+}
+/** Man of the Match for display/publish: computed from a
+    complete state, else the finished archive's award when
+    the state in hand is a stale incomplete copy. Null for
+    a genuinely in-progress match (no finished archive). */
+function motmForDisplay(state) {
+  if (!state) return null;
+  return computeManOfTheMatch(state) || archiveMotmFor(state);
+}
+function resultForDisplay(state, d) {
+  if (d && d.result) return d.result;
+  if (state && state.result) return state.result;
+  var archive = state && finishedArchiveFor(state.matchId);
+  return archive && archive.result ? archive.result : "";
+}
+function archiveSummaryLine(archive) {
+  if (!archive) return "";
+  var line = (archive.innings || []).map(function (inn) {
+    return (inn.battingTeam === "B" ? archive.teamB
+      : archive.teamA) + " " + inn.runs + "/" + inn.wickets +
+      " (" + inn.oversText + " ov)";
+  }).join(" \u00b7 ");
+  if (archive.result) {
+    line += (line ? " \u00b7 " : "") + archive.result;
+  }
+  return line;
+}
+/** True when this state should present as finished: either
+    it is, or its archive is finished and this copy is the
+    stale incomplete one the archive supersedes. */
+function effectivelyFinished(state) {
+  return !!state && (state.phase === "finished" ||
+    !!finishedArchiveFor(state.matchId));
+}
 /** Would replacing `existing` with the incoming published state
     silently un-finish a finished match? Only a genuine reopen
     may do that: the archive already marked reopened, or the
@@ -11639,13 +11857,19 @@ function noteDirectoryMatch(state, force, atIso) {
   var meta = matchMeta[state.matchId] || {};
   var summary = "";
   try { summary = matchSummaryLine(state); } catch (e) { summary = ""; }
+  /* Archive wins (v3.01): a stale in-progress copy of an
+     archive-finished match lists as finished with the
+     archive score/result, never back in progress. */
+  var archive = state.phase !== "finished"
+    ? finishedArchiveFor(state.matchId) : null;
   upsertDirectoryEntry({
     matchId: state.matchId,
     teamA: state.teamA || "Team A",
     teamB: state.teamB || "Team B",
-    phase: state.phase || "live",
-    summary: summary,
-    result: state.result || "",
+    phase: archive ? "finished" : state.phase || "live",
+    summary: archive ? archiveSummaryLine(archive) : summary,
+    result: archive ? archive.result || ""
+      : state.result || "",
     date: (meta.createdAt || "").slice(0, 10),
     updatedAt: atIso || new Date().toISOString(),
     deleted: false,
@@ -16161,6 +16385,10 @@ function stepper(label, hint, value, min, max, act) {
 /* ---------------------------------------------------------------- home */
 
 function matchSummaryLine(state) {
+  if (state.phase !== "finished") {
+    var archive = finishedArchiveFor(state.matchId);
+    if (archive) return archiveSummaryLine(archive);
+  }
   var d = deriveMatch(state);
   var cur = currentInn(d);
   if (!cur) return "";
@@ -16195,7 +16423,7 @@ function fmtSavedDate(state) {
     " · " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 function matchStatusPill(state) {
-  if (state.phase === "finished")
+  if (effectivelyFinished(state))
     return '<span class="status-pill">Finished</span>';
   if (state.phase === "inningsBreak")
     return '<span class="status-pill break">Innings break</span>';
@@ -16283,6 +16511,30 @@ function allMatchesEntries() {
       onDevice: true }, 3);
   });
   var tombstoned = deletedMatchIds();
+  /* Archive wins on the list too (v3.01): whichever line won
+     above (directory / saved copy), a finished archive
+     forces finished phase + archive score/result and
+     attaches its Man of the Match, so a stale live line
+     (nbtsxn at 81/4) can never hide the finished result
+     or Vaayu's award on the card. */
+  Object.keys(byId).forEach(function (id) {
+    var entry = byId[id];
+    var archive = finishedArchiveFor(id);
+    if (!entry || entry.deleted || !archive) return;
+    if (entry.phase !== "finished" || !entry.result) {
+      entry.phase = "finished";
+      entry.summary = archiveSummaryLine(archive);
+      entry.result = archive.result || entry.result || "";
+      if (!entry.teamA) entry.teamA = archive.teamA || "";
+      if (!entry.teamB) entry.teamB = archive.teamB || "";
+    }
+    var motm = archiveMotmFor({ matchId: id,
+      teamA: archive.teamA, teamB: archive.teamB });
+    if (motm) {
+      entry.motm = motm.label +
+        (motm.summary ? " \u2014 " + motm.summary : "");
+    }
+  });
   return Object.keys(byId).map(function (k) { return byId[k]; })
     .filter(function (e) {
       return !e.deleted && !tombstoned[e.matchId] &&
@@ -16370,6 +16622,10 @@ function allMatchesHtml() {
          score line yet. */
       (opening || finished || !score
         ? '<span class="tile-result">' + esc(status) + "</span>"
+        : "") +
+      (finished && entry.motm
+        ? '<span class="tile-result">\u{1F3C5} Man of the Match: ' +
+          esc(entry.motm) + "</span>"
         : "") +
       "</button>" +
       '<button type="button" class="tile-menu-btn" ' +
@@ -16617,7 +16873,7 @@ function savedMatchesHtml() {
     '<ul class="saved-list">';
   list.forEach(function (state) {
     var isActive = match && state.matchId === match.matchId;
-    var finished = state.phase === "finished";
+    var finished = effectivelyFinished(state);
     h += '<li class="saved-item"><div class="saved-head">' +
       '<h3>' + esc(state.teamA) + ' vs ' + esc(state.teamB) + '</h3>' +
       matchStatusPill(state) +
@@ -17607,8 +17863,8 @@ function scorebugHtml(d, current) {
         ? " · " + current.pendingPenaltyRuns + " penalty to " +
           teamName(state, current.pendingPenaltyTeam) + " when they bat"
         : "");
-  } else if (d.matchComplete) {
-    sub = d.result || "";
+  } else if (d.matchComplete || effectivelyFinished(state)) {
+    sub = resultForDisplay(state, d);
   } else {
     sub = (d.dls && d.dls.active ? "DLS target " : "Target ") + d.target +
       " · need " + Math.max(0, (d.target || 0) - current.runs) +
@@ -17641,8 +17897,8 @@ function scorebugHtml(d, current) {
             current.pendingPenaltyRuns) + " more to win."
         : "") + "</p>";
   }
-  if (state.phase === "finished" && d.result) {
-    h += '<p class="result">' + esc(d.result) + "</p>";
+  if (effectivelyFinished(state) && resultForDisplay(state, d)) {
+    h += '<p class="result">' + esc(resultForDisplay(state, d)) + "</p>";
   }
   if (state.phase === "finished" && current.declarationCommentary) {
     h += '<p class="sky-note">📣 ' + esc(current.declarationCommentary) + "</p>";
@@ -18163,7 +18419,7 @@ function pdfLogoRaster() {
 function buildMatchPdfBlob() {
   var state = match;
   var d = deriveMatch(state);
-  var motm = computeManOfTheMatch(state);
+  var motm = motmForDisplay(state);
   var PAGE_W = 595, PAGE_H = 842, MARGIN = 48, RIGHT = PAGE_W - MARGIN;
   var pages = [[]];
   var y = PAGE_H - 56;
@@ -18232,7 +18488,7 @@ function buildMatchPdfBlob() {
       " won the toss and chose to " + state.toss.decision : ""),
     10, false, 0.4, 96, 14);
   y -= 4; rule();
-  wrapped(d.result || state.result || "Match in progress", 15, true, 0.05, 64, 19);
+  wrapped(resultForDisplay(state, d) || "Match in progress", 15, true, 0.05, 64, 19);
   if (d.dls && d.dls.active) {
     wrapped("DLS (Standard Edition): revised target " +
       (d.target !== null ? d.target : "-") + " off " +
@@ -18304,7 +18560,7 @@ function buildMatchPdfBlob() {
     var nameX = MARGIN + 62;
     y = bannerTop - 26;
     textColor(nameX, "MAN OF THE MATCH", 10.5, true, SKY);
-    var ptsText = motm.points + " PTS";
+    var ptsText = motm.points != null ? motm.points + " PTS" : "";
     y = bannerTop - 30;
     textColor(RIGHT - 16 - ptsText.length * 9.5, ptsText, 17, true, SKY);
     nameLines.forEach(function (line, i) {
@@ -18790,13 +19046,22 @@ function shareMatchPdf() {
 function finishedHtml(d) {
   var ended = match.ended || null;
   var resumeExpired = finishedResumeExpired(match);
-  var motm = computeManOfTheMatch(match);
+  var motm = motmForDisplay(match);
+  var archive = match.phase !== "finished"
+    ? finishedArchiveFor(match.matchId) : null;
   var icon = ended && ended.outcome === "no-result" ? "🏁"
     : ended && ended.outcome === "draw" ? "🤝" : "🏆";
   var totalEvents = match.innings.reduce(function (n, i) { return n + i.events.length; }, 0);
   var h = '<section class="card" style="margin-top:16px;padding:20px 16px;text-align:center">' +
     '<p class="fd" style="font-size:24px;font-weight:900;margin:0">' + icon + " " +
-    esc(d.result || match.result || "") + "</p>";
+    esc(resultForDisplay(match, d)) + "</p>";
+  if (archive) {
+    /* Stale incomplete copy, finished archive (v3.01): show
+       the archive's final score line, not the stuck live
+       score, above the Man of the Match banner. */
+    h += '<p class="small dim tnum" style="margin:8px 0 0">' +
+      esc(archiveSummaryLine(archive)) + "</p>";
+  }
   if (ended) {
     h += '<p class="small dim tnum" style="margin:8px 0 0">' +
       d.innings.map(function (inn) {
@@ -18840,7 +19105,15 @@ function finishedHtml(d) {
           "/" + lastInn.wickets + " (" + lastInn.oversText + " ov)")) +
       " — that declaration ended the match. Undo below reopens the innings.</p>";
   }
-  if (canEndCompletedMatch()) {
+  if (archive) {
+    h += '<p class="fd" style="font-size:17px;font-weight:800;' +
+      'margin:16px 0 0">\u2705 Match ended</p>' +
+      '<p class="small dim" style="margin:6px 0 0">Saved in All ' +
+      "Fun Cricket matches with career stats updated.</p>" +
+      '<button type="button" class="btn btn-accent btn-block" ' +
+      'data-act="go-home" style="margin-top:12px;padding:14px;' +
+      'font-size:17px">Back to home</button>';
+  } else if (canEndCompletedMatch()) {
     h += '<button type="button" class="btn btn-accent btn-block ' +
       'finish-match-btn" data-act="finish-match" ' +
       'aria-label="End match \u2014 save the final result to All Fun ' +
@@ -18869,7 +19142,8 @@ function finishedHtml(d) {
     h += '<div class="pitch motm"><p class="cap">🏅 MAN OF THE MATCH</p>' +
       '<p class="name">' + esc(motm.name) + "<span> (" +
       esc(motmTeamsLabel(match, motm)) + ")</span></p>" +
-      '<p class="tnum" style="margin:4px 0 0">' + esc(motm.summary) + " · " + motm.points + " pts</p>" +
+      '<p class="tnum" style="margin:4px 0 0">' + esc(motm.summary) +
+      (motm.points != null ? " \u00b7 " + motm.points + " pts" : "") + "</p>" +
       '<p class="small" style="opacity:.7;margin:8px 0 0">Points: 1/run (+10 for 30, +25 for 50, ' +
       "+50 for 100), 25/wicket (+15 for 3, +40 for 5), 10 per catch, stumping or run out, " +
       "+10 for the winning team, small SR/economy tiebreakers.</p></div>";
@@ -18877,7 +19151,9 @@ function finishedHtml(d) {
   h += '<p class="small dim">Full scorecard and player stats are in the tabs above. ' +
     "The final result stands on this match's live link — share it with anyone " +
     "who missed the finish.</p>" +
-    (resumeExpired
+    (archive
+      ? ""
+      : resumeExpired
       ? '<p class="small" style="font-weight:700">🔒 This match ' +
         "finished over two days ago, so it can no longer be " +
         "resumed — the final result is locked.</p>"
@@ -18918,7 +19194,7 @@ function finishedHtml(d) {
           ? " \u2014 Redo below restores them exactly."
           : " \u2014 unlock admin above to redo them.") + "</p>"
       : "") +
-    ((totalEvents > 0 || redoCount(match) > 0) &&
+    (!archive && (totalEvents > 0 || redoCount(match) > 0) &&
         !resumeExpired && !isLockedOut() && isAdminUnlocked()
       ? '<div class="action-row">' +
         (totalEvents > 0
@@ -19056,9 +19332,9 @@ function scorecardHtml(d) {
           '<td class="r">' + economy(b.runs, b.balls) + "</td></tr>";
       }).join("") + "</tbody></table></div></section>";
   });
-  if (d.result) {
+  if (resultForDisplay(state, d)) {
     h += '<p class="fd" style="text-align:center;font-size:20px;font-weight:900;margin:0">' +
-      esc(d.result) + "</p>";
+      esc(resultForDisplay(state, d)) + "</p>";
   }
   if (d.dls && d.dls.active) {
     h += '<section class="card scorecard-card">' +
@@ -20101,7 +20377,9 @@ function matchHtml() {
     brandHomeHtml(null, "brand-pill") + "</div>" +
     '<p style="padding:40px 0">This match hasn\'t started.</p>' +
     appVersionFooterHtml() + "</main>";
-  var needBowler = state.phase === "live" && !current.complete && state.currentBowler === null;
+  var archiveFinished = state.phase !== "finished" &&
+    !!finishedArchiveFor(state.matchId);
+  var needBowler = !archiveFinished && state.phase === "live" && !current.complete && state.currentBowler === null;
   var totalEvents = state.innings.reduce(function (n, i) { return n + i.events.length; }, 0);
 
   /* Panes so wide / unfolded screens can split across the hinge:
@@ -20130,16 +20408,19 @@ function matchHtml() {
 
   h += '<div class="pane pane-controls">';
   var locked = isLockedOut() || scorerLock.mode === "checking";
-  if (locked && state.phase !== "finished") {
+  if (locked && state.phase !== "finished" && !archiveFinished) {
     h += lockBannerHtml(); // keypad replaced while watching
   } else {
     if (locked) h += lockBannerHtml();
-    if (state.phase === "live" && !needBowler) {
+    if (!archiveFinished && state.phase === "live" && !needBowler) {
       h += scoringPadHtml(current, totalEvents);
     }
     if (needBowler) h += nbPlaceholderHtml(current);
-    if (state.phase === "inningsBreak") h += secondInningsHtml(current);
-    if (state.phase === "finished") h += finishedHtml(d);
+    if (!archiveFinished && state.phase === "inningsBreak") h += secondInningsHtml(current);
+    /* Archive-finished but stale state (v3.01): the finished
+       summary (archive result + Man of the Match banner)
+       replaces the scoring pad — never score over it. */
+    if (state.phase === "finished" || archiveFinished) h += finishedHtml(d);
   }
   h += "</div></div>";
 
@@ -20188,22 +20469,22 @@ function matchHtml() {
     "</div></div>";
 
   h += '<div class="controls-extra">';
-  if (!locked && state.phase !== "finished") h += handbackHtml();
-  if (!locked && state.phase !== "finished") {
+  if (!locked && state.phase !== "finished" && !archiveFinished) h += handbackHtml();
+  if (!locked && state.phase !== "finished" && !archiveFinished) {
     h += '<button type="button" class="settings-btn" data-act="open-settings" ' +
       'aria-label="Match settings — reduce overs for rain or low light, DLS revised target and par score">' +
       "🌧️ Match settings — overs &amp; DLS…</button>" +
       '<p class="small dim" style="text-align:center;margin:6px 0 0">Rain or low light? ' +
       "Reduce overs mid-match and the DLS target / par score update at once.</p>";
   }
-  if (!locked && state.phase === "live") {
+  if (!locked && !archiveFinished && state.phase === "live") {
     h += '<button type="button" class="declare-btn" data-act="open-declare" ' +
       'aria-label="Declare innings — close this innings at the current score">' +
       "📣 Declare innings…</button>" +
       '<p class="small dim" style="text-align:center;margin:6px 0 0">The batting captain ' +
       "closes the innings now at " + current.runs + "/" + current.wickets + ".</p>";
   }
-  if (!locked && state.phase !== "finished") {
+  if (!locked && state.phase !== "finished" && !archiveFinished) {
     h += '<button type="button" class="end-match-btn" data-act="open-end" ' +
       'aria-label="End match early — bad weather, bad light, time up and other reasons">' +
       "🏁 End match early…</button>" +
