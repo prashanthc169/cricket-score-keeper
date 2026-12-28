@@ -527,17 +527,17 @@ td .dismissal{display:block;font-size:12px;color:var(--dim)}
 .hero p{margin:8px 0 0;opacity:.9;font-size:15px}
 .resume-score{font-family:var(--font-display);font-size:22px;font-weight:900;margin:6px 0 0}
 .saved-list{list-style:none;margin:6px 0 0;padding:0}
-.saved-item{padding:14px 0;border-top:1px solid var(--border)}
+.saved-item{padding:10px 0;border-top:1px solid var(--border)}
 .saved-item:first-child{border-top:none}
 .saved-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
-.saved-head h3{font-family:var(--font-display);font-size:17px;font-weight:800;margin:0;flex:1;min-width:160px}
+.saved-head h3{font-family:var(--font-display);font-size:15.5px;font-weight:800;margin:0;flex:1;min-width:160px;line-height:1.25}
 .status-pill{border-radius:999px;padding:3px 10px;font-size:12px;font-weight:900;letter-spacing:.02em;background:var(--surface-2);color:var(--dim)}
 .status-pill.live{background:var(--accent);color:var(--on-accent)}
 .status-pill.break{background:var(--sky);color:#ffffff}
-.saved-score{font-family:var(--font-display);font-size:18px;font-weight:900;margin:4px 0 0}
+.saved-score{font-family:var(--font-display);font-size:15px;font-weight:800;margin:2px 0 0;line-height:1.3}
 .saved-meta{font-size:13px;color:var(--dim);margin:2px 0 0;overflow-wrap:anywhere}
-.saved-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.saved-actions .btn{flex:1 1 130px;min-width:0}
+.saved-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.saved-actions .btn{flex:1 1 110px;min-width:0;min-height:42px;padding:8px 12px;font-size:14.5px}
 .btn-danger-ghost{border:1px solid var(--wicket);background:var(--surface);color:var(--wicket)}
 .delete-confirm{border-radius:var(--radius);background:var(--surface-2);padding:12px;margin-top:10px}
 .delete-confirm p{margin:0;font-weight:700}
@@ -1750,28 +1750,40 @@ html.kb-open .out-line{margin-top:6px;font-size:14px}
   border-radius:14px;background:var(--sky);color:#ffffff;
   font-size:26px;font-weight:900;line-height:1}
 .menu-btn:active{filter:brightness(.94)}
-.match-tiles{list-style:none;margin:12px 0 0;padding:0;
-  display:flex;flex-direction:column;gap:10px}
-.match-tile-row{display:flex;gap:8px;align-items:stretch}
-.match-tile-row .match-tile{flex:1;min-width:0}
-.tile-menu-btn{flex-shrink:0;width:48px;min-height:48px;
-  border:1px solid var(--border);border-radius:var(--radius);
-  background:var(--surface);color:var(--dim);
-  font-size:22px;font-weight:900;line-height:1}
+/* Compact match rows (v3.06): ~3 lines per match at full width —
+   date + teams, result/score, MOTM. The \22EF delete button is a
+   small icon pinned top-right, never a full-height column. */
+.match-tiles{list-style:none;margin:10px 0 0;padding:0;
+  display:flex;flex-direction:column;gap:8px}
+.match-tile-row{position:relative}
+.tile-menu-btn{position:absolute;top:6px;right:6px;z-index:1;
+  width:38px;height:38px;min-height:38px;border:none;
+  border-radius:10px;background:transparent;color:var(--dim);
+  font-size:20px;font-weight:900;line-height:1}
 .tile-menu-btn:active{filter:brightness(.94)}
 .match-tile{display:block;width:100%;text-align:left;
-  border:1px solid var(--border);border-radius:var(--radius);
-  background:var(--surface-2);padding:14px 16px;min-height:44px}
+  border:1px solid var(--border);border-radius:14px;
+  background:var(--surface-2);padding:9px 12px 10px;min-height:44px}
 .match-tile:active{filter:brightness(.97)}
 .match-tile:disabled{opacity:.6}
-.tile-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.tile-date{font-size:13px;font-weight:700;color:var(--dim)}
-.tile-title{display:block;font-family:var(--font-display);
-  font-size:18px;font-weight:800;margin-top:4px;overflow-wrap:anywhere}
-.tile-score{display:block;font-weight:700;margin-top:2px;overflow-wrap:anywhere}
-.tile-result{display:block;font-weight:800;color:var(--accent);
-  margin-top:2px;overflow-wrap:anywhere}
-.view-more-btn{margin-top:12px}
+.tile-date{font-size:12.5px;font-weight:700;color:var(--dim);
+  font-family:inherit}
+.tile-title{display:-webkit-box;-webkit-box-orient:vertical;
+  -webkit-line-clamp:2;line-clamp:2;overflow:hidden;
+  font-family:var(--font-display);font-size:16px;font-weight:800;
+  line-height:1.25;padding-right:36px;overflow-wrap:anywhere}
+.tile-title .status-pill{display:inline-block;vertical-align:2px;
+  padding:1px 8px;font-size:11px;margin-right:2px}
+.tile-score{display:block;font-size:14.5px;font-weight:800;
+  line-height:1.3;margin-top:2px;overflow-wrap:anywhere}
+.tile-result{display:block;font-size:13.5px;font-weight:700;
+  line-height:1.3;color:var(--accent);margin-top:2px;
+  overflow-wrap:anywhere}
+.tile-motm{display:block;font-size:13px;font-weight:600;
+  line-height:1.3;color:var(--dim);margin-top:1px;
+  overflow-wrap:anywhere}
+.view-more-btn{margin-top:10px;min-height:42px;padding:8px 16px;
+  font-size:14.5px}
 /* Live ticker (v2.61): when a match is in progress, a scrolling
    ticker sits at the very top of home so anyone landing on the
    site sees it first. Every live match is its own separated,
@@ -2122,7 +2134,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v3.05";
+var APP_VERSION = "v3.06";
 var APP_VERSION_DATE = "Dec 28, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -14227,7 +14239,7 @@ function playerDetailHtml(c, ranks) {
         "<h3>" + esc(a.teamA) + " vs " + esc(a.teamB) + "</h3>" +
         '<span class="status-pill">' + outcome + "</span>" +
         (isMotm ? '<span class="status-pill break">🏆 MOTM</span>' : "") +
-        '</div><p class="saved-score tnum" style="font-size:16px">' +
+        '</div><p class="saved-score tnum">' +
         line.join(" · ") + "</p>" +
         '<p class="saved-meta tnum">' + BAT_ICON + esc(mp.bat) +
         " · " + BALL_ICON + esc(mp.bowl) + " · " + FIELD_ICON +
@@ -16766,9 +16778,9 @@ function fmtDirectoryDate(entry) {
     year: "numeric" });
 }
 function allMatchesHtml() {
-  /* Home shows just the last 2 matches as simple tiles — date,
-     the match (with score when known) and the result/status.
-     Tapping a tile opens that match (open-shared: resume scoring
+  /* Home shows the last 5 matches as compact rows (v3.06) —
+     date + teams, one result/score line, one MOTM line.
+     Tapping a row opens that match (open-shared: resume scoring
      in progress, scorecard/result when finished). "View more"
      expands to every match; refresh/sync lives in the ☰ menu. */
   var list = allMatchesEntries();
@@ -16787,7 +16799,7 @@ function allMatchesHtml() {
           "will be listed here for everyone.") + "</p></section>";
     return h;
   }
-  var shown = ui.showAllMatches ? list : list.slice(0, 2);
+  var shown = ui.showAllMatches ? list : list.slice(0, 5);
   h += '<ul class="match-tiles">';
   shown.forEach(function (entry) {
     var finished = entry.phase === "finished";
@@ -16806,32 +16818,64 @@ function allMatchesHtml() {
       : finished ? (result || "Finished")
       : entry.phase === "inningsBreak" ? "Innings break"
       : "In progress";
+    /* One compact second line. Finished: shortened result +
+       score ("Team avinash won by 6 wkts · 94/4 (15.1/16 ov)")
+       — the balls-remaining tail and the repeated winner name
+       are dropped here only; the match page keeps them in
+       full. Live: the current score, prominent. */
+    var line2, line2Class;
+    if (opening) { line2 = status; line2Class = "tile-result"; }
+    else if (finished && result) {
+      var compact = result
+        .replace(/\s*\(\d+ balls? remaining\)/i, "")
+        .replace(/\bwickets\b/i, "wkts")
+        .replace(/\bwicket\b/i, "wkt");
+      var winner = compact.split(" won ")[0];
+      var shortScore = score;
+      /* Archive summaries carry both innings — the row keeps
+         only the decisive one (the chase for a wickets win,
+         the defended total for a runs win). */
+      var inningsParts = shortScore.split(" \u00B7 ");
+      if (inningsParts.length > 1) {
+        if (/won by \d+ wkts/.test(compact)) {
+          shortScore = inningsParts[inningsParts.length - 1];
+        } else if (/won by \d+ runs?/.test(compact)) {
+          shortScore = inningsParts[0];
+        }
+      }
+      if (winner && shortScore.indexOf(winner + " ") === 0) {
+        shortScore = shortScore.slice(winner.length + 1);
+      }
+      line2 = compact + (shortScore ? " \u00B7 " + shortScore : "");
+      line2Class = "tile-result tnum";
+    } else if (finished) {
+      line2 = score || status; line2Class = "tile-result tnum";
+    } else {
+      line2 = score || status; line2Class = "tile-score tnum";
+    }
+    var dateShort = date.replace(
+      new RegExp(", " + new Date().getFullYear() + "$"), "");
     h += '<li class="match-tile-row"><button type="button" class="match-tile" ' +
       'data-act="open-shared" data-id="' + esc(entry.matchId) + '"' +
       (opening ? " disabled" : "") +
       ' aria-label="Open match ' +
       esc((entry.teamA || "Team A") + " vs " +
         (entry.teamB || "Team B")) +
-      (date ? ", " + esc(date) : "") + ", " + esc(status) + '">' +
-      '<span class="tile-top"><span class="tile-date">' +
-      esc(date || "Fun Cricket match") + "</span>" +
+      (date ? ", " + esc(date) : "") + ", " + esc(status) +
+      (finished && entry.motm
+        ? ", Man of the Match: " + esc(entry.motm) : "") + '">' +
+      '<span class="tile-title">' +
+      '<span class="tile-date">' +
+      esc(dateShort || "Fun Cricket match") + " \u00B7 </span>" +
       (finished ? ""
         : entry.phase === "inningsBreak"
-          ? '<span class="status-pill break">Innings break</span>'
-          : '<span class="status-pill live">In progress</span>') +
-      "</span>" +
-      '<span class="tile-title">' + esc(entry.teamA || "Team A") +
+          ? '<span class="status-pill break">Innings break</span> '
+          : '<span class="status-pill live">\u25CF LIVE</span> ') +
+      esc(entry.teamA || "Team A") +
       " vs " + esc(entry.teamB || "Team B") + "</span>" +
-      (score ? '<span class="tile-score tnum">' + esc(score) +
-        "</span>" : "") +
-      /* Result line: the result when finished; while in
-         progress the pill already says so, unless there is no
-         score line yet. */
-      (opening || finished || !score
-        ? '<span class="tile-result">' + esc(status) + "</span>"
-        : "") +
+      '<span class="' + line2Class + '">' + esc(line2) + "</span>" +
       (finished && entry.motm
-        ? '<span class="tile-result">\u{1F3C5} Man of the Match: ' +
+        ? '<span class="tile-motm">\u{1F3C5} ' +
           esc(entry.motm) + "</span>"
         : "") +
       "</button>" +
@@ -16845,13 +16889,13 @@ function allMatchesHtml() {
       "\u22EF</button></li>";
   });
   h += "</ul>";
-  if (list.length > 2) {
+  if (list.length > 5) {
     h += '<button type="button" class="btn btn-ghost btn-block ' +
       'view-more-btn" data-act="matches-toggle" aria-expanded="' +
       !!ui.showAllMatches + '">' +
       (ui.showAllMatches
         ? "Show less"
-        : "View more matches (" + (list.length - 2) + " more)") +
+        : "View more matches (" + (list.length - 5) + " more)") +
       "</button>";
   }
   return h + "</section>";
