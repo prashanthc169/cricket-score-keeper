@@ -1294,8 +1294,10 @@ select.text-input{font:inherit;color:var(--text);min-height:48px;
 /* The footer carries only a Privacy notice hyperlink; the full
    notice opens as a popup sheet (.privacy-body) so the footer
    stays short on every screen. */
-.site-footer .privacy-line{margin:2px 0 0}
-.site-footer .privacy-link{font-size:14px;padding:10px 14px}
+.site-footer .privacy-line{margin:2px 0 0;display:flex;flex-wrap:wrap;
+  align-items:center;justify-content:center;gap:0 2px}
+.site-footer .privacy-link{font-size:14px;padding:10px 12px}
+.site-footer .footer-sep{color:var(--dim);font-size:14px}
 .site-footer .app-version{margin-top:2px}
 .privacy-body{font-size:15px;line-height:1.6;color:var(--text)}
 .privacy-body h3{font-family:var(--font-display);font-size:16px;
@@ -1495,6 +1497,62 @@ html.kb-open .out-line{margin-top:6px;font-size:14px}
 .player-line{display:block;font-size:13px;margin-top:1px;
   overflow-wrap:anywhere}
 .player-chev{flex-shrink:0;font-size:22px;color:var(--dim)}
+/* Player points & ranks (v2.96): the rank circle carries the
+   player's rank for the current sort (#1, #2, ...; tied players
+   share a rank, yet-to-play shows an unranked dash), gold /
+   silver / bronze for the top three. The points line under the
+   name leads with the total, then pts/match and the batting /
+   bowling / fielding (+ MOTM) breakdown; it wraps on small
+   phones instead of squeezing the name. */
+.player-rank{min-width:36px;width:auto;padding:0 7px;font-size:13px;
+  white-space:nowrap}
+.player-rank.r1{background:#f7c948;color:#5c4300}
+.player-rank.r2{background:#d9e2ec;color:#334e68}
+.player-rank.r3{background:#e8b08a;color:#5f3413}
+.player-rank.unranked{color:var(--dim);font-weight:700}
+.player-points{display:block;font-size:14px;margin-top:2px;
+  overflow-wrap:anywhere}
+.player-points .pts-total{font-family:var(--font-display);
+  font-weight:900;font-size:16px;color:var(--accent)}
+.player-points .pts-break{color:var(--dim);font-size:13px}
+.leaderboard-head{display:flex;align-items:center;gap:6px}
+.leaderboard-head h2{margin:0}
+.points-info-btn{flex-shrink:0;width:44px;height:44px;min-height:44px;
+  border-radius:999px;background:var(--surface-2);color:var(--text);
+  display:flex;align-items:center;justify-content:center;
+  font-size:18px;line-height:1}
+.points-info-btn:active{filter:brightness(.94)}
+/* Rank badges on the player card (v2.96): overall + per-
+   discipline ranks as wrapping pills under the name. */
+.rank-badges{display:flex;flex-wrap:wrap;justify-content:center;
+  gap:6px;margin-top:10px}
+.rank-badge{background:var(--surface-2);border:1px solid var(--border);
+  border-radius:999px;padding:6px 11px;font-size:13px;font-weight:800;
+  white-space:nowrap}
+.rank-badge.overall{background:var(--accent);border-color:var(--accent);
+  color:#ffffff;-webkit-text-fill-color:#ffffff}
+.points-info-line{text-align:center;margin:2px 0 0}
+/* How points work sheet (v2.96): same readable body as the
+   privacy notice, plus compact points tables that fit a small
+   phone without sideways scrolling. */
+.points-body{font-size:15px;line-height:1.55;color:var(--text)}
+.points-body h3{font-family:var(--font-display);font-size:16px;
+  font-weight:800;margin:18px 0 4px}
+.points-body h3:first-child{margin-top:8px}
+.points-body p{margin:6px 0}
+.points-body ul{margin:6px 0;padding-left:20px}
+.points-body li{margin:3px 0}
+.points-table{width:100%;border-collapse:collapse;margin:8px 0 2px;
+  font-size:14px}
+.points-table th,.points-table td{padding:7px 8px;text-align:left;
+  border-top:1px solid var(--border);vertical-align:top}
+.points-table tr:first-child th,.points-table tr:first-child td{
+  border-top:none}
+.points-table td.pts,.points-table th.pts{text-align:right;
+  font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.points-example{background:var(--surface-2);border-radius:var(--radius);
+  padding:10px 12px;margin:8px 0}
+.points-example p{margin:4px 0}
 /* Admin rename (v2.64): a Rename pill beside each player in
    the stats list, and a pencil beside the name on the player
    page — both jump to the rename box under the stats tile. */
@@ -1972,7 +2030,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v2.95";
+var APP_VERSION = "v2.96";
 var APP_VERSION_DATE = "Dec 28, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -2187,16 +2245,22 @@ function brandHomeHtml(label, cls) {
     esc(label || "Fun Cricket") + "</span></button>";
 }
 function appVersionFooterHtml() {
-  /* Standard site footer on every screen: the witty line, a
-     Privacy notice hyperlink, then the version. The notice
-     itself opens as a popup (privacySheetHtml) instead of
-     sitting as a long paragraph in the footer. */
+  /* Standard site footer on every screen: the witty line,
+     Privacy notice + Points info hyperlinks, then the version.
+     Both open as popup sheets (privacySheetHtml /
+     pointsInfoSheetHtml) instead of sitting as long paragraphs
+     in the footer, so the documentation is always one tap away
+     without taking screen space (v2.96). */
   return '<footer class="site-footer">' +
     '<p class="witty">Created for the love of cricket \u2014 and the ' +
     'bragging rights that follow.</p>' +
     '<p class="privacy-line"><button type="button" ' +
     'class="text-btn privacy-link" data-act="open-privacy" ' +
-    'aria-haspopup="dialog">Privacy notice</button></p>' +
+    'aria-haspopup="dialog">Privacy notice</button>' +
+    '<span class="footer-sep" aria-hidden="true">\u00b7</span>' +
+    '<button type="button" class="text-btn privacy-link" ' +
+    'data-act="open-points-info" aria-haspopup="dialog">' +
+    'Points info</button></p>' +
     '<p class="app-version">Fun Cricket \u00b7 Cricket Score Keeper ' +
     appVersionText() + ' \u00b7 redmondfuncricket.com' +
     (IS_PPE ? ' \u00b7 TEST/PPE' : '') + '</p></footer>';
@@ -2252,6 +2316,117 @@ function privacySheetHtml() {
     'style="margin-top:20px;padding:14px;font-size:17px">' +
     'Close</button>';
   return sheetShell("Privacy notice", body);
+}
+
+/** How points work (v2.96): the in-portal documentation for the
+    player points & ranks, opened from the footer "Points info"
+    hyperlink, the ℹ️ beside the Career leaderboard heading and
+    the player card. Same popup sheet as the privacy notice, so
+    ✕, backdrop, Close and Escape all dismiss it and the
+    leaderboard scroll/search behind it is untouched. The
+    numbers here must stay in step with matchPoints(). */
+function pointsInfoSheetHtml() {
+  function table(rows) {
+    return '<table class="points-table"><tbody>' +
+      rows.map(function (r) {
+        return "<tr><td>" + r[0] + '</td><td class="pts">' +
+          r[1] + "</td></tr>";
+      }).join("") + "</tbody></table>";
+  }
+  var body = '<div class="points-body">' +
+    "<p>Every player earns <strong>points</strong> in every " +
+    "finished match for batting, bowling and fielding. Points " +
+    "add up over the career, and the leaderboard ranks players " +
+    "by them — overall, and separately for batting, bowling " +
+    "and fielding on each player card.</p>" +
+    "<h3>🏏 Batting (per innings)</h3>" +
+    table([
+      ["Each run", "+1"],
+      ["Each four (boundary bonus)", "+1"],
+      ["Each six (boundary bonus)", "+2"],
+      ["Reaching 25 runs", "+5"],
+      ["Reaching 50 runs", "+10"],
+      ["Duck — out for 0", "−2"],
+    ]) +
+    "<p>Milestones don't stack: a fifty earns the +10 only, " +
+    "not +5 and +10. Not out on 0 is not a duck. Playing for " +
+    "both sides? Each innings scores on its own.</p>" +
+    "<h3>🎯 Bowling (per match)</h3>" +
+    table([
+      ["Each wicket", "+25"],
+      ["Each maiden over", "+8"],
+      ["3 wickets in the match", "+10"],
+      ["5 wickets in the match", "+20"],
+      ["Each wide", "−1"],
+      ["Each no-ball", "−1"],
+      ["Economy ≤ 4.00 runs/over (2+ overs bowled)", "+8"],
+      ["Economy ≤ 6.00 runs/over (2+ overs bowled)", "+4"],
+    ]) +
+    "<p>Haul bonuses don't stack: 5 wickets earns the +20 " +
+    "only. The economy bonus needs at least 2 overs (12 balls) " +
+    "bowled, and there's no penalty tier above 6.00 — you just " +
+    "don't get the bonus. Spells for both sides combine.</p>" +
+    "<h3>🧤 Fielding &amp; 🏆 Man of the Match</h3>" +
+    table([
+      ["Catch", "+8"],
+      ["Run-out", "+8"],
+      ["Stumping", "+12"],
+      ["Man of the Match", "+15"],
+    ]) +
+    "<p>The Man of the Match bonus counts in the overall " +
+    "total, shown as its own 🏆 component — it isn't part of " +
+    "the batting, bowling or fielding subtotals.</p>" +
+    "<h3>Worked example</h3>" +
+    '<div class="points-example">' +
+    "<p>🏏 20 runs with 2 fours and 1 six: " +
+    "20 + 2 + 2 = <strong>24 pts</strong></p>" +
+    "<p>🎯 2 wickets, 1 maiden, 2 wides: " +
+    "50 + 8 − 2 = <strong>56 pts</strong></p>" +
+    "<p>🧤 1 catch = <strong>8 pts</strong></p>" +
+    "<p>Total for the match: <strong>88 pts</strong> " +
+    "(103 if also Man of the Match).</p></div>" +
+    "<h3>Ranks, pts/match &amp; past matches</h3>" +
+    "<ul>" +
+    "<li><strong>Total points</strong> is batting + bowling + " +
+    "fielding + Man of the Match bonus, summed over every " +
+    "finished match.</li>" +
+    "<li><strong>Pts/match</strong> is total points ÷ matches " +
+    "played, so someone who plays fewer games still compares " +
+    "fairly.</li>" +
+    "<li><strong>Tied players share a rank</strong> (two " +
+    "players on the same points are both, say, #3, and the " +
+    "next rank is #5). The rank number always follows the " +
+    "sort chip you've picked.</li>" +
+    "<li><strong>Yet-to-play players are unranked</strong> and " +
+    "sit at the bottom of the leaderboard until their first " +
+    "finished match.</li>" +
+    "<li>Points are <strong>recomputed from the finished " +
+    "match archives</strong>, so matches played before points " +
+    "existed already count, and renaming or merging a player " +
+    "keeps their points with them. A match only counts once " +
+    "it has finished.</li>" +
+    "</ul>" +
+    "<h3>Where does this system come from?</h3>" +
+    "<p>This is a <strong>fantasy-cricket style points " +
+    "system</strong>, adapted and simplified from the " +
+    "published <strong>Dream11 fantasy cricket points system " +
+    "(T20)</strong>, tuned for our short fun games. It is " +
+    "<strong>not an official ICC ranking</strong>.</p>" +
+    "<p>Our wicket = 25, four bonus +1, six bonus +2, " +
+    "catch 8 and stumping 12 follow the classic Dream11 T20 " +
+    "values. We dropped captain multipliers, playing-XI " +
+    "points, dot-ball and strike-rate points, and added " +
+    "Man of the Match +15 and wide/no-ball −1, to keep it " +
+    "simple and fair for 10–16 over games.</p>" +
+    '<p>Source: <a href="https://www.dream11.com/games/point-system" ' +
+    'target="_blank" rel="noopener noreferrer">Dream11 ' +
+    "fantasy cricket point system</a> (opens in a new tab).</p>" +
+    "</div>" +
+    '<button type="button" class="btn btn-accent btn-block" ' +
+    'data-act="sheet-close" ' +
+    'style="margin-top:20px;padding:14px;font-size:17px">' +
+    "Close</button>";
+  return sheetShell("How points work", body);
 }
 
 /* ---------------------------------------------------------- timing
@@ -5946,7 +6121,7 @@ var ui = {
   playerDetailId: "",     // Fun Cricket player detail (id or name:…)
   playersAdminOpen: false, // Players screen Admin tile shown (v2.95:
                           // hidden behind the topbar 🔐 icon)
-  playersSort: "runs",
+  playersSort: "points",
   playerSearch: "",
   newPlayerName: "",     // legacy single-name admin add (unused)
   newPlayerFirst: "",
@@ -6135,7 +6310,7 @@ function snapshotUi() {
     shot: sheetFieldsOrNull(ui.shot),
     analysis: sheetFieldsOrNull(ui.analysis),
     playerDetailId: ui.playerDetailId || "",
-    playersSort: ui.playersSort || "runs",
+    playersSort: ui.playersSort || "points",
     playersClaim: sheetFieldsOrNull(ui.playersClaim),
     claimQueue: Array.isArray(ui.claimQueue)
       ? cloneState(ui.claimQueue) : [],
@@ -6149,8 +6324,11 @@ function restoreUiSnapshot(snap) {
     .indexOf(snap.view) !== -1 ? snap.view : "home";
   ui.playerDetailId = typeof snap.playerDetailId === "string"
     ? snap.playerDetailId : "";
-  ui.playersSort = typeof snap.playersSort === "string"
-    ? snap.playersSort : "runs";
+  ui.playersSort = typeof snap.playersSort === "string" &&
+      CAREER_SORTS.some(function (s) {
+        return s[0] === snap.playersSort;
+      })
+    ? snap.playersSort : "points";
   ui.playersClaim = sheetFieldsOrNull(snap.playersClaim);
   ui.claimQueue = (Array.isArray(snap.claimQueue)
     ? snap.claimQueue : []).filter(function (item) {
@@ -11933,6 +12111,10 @@ function emptyCareer(name, player) {
     bowlWides: 0, bowlNoBalls: 0,
     bestWickets: -1, bestRuns: 0,
     catches: 0, runOuts: 0, stumpings: 0,
+    /* Fantasy-style points (v2.96), summed per finished match
+       by matchPoints() below; motmPts is the +15 Man of the
+       Match bonus kept apart from the three disciplines. */
+    batPts: 0, bowlPts: 0, fieldPts: 0, motmPts: 0,
     history: [],
   };
 }
@@ -11949,6 +12131,109 @@ function careerAverages(c) {
       ? c.hs + (c.hsNotOut ? "*" : "") : "—",
   };
 }
+/** Fantasy-style points for one player in one finished match
+    (v2.96), from the consolidated archive entry aggregateCareer
+    builds — so name variants, merges/renames and both-sides
+    players (one match, per-innings splits kept) all score
+    exactly once. The formula, documented in the portal's
+    "How points work" sheet (pointsInfoSheetHtml):
+    - Batting, per innings: 1 pt/run, +1 per four, +2 per six,
+      milestone +5 at 25 / +10 at 50 (highest only, never
+      stacked), -2 for a duck (out for 0; not-out 0 is safe).
+    - Bowling, combined spells: 25 pts/wicket, +8 per maiden,
+      haul +10 for 3 wickets / +20 for 5 (highest only),
+      -1 per wide, -1 per no-ball, economy bonus at 2+ overs
+      bowled (12+ balls): <= 4.00 RPO +8, <= 6.00 +4.
+    - Fielding: catch 8, run-out 8, stumping 12.
+    - Man of the Match: +15, its own component.
+    Adapted and simplified from the published Dream11 fantasy
+    cricket points system (T20) — see the sheet for the source
+    and what was dropped/added. Not an official ICC ranking. */
+function matchPoints(entry, isMotm) {
+  var bat = 0;
+  var innings = (entry.battingInnings &&
+      entry.battingInnings.length)
+    ? entry.battingInnings
+    : (entry.batting ? [entry.batting] : []);
+  innings.forEach(function (b) {
+    var runs = b.runs || 0;
+    bat += runs + (b.fours || 0) + (b.sixes || 0) * 2;
+    if (runs >= 50) bat += 10;
+    else if (runs >= 25) bat += 5;
+    if (b.out && runs === 0) bat -= 2;
+  });
+  var bowl = 0;
+  var w = entry.bowling;
+  if (w) {
+    var wickets = w.wickets || 0;
+    bowl += wickets * 25 + (w.maidens || 0) * 8 -
+      (w.wides || 0) - (w.noBalls || 0);
+    if (wickets >= 5) bowl += 20;
+    else if (wickets >= 3) bowl += 10;
+    if ((w.balls || 0) >= 12) {
+      var econ = (w.runs || 0) / w.balls * 6;
+      if (econ <= 4) bowl += 8;
+      else if (econ <= 6) bowl += 4;
+    }
+  }
+  var f = entry.fielding || {};
+  var field = (f.catches || 0) * 8 + (f.runOuts || 0) * 8 +
+    (f.stumpings || 0) * 12;
+  var motm = isMotm ? 15 : 0;
+  return { bat: bat, bowl: bowl, field: field, motm: motm,
+    total: bat + bowl + field + motm };
+}
+/** A career record's points: the three disciplines, the MOTM
+    bonus, the overall total and points per match (null until
+    the player has played a finished match). */
+function careerPoints(c) {
+  var total = c.batPts + c.bowlPts + c.fieldPts + c.motmPts;
+  return {
+    bat: c.batPts, bowl: c.bowlPts, field: c.fieldPts,
+    motm: c.motmPts, total: total,
+    perMatch: c.matches > 0 ? total / c.matches : null,
+  };
+}
+/** Competition ranks ("1224" — tied players share a rank) for
+    the given value, among players who have played. Yet-to-play
+    players are unranked: no entry in the returned map. */
+function ranksByValue(career, valueOf) {
+  var played = career.filter(function (c) {
+    return c.matches > 0;
+  }).sort(function (a, b) {
+    return valueOf(b) - valueOf(a);
+  });
+  var ranks = {}, rank = 0, prev = null;
+  played.forEach(function (c, i) {
+    var v = valueOf(c);
+    if (prev === null || v !== prev) { rank = i + 1; prev = v; }
+    ranks[c.key] = rank;
+  });
+  return ranks;
+}
+/** Overall + per-discipline points ranks for every player who
+    has played, keyed by career key (player card badges). */
+function careerPointsRanks(career) {
+  var overall = ranksByValue(career, function (c) {
+    return careerPoints(c).total;
+  });
+  var batting = ranksByValue(career, function (c) {
+    return c.batPts;
+  });
+  var bowling = ranksByValue(career, function (c) {
+    return c.bowlPts;
+  });
+  var fielding = ranksByValue(career, function (c) {
+    return c.fieldPts;
+  });
+  var out = {};
+  Object.keys(overall).forEach(function (key) {
+    out[key] = { overall: overall[key], batting: batting[key],
+      bowling: bowling[key], fielding: fielding[key] };
+  });
+  return out;
+}
+
 /** Career stats for every registered player (plus anyone in an
     archive who isn't registered yet), from finished archives. */
 function aggregateCareer() {
@@ -12116,7 +12401,17 @@ function aggregateCareer() {
       c.catches += f.catches || 0;
       c.runOuts += f.runOuts || 0;
       c.stumpings += f.stumpings || 0;
-      c.history.push({ archive: archive, entry: entry });
+      /* Points for this match (v2.96), from the same
+         consolidated entry, so past matches count immediately
+         and merges/renames keep the points with the player. */
+      var mp = matchPoints(entry,
+        !!(motmKey && motmKey === resolved.key));
+      c.batPts += mp.bat;
+      c.bowlPts += mp.bowl;
+      c.fieldPts += mp.field;
+      c.motmPts += mp.motm;
+      c.history.push({ archive: archive, entry: entry,
+        points: mp });
     });
   });
   return Object.keys(map).map(function (k) { return map[k]; });
@@ -12447,7 +12742,15 @@ function setPlayerStyle(id, field, value) {
   flushSyncQueue();
 }
 
+/* Leaderboard sorts (v2.96): Points first and the default on
+   entering Player stats; the discipline points and pts/match
+   follow, then the classic career sorts. The rank circle on
+   each row always reflects the current sort metric. */
 var CAREER_SORTS = [
+  ["points", "\u2B50 Points"], ["batPts", "\uD83C\uDFCF Batting pts"],
+  ["bowlPts", "\uD83C\uDFAF Bowling pts"],
+  ["fieldPts", "\uD83E\uDDE4 Fielding pts"],
+  ["ptsPerMatch", "Pts/match"],
   ["runs", "Most runs"], ["wickets", "Most wickets"],
   ["matches", "Matches"], ["average", "Batting avg"],
   ["strikeRate", "Strike rate"], ["economy", "Economy"],
@@ -12457,21 +12760,37 @@ var CAREER_SORTS = [
 function careerSortValue(c, sort) {
   var avg = careerAverages(c);
   switch (sort) {
+    case "batPts": return c.batPts;
+    case "bowlPts": return c.bowlPts;
+    case "fieldPts": return c.fieldPts;
+    case "ptsPerMatch": {
+      var per = careerPoints(c).perMatch;
+      return per == null ? -1e9 : per;
+    }
+    case "runs": return c.runs;
     case "wickets": return c.wickets;
     case "matches": return c.matches;
     case "average": return avg.average == null ? -1 : avg.average;
     case "strikeRate":
       return avg.strikeRate == null ? -1 : avg.strikeRate;
     case "economy":
-      return avg.economy == null ? 1e9 : -avg.economy;
+      /* Never bowled sinks below every real economy (the old
+         +1e9 floated non-bowlers to the top of this sort). */
+      return avg.economy == null ? -1e9 : -avg.economy;
     case "catches": return c.catches + c.stumpings;
     case "motm": return c.motm;
     case "wins": return c.wins;
-    default: return c.runs;
+    default: return careerPoints(c).total; // "points"
   }
 }
 function sortedCareer(sort) {
   return aggregateCareer().sort(function (a, b) {
+    /* Yet-to-play players are unranked and always sit at the
+       bottom, whatever the sort (v2.96) — a 0-point newcomer
+       never outranks someone whose duck/wides took them
+       negative, and the rank numbers skip them. */
+    var aPlayed = a.matches > 0, bPlayed = b.matches > 0;
+    if (aPlayed !== bPlayed) return aPlayed ? -1 : 1;
     var diff = careerSortValue(b, sort) - careerSortValue(a, sort);
     if (diff) return diff;
     if (b.matches !== a.matches) return b.matches - a.matches;
@@ -12671,7 +12990,7 @@ function buildPlayerCardCanvas(c) {
   });
   var heroY = 536;
   var blockH = nameLines.length * nameSize * 1.12 +
-    (nick ? 60 : 0) + 54;
+    (nick ? 60 : 0) + 54 + 48; // + points line (v2.96)
   var y = cardY + 44 +
     Math.max(0, (heroY - 36 - cardY - 44 - blockH) / 2);
   ctx.textAlign = "center";
@@ -12692,6 +13011,27 @@ function buildPlayerCardCanvas(c) {
   ctx.font = "600 34px " + FONT;
   ctx.fillText((styles || "Fun Cricket player") + "  ·  " +
     c.wins + (c.wins === 1 ? " win" : " wins"), W / 2, y - 8);
+  /* Points + overall rank (v2.96), one centred line shrunk to
+     fit the card width; yet-to-play players are unranked. */
+  var cardPts = careerPoints(c);
+  var cardRank = careerPointsRanks(aggregateCareer())[c.key];
+  var ptsLine = c.matches > 0 && cardRank
+    ? "⭐ Overall #" + cardRank.overall + "  ·  " +
+      cardPts.total + " pts  ·  " +
+      cardPts.perMatch.toFixed(1) + "/match  ·  🏏 " +
+      cardPts.bat + "  ·  🎯 " + cardPts.bowl + "  ·  🧤 " +
+      cardPts.field +
+      (cardPts.motm ? "  ·  🏆 " + cardPts.motm : "")
+    : "⭐ Yet to play — unranked";
+  y += 48;
+  ctx.fillStyle = "#0a5fd0";
+  var ptsSize = 36;
+  ctx.font = "800 " + ptsSize + "px " + FONT;
+  while (ptsSize > 22 && ctx.measureText(ptsLine).width > CW) {
+    ptsSize -= 2;
+    ctx.font = "800 " + ptsSize + "px " + FONT;
+  }
+  ctx.fillText(ptsLine, W / 2, y - 8);
   /* Stat tiles: pale blue, value over caption, as on screen. */
   var stats = playerCardStats(c);
   function tile(x, tileY, w, h, label, value, valueSize) {
@@ -12833,7 +13173,15 @@ function sharePlayerCard(c) {
 
 function playersListHtml() {
   var query = playerKey(ui.playerSearch || "");
-  var rows = sortedCareer(ui.playersSort || "runs").filter(
+  var sort = ui.playersSort || "points";
+  var all = sortedCareer(sort);
+  /* Rank numbers reflect the current sort metric across the
+     whole pool (search filtering never renumbers anyone);
+     tied players share a rank, yet-to-play stays unranked. */
+  var ranks = ranksByValue(all, function (c) {
+    return careerSortValue(c, sort);
+  });
+  var rows = all.filter(
     function (c) {
       if (!query) return true;
       var nick = c.player ? playerKey(c.player.nickname || "") : "";
@@ -12852,20 +13200,41 @@ function playersListHtml() {
           "every name entered while scoring joins the pool.") +
       "</p>";
   }
-  return '<ol class="player-list">' + rows.map(function (c, i) {
+  return '<ol class="player-list">' + rows.map(function (c) {
     var nick = c.player && c.player.nickname &&
       playerKey(c.player.nickname) !== playerKey(c.name)
       ? ' <span class="dim">“' + esc(c.player.nickname) +
         "”</span>" : "";
+    var rank = ranks[c.key];
+    var pts = careerPoints(c);
+    /* Points line (v2.96): total prominent, then pts/match and
+       the discipline breakdown; MOTM bonus shown only when
+       earned. Yet-to-play players get no points line — their
+       career line already says so, and they stay unranked. */
+    var pointsLine = c.matches > 0
+      ? '<span class="player-points tnum">' +
+        '<span class="pts-total">⭐ ' + pts.total +
+        " pts</span> · " + pts.perMatch.toFixed(1) +
+        '/match <span class="pts-break">🏏 ' + pts.bat +
+        " · 🎯 " + pts.bowl + " · 🧤 " +
+        pts.field +
+        (pts.motm ? " · 🏆 " + pts.motm : "") +
+        "</span></span>"
+      : "";
     return '<li class="player-row-wrap">' +
       '<button type="button" class="player-row" ' +
       'data-act="player-open" data-id="' + esc(c.key) +
       '" data-name="' + esc(c.name) + '">' +
-      '<span class="player-rank tnum">' + (i + 1) + "</span>" +
+      '<span class="player-rank tnum' +
+      (rank ? (rank <= 3 ? " r" + rank : "") : " unranked") +
+      '" aria-label="' +
+      (rank ? "Rank " + rank : "Yet to play, unranked") + '">' +
+      (rank ? "#" + rank : "—") + "</span>" +
       '<span class="player-main"><span class="player-name">' +
       esc(c.name) + nick +
       (c.player ? "" : ' <span class="status-pill">not registered</span>') +
-      '</span><span class="player-line tnum">' +
+      "</span>" + pointsLine +
+      '<span class="player-line tnum">' +
       esc(careerLine(c)) + "</span>" +
       '<span class="player-line dim tnum">' + c.matches +
       " match" + (c.matches === 1 ? "" : "es") + " · " + c.wins +
@@ -12887,6 +13256,8 @@ function homePlayersCardHtml() {
   var topBat = career.filter(function (c) { return c.runs > 0; })[0];
   var topBowl = sortedCareer("wickets")
     .filter(function (c) { return c.wickets > 0; })[0];
+  var topPts = sortedCareer("points")
+    .filter(function (c) { return c.matches > 0; })[0];
   var h = '<section class="card players-card" style="margin-top:16px;' +
     'padding-top:14px;padding-bottom:16px">' +
     '<h2 style="font-size:18px">👥 Fun Cricket players</h2>' +
@@ -12897,6 +13268,11 @@ function homePlayersCardHtml() {
     " in the career stats. No fixed teams — players are divided " +
     "each game as their names are entered while scoring, and a " +
     "new name joins the pool automatically.</p>";
+  if (topPts) {
+    h += '<p class="small tnum" style="font-weight:700;margin:8px 0 0">' +
+      "⭐ Most points: " + esc(topPts.name) + " (" +
+      careerPoints(topPts).total + " pts)</p>";
+  }
   if (topBat || topBowl) {
     h += '<p class="small tnum" style="font-weight:700;margin:8px 0 0">' +
       (topBat ? "🏏 Most runs: " + esc(topBat.name) + " (" +
@@ -13051,9 +13427,11 @@ function focusRenameBox() {
     }
   }, 60);
 }
-function playerDetailHtml(c) {
+function playerDetailHtml(c, ranks) {
   var avg = careerAverages(c);
   var p = c.player;
+  var pts = careerPoints(c);
+  var myRanks = ranks ? ranks[c.key] : null;
   var h = '<div class="topbar">' +
     '<button type="button" class="icon-btn" data-act="player-back" ' +
     'aria-label="Back to all players">←</button>' +
@@ -13112,12 +13490,41 @@ function playerDetailHtml(c) {
       '<h2 class="stat-section-head">' + esc(title) + "</h2>" +
       statTilesHtml(tiles) + "</div>";
   }
+  /* Rank badges (v2.96): overall + per-discipline points
+     ranks; yet-to-play players are unranked. The ℹ️ link opens
+     the same How points work sheet as the footer / leaderboard. */
+  var rankBadges = c.matches > 0 && myRanks
+    ? '<div class="rank-badges">' +
+      '<span class="rank-badge overall">⭐ Overall #' +
+      myRanks.overall + " · " + pts.total + " pts</span>" +
+      '<span class="rank-badge">🏏 Batting #' +
+      myRanks.batting + "</span>" +
+      '<span class="rank-badge">🎯 Bowling #' +
+      myRanks.bowling + "</span>" +
+      '<span class="rank-badge">🧤 Fielding #' +
+      myRanks.fielding + "</span></div>"
+    : '<div class="rank-badges">' +
+      '<span class="rank-badge">⭐ Yet to play — unranked</span>' +
+      "</div>";
+  rankBadges += '<p class="points-info-line">' +
+    '<button type="button" class="text-btn" ' +
+    'data-act="open-points-info" aria-haspopup="dialog">' +
+    "ℹ️ How points work</button></p>";
   h += '<section class="card" style="margin-top:14px;padding-top:16px;' +
-    'padding-bottom:16px">' + playerHead +
+    'padding-bottom:16px">' + playerHead + rankBadges +
     '<div style="margin-top:14px">' + statTilesHtml([
       ["Matches", c.matches], ["Won", c.wins],
       ["🏆 MOTM", c.motm],
     ]) + "</div>" +
+    statSectionHtml("⭐ Points", [
+      ["Total points", pts.total],
+      ["Pts / match",
+        pts.perMatch == null ? "—" : pts.perMatch.toFixed(1)],
+      ["🏏 Batting pts", pts.bat],
+      ["🎯 Bowling pts", pts.bowl],
+      ["🧤 Fielding pts", pts.field],
+      ["🏆 MOTM pts", pts.motm],
+    ]) +
     statSectionHtml("🏏 Batting", [
       ["Innings", c.innings], ["Runs", c.runs],
       ["Average", fmtStat(avg.average, 1)],
@@ -13198,6 +13605,11 @@ function playerDetailHtml(c) {
         (e.fielding.stumpings || 0);
       if (fielding) line.push("🧤 " + fielding + " catch" +
         (fielding === 1 ? "" : "es"));
+      /* Points earned in this match (v2.96), with the
+         discipline breakdown on the meta line below. */
+      var mp = item.points || matchPoints(e,
+        !!(a.motm && resolveArchivePlayer(a.motm).key === c.key));
+      line.push("⭐ " + mp.total + " pts");
       var isMotm = a.motm &&
         resolveArchivePlayer(a.motm).key === c.key;
       var outcome = e.teams && e.teams.length > 1
@@ -13211,7 +13623,10 @@ function playerDetailHtml(c) {
         (isMotm ? '<span class="status-pill break">🏆 MOTM</span>' : "") +
         '</div><p class="saved-score tnum" style="font-size:16px">' +
         esc(line.join(" · ")) + "</p>" +
-        '<p class="saved-meta">' + esc(fmtArchiveDate(a)) +
+        '<p class="saved-meta tnum">🏏 ' + mp.bat +
+        " · 🎯 " + mp.bowl + " · 🧤 " + mp.field +
+        (mp.motm ? " · 🏆 " + mp.motm : "") + " pts · " +
+        esc(fmtArchiveDate(a)) +
         (a.result ? " · " + esc(a.result) : "") + "</p></li>";
     }).join("") + "</ul>";
   }
@@ -13441,8 +13856,8 @@ function playersHtml() {
       if (c.key === ui.playerDetailId) found = c;
     });
     if (found) {
-      h += playerDetailHtml(found) + appVersionFooterHtml() +
-        "</main>";
+      h += playerDetailHtml(found, careerPointsRanks(career)) +
+        appVersionFooterHtml() + "</main>";
       return h;
     }
     ui.playerDetailId = "";
@@ -13555,14 +13970,19 @@ function playersHtml() {
   }
   }
   h += '<section class="card" style="margin-top:14px;padding-top:14px;' +
-    'padding-bottom:8px"><h2 style="font-size:17px">' +
-    "Career leaderboard</h2>" +
+    'padding-bottom:8px"><div class="leaderboard-head">' +
+    '<h2 style="font-size:17px">Career leaderboard</h2>' +
+    '<button type="button" class="points-info-btn" ' +
+    'data-act="open-points-info" aria-haspopup="dialog" ' +
+    'aria-label="How points work" title="How points work">' +
+    "ℹ️</button></div>" +
     '<div class="chips" role="group" aria-label="Sort leaderboard">' +
     CAREER_SORTS.map(function (s) {
       return '<button type="button" class="chip' +
-        (ui.playersSort === s[0] ? " on" : "") +
+        ((ui.playersSort || "points") === s[0] ? " on" : "") +
         '" data-act="players-sort" data-value="' + s[0] +
-        '" aria-pressed="' + (ui.playersSort === s[0]) + '">' +
+        '" aria-pressed="' +
+        ((ui.playersSort || "points") === s[0]) + '">' +
         s[1] + "</button>";
     }).join("") + "</div>" +
     '<input type="search" class="text-input" id="px-s1" ' +
@@ -20921,6 +21341,7 @@ function sheetHtml() {
     case "install": return installSheetHtml();
     case "menu": return menuDrawerHtml();
     case "privacy": return privacySheetHtml();
+    case "points": return pointsInfoSheetHtml();
     case "shot": return shotSheetHtml();
     case "history": return historySheetHtml();
     default: return "";
@@ -21922,7 +22343,8 @@ document.addEventListener("keydown", function (e) {
      install guide) — never a scoring sheet like next-bowler. */
   if (e.key === "Escape" &&
       (ui.sheet.kind === "privacy" || ui.sheet.kind === "install" ||
-       ui.sheet.kind === "menu" || ui.sheet.kind === "swap" ||
+       ui.sheet.kind === "points" || ui.sheet.kind === "menu" ||
+       ui.sheet.kind === "swap" ||
        ui.sheet.kind === "deleteMatch")) {
     ui.sheet = { kind: "none" }; render(); return;
   }
@@ -22104,6 +22526,15 @@ document.addEventListener("click", function (e) {
       ui.sheet = { kind: "privacy" };
       render();
       break;
+    /* How points work (v2.96): footer "Points info" hyperlink,
+       ℹ️ beside the Career leaderboard and the player-card
+       link all open the same documentation sheet; ✕, backdrop,
+       Close and Escape dismiss it via sheet-close / the key
+       handler, leaving leaderboard scroll/search untouched. */
+    case "open-points-info":
+      ui.sheet = { kind: "points" };
+      render();
+      break;
     /* home */
     case "install-app":
       /* Always open the instructions sheet — it carries both the
@@ -22199,6 +22630,7 @@ document.addEventListener("click", function (e) {
       ui.sheet = { kind: "none" };
       ui.playerDetailId = "";
       ui.playersStatus = "";
+      ui.playersSort = "points"; // Points leaderboard first (v2.96)
       ui.playersAdminOpen = false; // Admin tile starts hidden (v2.95)
       ensureRegisterShortUrl();
       loadPlayerBackend();
