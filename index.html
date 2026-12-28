@@ -1250,9 +1250,16 @@ td,th{overflow-wrap:anywhere}
   font-size:12px;color:var(--dim);margin-top:8px}
 .legend .dot{display:inline-block;width:11px;height:11px;border-radius:999px;
   margin-right:5px;vertical-align:-1px;border:1px solid var(--border)}
-.filter-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.filter-chip{border-radius:999px;background:var(--surface-2);padding:8px 13px;
-  font-weight:700;font-size:13px;min-height:44px}
+/* One scrollable row, never wrapping (v3.03): the batsman /
+   bowler name filters wrapped into many rows on a phone. */
+.filter-row{display:flex;flex-wrap:nowrap;position:relative;gap:6px;
+  margin-top:8px;padding:2px 2px 4px;overflow-x:auto;
+  overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;
+  scrollbar-width:none}
+.filter-row::-webkit-scrollbar{display:none}
+.filter-chip{border-radius:999px;background:var(--surface-2);padding:6px 11px;
+  font-weight:700;font-size:13px;min-height:38px;flex:0 0 auto;
+  white-space:nowrap}
 .filter-chip.on{background:var(--accent);color:var(--on-accent)}
 .filter-cap{font-size:12px;font-weight:800;letter-spacing:.05em;color:var(--dim);margin:14px 0 0}
 .zone-list{list-style:none;margin:8px 0 0;padding:0;font-size:14px}
@@ -1544,6 +1551,34 @@ html.kb-open .out-line{margin-top:6px;font-size:14px}
 .chip .disc-ico{vertical-align:-.28em}
 .leaderboard-head{display:flex;align-items:center;gap:6px}
 .leaderboard-head h2{margin:0}
+/* Leaderboard sort categories (v3.03): all fourteen in ONE
+   horizontally scrollable row of compact chips instead of
+   wrapping into ~6 rows that pushed the players far down a
+   phone screen. The row bleeds to the card edges (negative
+   margins cancel the card padding, matching inner padding
+   keeps the first/last chip inset) so the swipe area is the
+   full card width; edge fades hint there is more to scroll
+   (JS toggles .can-scroll-left/right as the row moves, and
+   scrolls the active chip into view on load/selection —
+   see ensureActiveChipVisible). Search sits right below. */
+.sort-chips-wrap{position:relative;margin:0 -16px}
+.sort-chips-wrap::before,.sort-chips-wrap::after{content:"";
+  position:absolute;top:0;bottom:0;width:30px;z-index:1;
+  pointer-events:none;opacity:0;transition:opacity .18s ease}
+.sort-chips-wrap::before{left:0;
+  background:linear-gradient(to right,var(--surface),transparent)}
+.sort-chips-wrap::after{right:0;
+  background:linear-gradient(to left,var(--surface),transparent)}
+.sort-chips-wrap.can-scroll-left::before{opacity:1}
+.sort-chips-wrap.can-scroll-right::after{opacity:1}
+.sort-chips{display:flex;flex-wrap:nowrap;position:relative;
+  gap:6px;margin-top:8px;padding:4px 16px;overflow-x:auto;
+  overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;
+  scrollbar-width:none}
+.sort-chips::-webkit-scrollbar{display:none}
+.sort-chips .chip{flex:0 0 auto;white-space:nowrap;
+  overflow-wrap:normal;padding:7px 11px;font-size:13px;
+  min-height:38px}
 .points-info-btn{flex-shrink:0;width:44px;height:44px;min-height:44px;
   border-radius:999px;background:var(--surface-2);color:var(--text);
   display:flex;align-items:center;justify-content:center;
@@ -1551,11 +1586,17 @@ html.kb-open .out-line{margin-top:6px;font-size:14px}
 .points-info-btn:active{filter:brightness(.94)}
 /* Rank badges on the player card (v2.96): overall + per-
    discipline ranks as wrapping pills under the name. */
-.rank-badges{display:flex;flex-wrap:wrap;justify-content:center;
-  gap:6px;margin-top:10px}
+.rank-badges{display:flex;flex-wrap:nowrap;overflow-x:auto;
+  gap:6px;margin-top:10px;padding:2px 2px 4px;scrollbar-width:none;
+  overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.rank-badges::-webkit-scrollbar{display:none}
+/* Auto margins centre the badges when they fit and compute to
+   zero when they overflow into the scroll row (v3.03). */
+.rank-badges .rank-badge:first-child{margin-left:auto}
+.rank-badges .rank-badge:last-child{margin-right:auto}
 .rank-badge{background:var(--surface-2);border:1px solid var(--border);
-  border-radius:999px;padding:6px 11px;font-size:13px;font-weight:800;
-  white-space:nowrap}
+  border-radius:999px;padding:5px 10px;font-size:12.5px;font-weight:800;
+  white-space:nowrap;flex:0 0 auto}
 .rank-badge.overall{background:var(--accent);border-color:var(--accent);
   color:#ffffff;-webkit-text-fill-color:#ffffff}
 .points-info-line{text-align:center;margin:2px 0 0}
@@ -2057,7 +2098,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v3.02";
+var APP_VERSION = "v3.03";
 var APP_VERSION_DATE = "Dec 28, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -14342,6 +14383,42 @@ function scrollPlayersAdminCardIntoView() {
     } catch (e) { card.scrollIntoView(); }
   }, 60);
 }
+/* Single-row chip strips (v3.03): the leaderboard sort
+   categories and the analysis filter rows scroll sideways in
+   one compact row instead of wrapping. After every render the
+   active chip is brought fully into view within its row —
+   centred when it was off-screen (entering Player stats with
+   a saved sort, or tapping a half-cut chip at the edge),
+   left exactly where it is when already fully visible, so a
+   row the scorer scrolled by hand never jumps. Only the row
+   scrolls (scrollLeft by hand), never the page. */
+function ensureActiveChipVisible(row) {
+  if (!row) return;
+  var on = row.querySelector(".on");
+  if (!on) return;
+  var left = on.offsetLeft;
+  var right = left + on.offsetWidth;
+  if (left >= row.scrollLeft + 4 &&
+      right <= row.scrollLeft + row.clientWidth - 4) return;
+  row.scrollLeft = Math.max(0,
+    left - (row.clientWidth - on.offsetWidth) / 2);
+}
+/* Edge fades on the leaderboard row hint at more categories
+   off-screen: right fade while there is more to the right,
+   left fade once scrolled away from the start. */
+function syncSortChipsFade(row) {
+  if (!row || !row.parentNode) return;
+  var wrap = row.parentNode;
+  wrap.classList.toggle("can-scroll-left", row.scrollLeft > 4);
+  wrap.classList.toggle("can-scroll-right",
+    row.scrollLeft < row.scrollWidth - row.clientWidth - 4);
+}
+document.addEventListener("scroll", function (e) {
+  var t = e.target;
+  if (t && t.classList && t.classList.contains("sort-chips")) {
+    syncSortChipsFade(t);
+  }
+}, true);
 function playersHtml() {
   var h = '<main class="wrap players-wrap">';
   if (ui.playerDetailId) {
@@ -14471,7 +14548,9 @@ function playersHtml() {
     'data-act="open-points-info" aria-haspopup="dialog" ' +
     'aria-label="How points work" title="How points work">' +
     "ℹ️</button></div>" +
-    '<div class="chips" role="group" aria-label="Sort leaderboard">' +
+    '<div class="sort-chips-wrap">' +
+    '<div class="sort-chips" role="group" ' +
+    'aria-label="Sort leaderboard">' +
     CAREER_SORTS.map(function (s) {
       return '<button type="button" class="chip' +
         ((ui.playersSort || "points") === s[0] ? " on" : "") +
@@ -14479,14 +14558,14 @@ function playersHtml() {
         '" aria-pressed="' +
         ((ui.playersSort || "points") === s[0]) + '">' +
         s[1] + "</button>";
-    }).join("") + "</div>" +
+    }).join("") + "</div></div>" +
     '<input type="search" class="text-input" id="px-s1" ' +
     'name="csk-x-s1" data-field="playerSearch" value="' +
     esc(ui.playerSearch) + '" placeholder="Search players" ' +
     'autocomplete="off" autocorrect="off" autocapitalize="none" ' +
     'spellcheck="false" data-lpignore="true" data-1p-ignore="true" ' +
     'data-bwignore="true" data-form-type="other" ' +
-    'aria-label="Search players" style="margin-top:12px">' +
+    'aria-label="Search players" style="margin-top:8px">' +
     '<div data-players-list>' + playersListHtml() + "</div>" +
     '<p class="small dim">Tap a player for full career stats ' +
     "and match history." +
@@ -22205,6 +22284,19 @@ function render() {
     ? wkEl.scrollTop : 0;
   var sideEl = document.querySelector(".pane-side");
   var sideScroll = wantTop ? 0 : (sideEl ? sideEl.scrollTop : 0);
+  /* Single-row chip strips (v3.03): keep each row's sideways
+     scroll across a same-screen re-render (a sync poll must
+     not snap the categories back to the start); entering the
+     screen fresh starts at 0 and the active chip is scrolled
+     into view below. */
+  var sortRowEl = document.querySelector(".sort-chips");
+  var sortRowScroll = sameScreen && sortRowEl
+    ? sortRowEl.scrollLeft : 0;
+  var filterRowScrolls = sameScreen
+    ? Array.prototype.map.call(
+        document.querySelectorAll(".filter-row"),
+        function (r) { return r.scrollLeft; })
+    : [];
   /* Admin gate freshness: whenever the gate is on screen
      (Players, delete-match sheet, finished match) and the
      admins tab hasn't been read in the last 30 seconds,
@@ -22247,6 +22339,18 @@ function render() {
     var nextWk = document.querySelector(".wk-scroll");
     if (nextWk) nextWk.scrollTop = wkScroll;
   }
+  var nextSortRow = document.querySelector(".sort-chips");
+  if (nextSortRow) {
+    if (sortRowScroll) nextSortRow.scrollLeft = sortRowScroll;
+    ensureActiveChipVisible(nextSortRow);
+    syncSortChipsFade(nextSortRow);
+  }
+  Array.prototype.forEach.call(
+    document.querySelectorAll(".filter-row"),
+    function (row, i) {
+      if (filterRowScrolls[i]) row.scrollLeft = filterRowScrolls[i];
+      ensureActiveChipVisible(row);
+    });
   /* Modal lock while a popup is actually on screen (v2.75):
      the page behind is inert (untappable, unfocusable, hidden
      from assistive tech) and body scroll is locked, while the
