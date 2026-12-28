@@ -1750,17 +1750,14 @@ html.kb-open .out-line{margin-top:6px;font-size:14px}
   border-radius:14px;background:var(--sky);color:#ffffff;
   font-size:26px;font-weight:900;line-height:1}
 .menu-btn:active{filter:brightness(.94)}
-/* Compact match rows (v3.06): ~3 lines per match at full width —
-   date + teams, result/score, MOTM. The \22EF delete button is a
-   small icon pinned top-right, never a full-height column. */
+/* Compact match rows (v3.06; options button removed v3.08):
+   ~3 lines per match at full width — date + teams,
+   result/score, MOTM. No match-options/delete button on the
+   row: tapping the row opens the scorecard, and deleting a
+   match lives only at the bottom of that scorecard (admin
+   PIN only), so the text uses the full row width. */
 .match-tiles{list-style:none;margin:10px 0 0;padding:0;
   display:flex;flex-direction:column;gap:8px}
-.match-tile-row{position:relative}
-.tile-menu-btn{position:absolute;top:6px;right:6px;z-index:1;
-  width:38px;height:38px;min-height:38px;border:none;
-  border-radius:10px;background:transparent;color:var(--dim);
-  font-size:20px;font-weight:900;line-height:1}
-.tile-menu-btn:active{filter:brightness(.94)}
 .match-tile{display:block;width:100%;text-align:left;
   border:1px solid var(--border);border-radius:14px;
   background:var(--surface-2);padding:9px 12px 10px;min-height:44px}
@@ -1771,7 +1768,7 @@ html.kb-open .out-line{margin-top:6px;font-size:14px}
 .tile-title{display:-webkit-box;-webkit-box-orient:vertical;
   -webkit-line-clamp:2;line-clamp:2;overflow:hidden;
   font-family:var(--font-display);font-size:16px;font-weight:800;
-  line-height:1.25;padding-right:36px;overflow-wrap:anywhere}
+  line-height:1.25;overflow-wrap:anywhere}
 .tile-title .status-pill{display:inline-block;vertical-align:2px;
   padding:1px 8px;font-size:11px;margin-right:2px}
 .tile-score{display:block;font-size:14.5px;font-weight:800;
@@ -1872,7 +1869,7 @@ body{background:linear-gradient(180deg,#f4f8fd 0,var(--bg) 220px)}
 .safari-cue .tool.hl .ring .share-glyph{color:#ffffff}
 .btn-accent,.chip.on,.preset.on,.opt-btn.on,.opt-wide.on,
 .filter-chip.on{background:var(--accent);color:#ffffff}
-.btn-ghost,.icon-btn,.brand-pill,.tile-menu-btn,.install-dismiss{
+.btn-ghost,.icon-btn,.brand-pill,.install-dismiss{
   background:var(--surface);border-color:var(--border);box-shadow:0 2px 10px rgba(10,62,120,.07)}
 .chip,.preset,.bowler-chip,.filter-chip,.match-tile,.stat-tile,
 .timing-summary .stat,.notice,.end-preview,.link-box,.delete-confirm{
@@ -2134,7 +2131,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v3.06";
+var APP_VERSION = "v3.08";
 var APP_VERSION_DATE = "Dec 28, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -16878,15 +16875,7 @@ function allMatchesHtml() {
         ? '<span class="tile-motm">\u{1F3C5} ' +
           esc(entry.motm) + "</span>"
         : "") +
-      "</button>" +
-      '<button type="button" class="tile-menu-btn" ' +
-      'data-act="delete-match" data-id="' + esc(entry.matchId) + '"' +
-      ' aria-label="Delete match ' +
-      esc((entry.teamA || "Team A") + " vs " +
-        (entry.teamB || "Team B")) +
-      (date ? ", " + esc(date) : "") +
-      ' \u2014 admin only" title="Delete match (admin only)">' +
-      "\u22EF</button></li>";
+      "</button></li>";
   });
   h += "</ul>";
   if (list.length > 5) {
@@ -17120,7 +17109,7 @@ function savedMatchesHtml() {
     '<h2 style="font-size:18px">Saved matches on this device (' + list.length + ')</h2>' +
     '<p class="small dim" style="margin:4px 0 0">Kept here until an admin deletes them — ' +
     'refresh, close the tab, or come back tomorrow and resume any match. ' +
-    'Deleting needs the shared admin PIN and removes the match for everyone.</p>' +
+    'To delete a match, open it and use Delete match at the bottom of its scorecard \u2014 admin PIN only, and it removes the match for everyone.</p>' +
     '<ul class="saved-list">';
   list.forEach(function (state) {
     var isActive = match && state.matchId === match.matchId;
@@ -17147,9 +17136,7 @@ function savedMatchesHtml() {
       '<button type="button" class="btn btn-ghost" data-act="copy-live" data-id="' +
       esc(state.matchId) + '">' +
       (ui.liveCopied && ui.liveCopiedId === state.matchId ? "Live link copied!" : "📡 Share live") +
-      '</button>' +
-      '<button type="button" class="btn btn-danger-ghost" data-act="delete-match" data-id="' +
-      esc(state.matchId) + '">Delete (admin)</button></div>';
+      '</button></div>';
     h += '</li>';
   });
   h += '</ul>' + liveStatusHtml() + '</section>';
@@ -17234,9 +17221,10 @@ function openSavedMatch(id) {
   maybeOpenBowlerSheet();
   render();
 }
-/* Delete match — admins only (admin PIN unlock). The \u22EF on
-   each All Fun Cricket tile, Delete in Saved matches, and the
-   match-screen button all open the same sheet: match details,
+/* Delete match — admins only (admin PIN unlock). Only the
+   button at the bottom of the match scorecard opens this
+   sheet (v3.08: no delete/options button on match list rows):
+   match details,
    PIN gate when locked, then a confirm naming date + teams +
    result. Deleting tombstones the directory + archive/index
    (career stats drop it, other phones sync the deletion and
