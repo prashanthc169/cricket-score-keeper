@@ -2150,9 +2150,13 @@ function oversText(legalBalls) {
   return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
 }
 
-/* App version — bump BOTH values on every release. Shown in the
-   home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v3.12";
+/* App version — bump BOTH values on every release, together with
+   version.json (data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjEzIiwKICAiZGF0ZSI6ICJEZWMgMjksIDIwMjYiCn0K here; published beside
+   index.html on GitHub Pages) and the service-worker CACHE.
+   Shown in the home + scoring footers, the PDF footer and the
+   live payload. The v3.13 always-latest gate compares this
+   running version against version.json before scoring starts. */
+var APP_VERSION = "v3.13";
 var APP_VERSION_DATE = "Dec 29, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -7039,6 +7043,8 @@ function update(next) {
       serverGate.matchId = next.matchId;
       serverGate.status = "passed";
       serverGate.passedForMatchId = next.matchId;
+      if (typeof versionGate !== "undefined")
+        versionGate.sessionScoringMatchId = next.matchId;
     }
   }
   var prevPhase = match && next.matchId === match.matchId
@@ -7062,6 +7068,14 @@ function update(next) {
   noteDirectoryMatch(next); // listed for everyone on the domain
   schedulePublish(); // every scoring change publishes (debounced)
   dispatchBallBackup(backupJob); // fire-and-forget checkpoint
+  /* v3.13: an update found mid-match is only noted during play;
+     innings break / match end is when the scorer is prompted to
+     refresh (never forced), and the next match requires it. */
+  if (prevPhase && prevPhase !== next.phase &&
+      (next.phase === "inningsBreak" ||
+       next.phase === "finished")) {
+    notePhaseBreakForUpdate(next.phase);
+  }
   render();
 }
 
@@ -7868,6 +7882,12 @@ function postPublish(payload, sentUpdatedAt, sentParsed) {
       token: BRIDGE_TOKEN,
       env: APP_ENV,
       matchId: payload.matchId,
+      /* appVersion rides every publish (also inside state)
+         so the bridge can later reject publishes from old
+         app versions server-side — the stronger layer,
+         pending the main-bridge edit. Until then the
+         v3.13 client gate is what blocks old phones. */
+      appVersion: APP_VERSION,
       state: payload.state,
     }),
     keepalive: true,
@@ -8040,6 +8060,7 @@ function verifyFinishedPublish(payload, sentUpdatedAt,
           token: BRIDGE_TOKEN,
           env: APP_ENV,
           matchId: payload.matchId,
+          appVersion: APP_VERSION,
           state: payload.state,
         }),
         keepalive: true,
@@ -9168,6 +9189,8 @@ function restoreFromBackup(key) {
     serverGate.bypassPublishFor = matchId;
     serverGate.claimedForMatchId = matchId;
     serverGate.claimedAt = Date.now();
+    if (typeof versionGate !== "undefined")
+      versionGate.sessionScoringMatchId = matchId;
     if (livePub.stopped && livePub.stoppedFor === matchId) {
       livePub.stopped = false;
       livePub.stoppedFor = "";
@@ -9501,6 +9524,13 @@ function storedLock(matchId) {
 }
 function setLockMode(matchId, mode, holderId, heartbeat, handedBack) {
   var wasLocked = isLockedOut();
+  /* Losing/handling back the lock ends this session's mid-match
+     scoring, so resuming afterwards goes through the v3.13
+     always-latest gate again instead of the mid-match note. */
+  if (mode !== "owner" && typeof versionGate !== "undefined" &&
+      versionGate.sessionScoringMatchId === matchId) {
+    versionGate.sessionScoringMatchId = "";
+  }
   scorerLock.matchId = matchId || "";
   scorerLock.mode = mode;
   scorerLock.holderId = holderId || "";
@@ -9510,7 +9540,12 @@ function setLockMode(matchId, mode, holderId, heartbeat, handedBack) {
     scorerLock.releaseQueued = false;
     scorerLock.confirmHandback = false;
   }
-  persistLock();
+  var versionBlocked = typeof serverGate !== "undefined" &&
+    serverGate.matchId === matchId &&
+    serverGate.status === "blocked" &&
+    (serverGate.reason === "update-available" ||
+     serverGate.reason === "version-check-failed");
+  if (!versionBlocked) persistLock();
   if (mode === "spectator" || mode === "released") {
     if (typeof livePub !== "undefined") {
       livePub.pending = null;
@@ -9733,6 +9768,21 @@ function attemptPinTakeover(matchId, pin, mode, cb) {
     return;
   }
   if (pinLockoutLeftMs() > 0) { cb(pinLockoutText()); return; }
+  /* Always-latest gate (v3.13) before takeover even starts:
+     an outdated/offline-unchecked phone is told to refresh /
+     retry here, not after entering a PIN. claimScoring gates
+     again (cached) as the backstop for every claim path. */
+  ensureLatestBeforeScoring("takeover", {
+    matchId: matchId,
+    retry: function () {
+      attemptPinTakeover(matchId, pin, mode, cb);
+    },
+  }, function (ok, decision) {
+    if (!ok) { cb(decision.detail); return; }
+    attemptPinTakeoverChecked(matchId, pin, mode, cb);
+  });
+}
+function attemptPinTakeoverChecked(matchId, pin, mode, cb) {
   /* Server check before takeover (v3.11): fetch the live
      payload AND the latest ball backup; the state verified
      and claimed from is whichever is newest, so a regressed
@@ -9886,6 +9936,50 @@ function claimScoring(message, opts) {
   var onDone = opts.onDone || null;
   ensureMatchId(match);
   var matchId = match.matchId;
+  /* Always-latest gate (v3.13) BEFORE the server check and
+     before any takeover publish: PIN/admin takeover, transfer
+     open and resume all funnel through here. A newer release
+     blocks scoring (view-only + Refresh); a failed version
+     check blocks takeover/transfer, and blocks resume too
+     unless this phone is continuing its own match. The one
+     exception is the scorer already scoring this match in
+     this session — mid-match they are never forced to refresh. */
+  var context = auth === "transfer" ? "transfer"
+    : auth === "resume" ? "resume" : "takeover";
+  var stored = storedLock(matchId);
+  var continuation = auth === "resume" &&
+    (!!serverGate.createdHere[matchId] ||
+     !!(stored && stored.mode === "owner" &&
+        stored.holderId === scorerId()) ||
+     (scorerLock.mode === "released" && scorerLock.handedBack));
+  serverGate.matchId = matchId;
+  serverGate.status = "checking";
+  serverGate.auth = auth;
+  serverGate.reason = "";
+  serverGate.detail = "";
+  scorerLock.matchId = matchId;
+  scorerLock.mode = "checking";
+  scorerLock.holderId = "";
+  render();
+  ensureLatestBeforeScoring(context, {
+    matchId: matchId,
+    continuation: continuation,
+    phase: match.phase,
+    retry: function () { claimScoring(message, opts); },
+  }, function (ok, decision) {
+    if (!match || match.matchId !== matchId) {
+      if (onDone) onDone("Match changed — try again.");
+      return;
+    }
+    if (!ok) {
+      blockScoringForVersion(matchId, auth, decision,
+        message, onDone);
+      return;
+    }
+    claimScoringChecked(message, opts, auth, onDone, matchId);
+  });
+}
+function claimScoringChecked(message, opts, auth, onDone, matchId) {
   serverGate.pendingAuth = auth;
   serverGate.pendingMessage = message || "";
   serverGate.pendingCb = onDone;
@@ -9945,6 +10039,8 @@ function doClaimScoring(message, gateResult) {
   scorerLock.staleCopy = false;
   scorerLock.staleMatchId = "";
   noteOwnProgress(match.matchId, matchBallProgress(match));
+  if (typeof versionGate !== "undefined")
+    versionGate.sessionScoringMatchId = match.matchId;
   serverGate.claimedForMatchId = match.matchId;
   serverGate.claimedAt = Date.now();
   setLockMode(match.matchId, "owner", scorerId(),
@@ -10177,6 +10273,8 @@ function pollScorerLock() {
       serverGate.status === "checking") return;
   if (serverGate.matchId === matchId &&
       serverGate.status === "blocked" &&
+      serverGate.reason !== "update-available" &&
+      serverGate.reason !== "version-check-failed" &&
       (serverGate.pendingAuth === "open" ||
        serverGate.pendingAuth === "watch")) {
     if (Date.now() - serverGate.at > 12000) {
@@ -10976,23 +11074,56 @@ function finishOpenGate(result) {
     checkBackupsOnOpen(matchId);
     return;
   }
-  setLockMode(matchId, "owner", scorerId(),
-    Date.now(), false);
-  ensureScorerPin(match);
-  noteOwnProgress(matchId, matchBallProgress(match));
-  schedulePublish(true);
-  maybeOpenBowlerSheet();
-  render();
-  checkBackupsOnOpen(matchId);
-  if (restoreTransferSheet) {
-    restoreTransferSheet = false;
-    openTransfer();
-  }
+  /* Always-latest gate (v3.13) on reopening/resuming as scorer:
+     the server state is loaded above, but this phone only lands
+     on owner if it is on the latest version. Offline, this
+     phone's own stored-owner / created-here continuation may
+     keep scoring; anything else stays view-only with a retry.
+     Already scoring this match in this session (home and back)
+     is mid-match: noted, never forced. Watchers (auth "watch")
+     and released/finished landings above are view-only already
+     and are not gated. */
+  var storedOpen = storedLock(matchId);
+  var openContinuation = !!serverGate.createdHere[matchId] ||
+    !!(storedOpen && storedOpen.mode === "owner" &&
+       storedOpen.holderId === scorerId());
+  serverGate.status = "checking"; // poll stands down meanwhile
+  ensureLatestBeforeScoring("open", {
+    matchId: matchId,
+    continuation: openContinuation,
+    phase: match.phase,
+    retry: function () { beginLockCheck(); },
+  }, function (ok, decision) {
+    if (!match || match.matchId !== matchId) return;
+    if (!ok) {
+      blockScoringForVersion(matchId, "open", decision, "", null);
+      return;
+    }
+    serverGate.status = "passed";
+    serverGate.passedForMatchId = matchId;
+    setLockMode(matchId, "owner", scorerId(),
+      Date.now(), false);
+    if (typeof versionGate !== "undefined")
+      versionGate.sessionScoringMatchId = matchId;
+    ensureScorerPin(match);
+    noteOwnProgress(matchId, matchBallProgress(match));
+    schedulePublish(true);
+    maybeOpenBowlerSheet();
+    render();
+    checkBackupsOnOpen(matchId);
+    if (restoreTransferSheet) {
+      restoreTransferSheet = false;
+      openTransfer();
+    }
+  });
 }
 /** Retry button / reconnect: re-run whatever the gate
     blocked, with its original authorization. */
 function retryServerGate() {
   if (!match) return;
+  /* A manual/reconnect retry always re-checks version.json
+     fresh, never the cached failure. */
+  if (typeof versionGate !== "undefined") versionGate.checkedAt = 0;
   var auth = serverGate.pendingAuth || "open";
   if (auth === "pin" || auth === "admin" ||
       auth === "transfer" || auth === "resume") {
@@ -11009,7 +11140,8 @@ window.addEventListener("online", function () {
      retries at once with its original authorization. */
   if (match && serverGate.matchId === match.matchId &&
       serverGate.status === "blocked" &&
-      serverGate.reason === "offline-stale") {
+      (serverGate.reason === "offline-stale" ||
+       serverGate.reason === "version-check-failed")) {
     retryServerGate();
   }
 });
@@ -11078,29 +11210,45 @@ function lockBannerHtml() {
     return '<section class="lock-banner" role="status">' +
       "<h2>🔎 Checking server score…</h2>" +
       "<p>One moment — fetching the live score and the " +
-      "latest ball-by-ball backup and comparing them with " +
-      "this phone before the keypad unlocks, so a stale " +
-      "copy can never take over and overwrite the match.</p>" +
+      "latest ball-by-ball backup, comparing them with " +
+      "this phone, and checking this phone is on the latest " +
+      "version before the keypad unlocks, so a stale copy " +
+      "can never take over and overwrite the match.</p>" +
       "</section>";
   }
   if (serverGate.matchId === (match && match.matchId) &&
       serverGate.status === "blocked") {
     var offlineBlock = serverGate.reason === "offline-stale";
+    var updateBlock = serverGate.reason === "update-available";
+    var versionOffline =
+      serverGate.reason === "version-check-failed";
     var bh = '<section class="lock-banner" role="alert">' +
-      (offlineBlock
+      (updateBlock
+        ? "<h2>🔄 Update available" +
+          (newerAppVersion ? " " + esc(newerAppVersion) : "") +
+          " — refresh to score</h2>"
+        : versionOffline
+        ? "<h2>⚠️ Couldn't check for updates — scoring blocked</h2>"
+        : offlineBlock
         ? "<h2>⚠️ Couldn't check the server — scoring blocked</h2>"
         : "<h2>👀 Server score is ahead — this copy is " +
           "view-only</h2>") +
       "<p>" + esc(serverGate.detail) + "</p>" +
-      '<button type="button" class="btn btn-accent btn-block" ' +
-      'data-act="server-check-retry">' +
-      "↻ Retry server check</button>" +
+      (updateBlock
+        ? '<button type="button" class="btn btn-accent btn-block" ' +
+          'data-act="version-refresh">🔄 Refresh to update</button>'
+        : '<button type="button" class="btn btn-accent btn-block" ' +
+          'data-act="server-check-retry">' +
+          (versionOffline
+            ? "↻ Retry version check</button>"
+            : "↻ Retry server check</button>")) +
       '<button type="button" class="btn btn-ghost btn-block" ' +
       'data-act="open-backup-restore" data-id="' +
       esc(match ? match.matchId : "") +
       '" style="margin-top:8px">' +
       "🛟 Restore from ball backup (admin)</button>";
-    if (!(match && match.phase === "finished")) {
+    if (!(match && match.phase === "finished") &&
+        !updateBlock && !versionOffline) {
       bh += '<div class="pin-form">' +
         pinTakeoverFormHtml(ui.lockPin, "lockpin",
           "🏏 Continue scoring on this phone") + "</div>";
@@ -11665,6 +11813,26 @@ function installSheetHtml() {
         dataset with unsynced queued writes, which merges and
         pushes as usual so nothing scored/registered offline
         is lost.
+   Always latest before scoring (v3.13): version.json, published
+   beside index.html on every release (data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjEzIiwKICAiZGF0ZSI6ICJEZWMgMjksIDIwMjYiCn0K on
+   assets-only hosts), names the latest version. Before a new
+   match, a takeover/claim, a transfer open, or resuming/opening
+   as scorer, ensureLatestBeforeScoring fetches it cache-busted
+   and compares with the running APP_VERSION: newer blocks
+   scoring with "Update available vX — refresh to score"
+   (view-only still allowed); a failed check blocks new match /
+   takeover / transfer with a retry, while this phone's own
+   in-progress match may continue offline. The scorer already
+   scoring a match in this session is NEVER forced to refresh
+   mid-match — a small note during play, a prompt at the innings
+   break / match end, and the gate bites at the next match.
+   Server-side rejection of old-version publishes is the
+   stronger layer and is still pending the main-bridge edit;
+   every publish already carries appVersion for it. (Same note
+   belongs in the repo README release checklist: bump
+   APP_VERSION + version.json + service-worker CACHE together,
+   test in PPE first, keep the previous release ready to roll
+   back — a forced update must never land untested on game day.)
    When a new worker takes control on its own, reload once
    automatically (same fresh-sync marker), under the same
    actively-scoring exception. An auto-reload that still lands
@@ -11700,14 +11868,281 @@ function parseAppVersion(value) {
   var m = /^v?(\d+)\.(\d+)(?:\.(\d+))?$/.exec(String(value || "").trim());
   return m ? [Number(m[1]), Number(m[2]), Number(m[3] || 0)] : null;
 }
-function isNewerAppVersion(candidate) {
+function isNewerAppVersion(candidate, running) {
   var next = parseAppVersion(candidate);
-  var current = parseAppVersion(APP_VERSION);
+  var current = parseAppVersion(running || APP_VERSION);
   if (!next || !current) return false;
   for (var i = 0; i < 3; i++) {
     if (next[i] !== current[i]) return next[i] > current[i];
   }
   return false;
+}
+/* --------------------------------- always-latest gate (v3.13)
+   Pure decision first (versionGateDecision — the PPE harness
+   exercises it directly, like serverGateDecision), then the
+   version.json fetch and the ensure/block plumbing every
+   scoring entry point funnels through: new match (tap and
+   Start scoring), claimScoring (PIN/admin takeover, transfer
+   open, resume) and finishOpenGate (reopen as scorer). */
+var versionGate = {
+  latest: "",          // latest version last read from manifest
+  checkedAt: 0,        // last completed check (ms epoch)
+  failed: false,       // last check could not be completed
+  inFlight: null,      // shared fetch promise
+  retryFn: null,       // re-attempt the blocked scoring action
+  sessionScoringMatchId: "", // match this session is scoring
+};
+function activeScorerMidMatch(matchId) {
+  return !!match && match.phase !== "finished" &&
+    versionGate.sessionScoringMatchId === match.matchId &&
+    (!matchId || matchId === match.matchId) &&
+    scorerLock.matchId === match.matchId &&
+    scorerLock.mode === "owner";
+}
+/** Decide allow / block-update / block-offline from plain
+    inputs. opts: {running, latest, checkFailed, context
+    (new|takeover|transfer|resume|open|watch), activeScorer,
+    continuation, phase}. activeScorer = already scoring this
+    match in this session (mid-match: never forced).
+    continuation = this phone's own match (created here /
+    stored owner / handed back by me): offline may continue,
+    but a known newer version still blocks a resume/open. */
+function versionGateDecision(opts) {
+  opts = opts || {};
+  var running = opts.running || APP_VERSION;
+  var latest = opts.latest || "";
+  var context = opts.context || "open";
+  var label = context === "new" ? "starting a new match"
+    : context === "takeover" ? "taking over scoring"
+    : context === "transfer" ? "opening this transfer"
+    : context === "resume" ? "resuming scoring"
+    : "scoring";
+  if (context === "watch" || context === "view") {
+    return { action: "allow", reason: "view-only" };
+  }
+  var midMatch = !!opts.activeScorer &&
+    opts.phase !== "finished";
+  if (latest && isNewerAppVersion(latest, running)) {
+    if (midMatch) {
+      return { action: "allow", reason: "mid-match-note",
+        note: true, latest: latest,
+        detail: "Update available " + latest +
+          " — you're mid-match on " + running +
+          ", so keep scoring. Refresh at the innings break " +
+          "or before the next match." };
+    }
+    return { action: "block", reason: "update-available",
+      latest: latest,
+      detail: "Update available " + latest +
+        " — refresh to score. This phone is on " + running +
+        ", and scoring always starts on the latest version, " +
+        "so " + label + " is blocked here until you refresh. " +
+        "Watching is fine meanwhile; your saved matches and " +
+        "setup stay exactly as they are." };
+  }
+  if (opts.checkFailed || !latest) {
+    if (midMatch || opts.continuation) {
+      return { action: "allow", reason: "offline-continue",
+        detail: "Couldn't check for updates — continuing " +
+          "this phone's own match offline." };
+    }
+    return { action: "block", reason: "version-check-failed",
+      detail: "Couldn't check for the latest version " +
+        "(version.json didn't load), so " + label +
+        " is blocked on this phone — an old version must " +
+        "never start scoring unchecked. Reconnect, then tap " +
+        "Retry. Watching is fine meanwhile." };
+  }
+  return { action: "allow", reason: "latest", latest: latest };
+}
+function versionManifestUrl() {
+  var url = new URL(PWA.rootHost
+    ? "version.json" : "data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjEzIiwKICAiZGF0ZSI6ICJEZWMgMjksIDIwMjYiCn0K", location.href);
+  url.searchParams.set("ts", String(Date.now()));
+  return url.href;
+}
+function fetchWithTimeout(url, ms) {
+  var controller = typeof AbortController !== "undefined"
+    ? new AbortController() : null;
+  var timer = controller ? setTimeout(function () {
+    try { controller.abort(); } catch (e) { /* timed out */ }
+  }, ms) : 0;
+  return fetch(url, {
+    cache: "no-store",
+    credentials: "same-origin",
+    signal: controller ? controller.signal : undefined,
+  }).then(function (res) {
+    if (timer) clearTimeout(timer);
+    return res;
+  }, function (err) {
+    if (timer) clearTimeout(timer);
+    throw err;
+  });
+}
+/** Read the latest version: version.json first (same origin,
+    cache-busted, no-store — the service worker also treats it
+    network-only, so a precached manifest can never answer).
+    A missing/unreadable manifest (a release published before
+    version.json existed) falls back to the APP_VERSION inside
+    index.html; a network failure is a failed check, never a
+    silent pass. Resolves {latest, failed}; never rejects.
+    Success is cached 15s so tap-then-start doesn't refetch;
+    failures are not cached beyond the shared in-flight call. */
+function fetchLatestVersion(force) {
+  if (!force && versionGate.latest && !versionGate.failed &&
+      Date.now() - versionGate.checkedAt < 15000) {
+    return Promise.resolve({
+      latest: versionGate.latest, failed: false, cached: true });
+  }
+  if (versionGate.inFlight) return versionGate.inFlight;
+  if (!window.fetch || location.protocol === "file:") {
+    versionGate.failed = true;
+    versionGate.checkedAt = Date.now();
+    return Promise.resolve({ latest: "", failed: true });
+  }
+  var done = function (latest, failed) {
+    versionGate.latest = latest || "";
+    versionGate.failed = !!failed;
+    versionGate.checkedAt = Date.now();
+    versionGate.inFlight = null;
+    if (latest && isNewerAppVersion(latest)) {
+      newerAppVersion = latest;
+    }
+    return { latest: versionGate.latest, failed: !!failed };
+  };
+  var fallbackToIndex = function () {
+    var url;
+    try {
+      url = new URL("index.html", location.href);
+      url.searchParams.set("ts", String(Date.now()));
+    } catch (e) { return Promise.resolve(done("", true)); }
+    return fetchWithTimeout(url.href, 6000)
+      .then(function (res) {
+        if (!res.ok) throw new Error("index " + res.status);
+        return readFetchedVersion(res);
+      })
+      .then(function (found) {
+        return found ? done(found, false) : done("", true);
+      })
+      .catch(function () { return done("", true); });
+  };
+  versionGate.inFlight = fetchWithTimeout(
+      versionManifestUrl(), 6000)
+    .then(function (res) {
+      if (!res.ok) return fallbackToIndex();
+      return res.json().then(function (data) {
+        var latest = data && (data.version || data.latest ||
+          data.appVersion);
+        latest = typeof latest === "string"
+          ? latest.trim() : "";
+        if (latest && latest.charAt(0) !== "v") {
+          latest = "v" + latest;
+        }
+        return parseAppVersion(latest)
+          ? done(latest, false) : fallbackToIndex();
+      }, function () { return fallbackToIndex(); });
+    })
+    .catch(function () {
+      /* Network-level failure (offline at the ground): the
+         check failed. No index.html fallback — it would fail
+         the same way and only delay the blocked message. */
+      return done("", true);
+    });
+  return versionGate.inFlight;
+}
+/** Gate one scoring entry point. cb(ok, decision). On a block
+    the banner shows Refresh (update) or Retry (offline, which
+    re-runs opts.retry — the whole blocked action) plus a
+    View only dismissal that never unblocks scoring. */
+function ensureLatestBeforeScoring(context, opts, cb) {
+  opts = opts || {};
+  cb = cb || function () {};
+  fetchLatestVersion(!!opts.force).then(function (result) {
+    var decision = versionGateDecision({
+      running: APP_VERSION,
+      latest: result.latest,
+      checkFailed: result.failed,
+      context: context,
+      activeScorer: opts.activeScorer != null
+        ? !!opts.activeScorer
+        : activeScorerMidMatch(opts.matchId),
+      continuation: !!opts.continuation,
+      phase: opts.phase ||
+        (match && (!opts.matchId ||
+          match.matchId === opts.matchId)
+          ? match.phase : ""),
+    });
+    if (decision.action === "allow") {
+      if (decision.note) showUpdateBanner("midmatch");
+      cb(true, decision);
+      return;
+    }
+    versionGate.retryFn = opts.retry ? function () {
+      versionGate.checkedAt = 0; // retry always re-checks fresh
+      opts.retry();
+    } : null;
+    showUpdateBanner(decision.reason === "update-available"
+      ? "blocked" : "offline");
+    cb(false, decision);
+  });
+}
+/** Land a blocked claim/open view-only, reusing the server
+    gate's blocked banner (lockBannerHtml) with the version
+    reason, so Refresh/Retry sit on the match screen itself.
+    pendingAuth/message/cb are kept so Retry re-runs the exact
+    takeover/resume/open that was blocked. */
+function blockScoringForVersion(matchId, auth, decision,
+    message, onDone) {
+  serverGate.matchId = matchId;
+  serverGate.status = "blocked";
+  serverGate.auth = auth;
+  serverGate.reason = decision.reason;
+  serverGate.detail = decision.detail;
+  serverGate.pendingAuth = auth;
+  serverGate.pendingMessage = message || "";
+  serverGate.pendingCb = onDone || null;
+  serverGate.at = Date.now();
+  if (livePub.pending && livePub.pending.matchId === matchId)
+    livePub.pending = null;
+  setLockMode(matchId, "spectator", scorerId(), Date.now(),
+    false);
+  showToast(decision.reason === "update-available"
+    ? "🔄 Update available" +
+      (decision.latest ? " " + decision.latest : "") +
+      " — refresh to score. View-only meanwhile."
+    : "⚠️ Couldn't check for updates — scoring blocked. " +
+      "View-only meanwhile.");
+  render();
+  if (onDone) onDone(decision.detail);
+}
+/** New match tap: gate first, then open/resume setup. */
+function startNewMatchSetup() {
+  ensureLatestBeforeScoring("new", {
+    retry: function () { startNewMatchSetup(); },
+  }, function (ok) {
+    if (!ok) { render(); return; }
+    if (!ui.wiz || wizIsPristine(ui.wiz)) ui.wiz = freshWizard();
+    ui.view = "wizard";
+    ui.confirmNew = false;
+    render();
+  });
+}
+/** Innings break / match end: prompt (never force) to refresh
+    when a newer version is known, and check once in case one
+    landed during play. */
+function notePhaseBreakForUpdate(phase) {
+  /* The break/end prompt is a new moment, not the dismissed
+     mid-match note: it always shows once. */
+  updateBannerDismissed = false;
+  if (newerAppVersion && isNewerAppVersion(newerAppVersion)) {
+    showUpdateBanner(phase === "finished" ? "prompt" : "break");
+    return;
+  }
+  fetchLatestVersion(true).then(function (result) {
+    if (result.latest && isNewerAppVersion(result.latest)) {
+      showUpdateBanner(phase === "finished" ? "prompt" : "break");
+    }
+  });
 }
 function updateInProgressScoring() {
   return ui.view === "match" && !!match && match.phase !== "finished";
@@ -11719,6 +12154,10 @@ function updateInProgressScoring() {
    this launch/resume, have a sheet open, are typing, or tapped
    "Later" this foreground session. */
 function updateAutoSafe() {
+  /* v3.13: the scorer actively scoring this match in this
+     session is never auto-reloaded, even untouched since a
+     resume (app-switch back mid-over) — note only. */
+  if (activeScorerMidMatch()) return false;
   if (updateBannerDismissed) return false;
   if (ui.sheet.kind !== "none") return false;
   var active = document.activeElement;
@@ -11737,6 +12176,10 @@ function updateAutoSafe() {
    prompts instead of looping. */
 function noteUpdateAvailable() {
   if (updateReloading || updateApplyRequested) return;
+  if (activeScorerMidMatch()) {
+    showUpdateBanner("midmatch");
+    return;
+  }
   var justTried = updateReloadAttemptedAt &&
     Date.now() - updateReloadAttemptedAt < 180000;
   if (!justTried && updateAutoSafe()) {
@@ -11746,8 +12189,15 @@ function noteUpdateAvailable() {
     showUpdateBanner();
   }
 }
-function showUpdateBanner() {
-  if (updateReloading || updateBannerDismissed) return;
+function showUpdateBanner(mode) {
+  if (updateReloading) return;
+  mode = mode || (activeScorerMidMatch() ? "midmatch" : "prompt");
+  /* Blocked/offline banners are the gate speaking: they show
+     even if an earlier prompt was dismissed, and dismissing
+     them ("View only") never unblocks scoring — the next
+     scoring attempt shows them again. */
+  var gateBanner = mode === "blocked" || mode === "offline";
+  if (!gateBanner && updateBannerDismissed) return;
   var old = document.querySelector(".update-banner");
   if (old) old.remove();
   var banner = document.createElement("div");
@@ -11756,27 +12206,71 @@ function showUpdateBanner() {
   var text = document.createElement("div");
   text.className = "update-banner-text";
   var title = document.createElement("strong");
-  title.textContent = "🔄 Update available" +
-    (newerAppVersion ? " — " + newerAppVersion : "");
   var sub = document.createElement("span");
-  sub.textContent = "You're on " + APP_VERSION +
-    ". Your match stays saved; the latest players, matches " +
-    "and stats load with the update.";
+  if (mode === "blocked") {
+    title.textContent = "🔄 Update available" +
+      (newerAppVersion ? " " + newerAppVersion : "") +
+      " — refresh to score";
+    sub.textContent = "You're on " + APP_VERSION +
+      ". Scoring always starts on the latest version, so " +
+      "this phone is view-only until you refresh. Your " +
+      "match and setup stay saved.";
+  } else if (mode === "offline") {
+    title.textContent = "⚠️ Couldn't check for updates";
+    sub.textContent = "Scoring can't start until this phone " +
+      "confirms it's on the latest version (" + APP_VERSION +
+      " here). Reconnect, then retry — watching is fine " +
+      "meanwhile.";
+  } else if (mode === "midmatch") {
+    title.textContent = "🔄 Update available" +
+      (newerAppVersion ? " — " + newerAppVersion : "");
+    sub.textContent = "You're mid-match on " + APP_VERSION +
+      " — keep scoring. Refresh at the innings break or " +
+      "before the next match.";
+  } else if (mode === "break") {
+    title.textContent = "🔄 Update available" +
+      (newerAppVersion ? " — " + newerAppVersion : "");
+    sub.textContent = "Innings break: a good moment to " +
+      "refresh from " + APP_VERSION + " — the match stays " +
+      "saved and resumes exactly here. Or keep scoring and " +
+      "refresh before the next match.";
+  } else {
+    title.textContent = "🔄 Update available" +
+      (newerAppVersion ? " — " + newerAppVersion : "");
+    sub.textContent = "You're on " + APP_VERSION +
+      ". Your match stays saved; the latest players, matches " +
+      "and stats load with the update.";
+  }
   text.appendChild(title);
   text.appendChild(sub);
   var now = document.createElement("button");
   now.type = "button";
   now.className = "update-banner-now";
-  now.textContent = "Update now";
-  now.addEventListener("click", applyAppUpdate);
+  if (mode === "offline") {
+    now.textContent = "↻ Retry";
+    now.addEventListener("click", function () {
+      banner.remove();
+      if (versionGate.retryFn) versionGate.retryFn();
+      else checkForAppUpdate(true);
+    });
+  } else {
+    now.textContent = gateBanner || mode === "break"
+      ? "Refresh" : "Update now";
+    now.addEventListener("click", applyAppUpdate);
+  }
   var later = document.createElement("button");
   later.type = "button";
   later.className = "update-banner-later";
-  later.textContent = "Later";
+  later.textContent = gateBanner ? "View only"
+    : mode === "midmatch" || mode === "break"
+      ? "Keep scoring" : "Later";
   later.addEventListener("click", function () {
-    /* Snooze for this foreground session only: hiding the app
-       clears the dismissal, so the next open prompts again. */
-    updateBannerDismissed = true;
+    if (!gateBanner) {
+      /* Snooze for this foreground session only: hiding the
+         app clears the dismissal, so the next open prompts
+         again. Gate banners don't snooze the gate itself. */
+      updateBannerDismissed = true;
+    }
     banner.remove();
   });
   banner.appendChild(text);
@@ -11840,6 +12334,15 @@ function applyAppUpdate() {
      half-landed write can never be read back stale and
      overwritten. */
   try { flushSave(); } catch (e) { /* autosave already ran per tap */ }
+  /* Refresh = service-worker update + reload: ask the worker
+     to check now (best-effort; the cache clear + cache-busted
+     no-store reload below loads the latest page either way). */
+  if (swRegistration) {
+    try {
+      var updating = swRegistration.update();
+      if (updating && updating.catch) updating.catch(function () {});
+    } catch (e) { /* reload still applies the update */ }
+  }
   var waiting = swWaitingWorker ||
     (swRegistration && swRegistration.waiting);
   clearAppCaches().then(function () {
@@ -11887,28 +12390,18 @@ function readFetchedVersion(res) {
   return step();
 }
 function checkForNewerVersion() {
-  if (versionCheckBusy) return;
   if (navigator.onLine === false) return;
   if (!window.fetch || location.protocol === "file:") return;
-  versionCheckBusy = true;
-  var url;
-  try {
-    url = new URL("index.html", location.href);
-    url.searchParams.set("ts", String(Date.now()));
-  } catch (e) { versionCheckBusy = false; return; }
-  fetch(url.href, { cache: "no-store", credentials: "same-origin" })
-    .then(function (res) {
-      if (!res.ok) throw new Error("version check " + res.status);
-      return readFetchedVersion(res);
-    })
-    .then(function (found) {
-      if (found && isNewerAppVersion(found)) {
-        newerAppVersion = found;
-        noteUpdateAvailable();
-      }
-    })
-    .catch(function () { /* offline / host without index.html: stay quiet */ })
-    .then(function () { versionCheckBusy = false; });
+  /* version.json (v3.13), with the index.html APP_VERSION
+     fallback inside fetchLatestVersion for releases published
+     before the manifest existed. A failed background check
+     stays quiet — only a scoring entry point blocks on it. */
+  fetchLatestVersion(false).then(function (result) {
+    if (result.latest && isNewerAppVersion(result.latest)) {
+      newerAppVersion = result.latest;
+      noteUpdateAvailable();
+    }
+  });
 }
 function checkForAppUpdate(force) {
   var now = Date.now();
@@ -12093,9 +12586,14 @@ function setupPwa() {
     checkForAppUpdate(true);
   });
   checkForAppUpdate(true); // every launch / browser refresh
+  /* A match can run for hours without a resume/focus event:
+     re-check every 5 minutes so a release landing mid-match
+     is noted (never forced) and prompted at the break. */
+  setInterval(function () { checkForAppUpdate(false); },
+    5 * 60 * 1000);
 
   /* Service worker: root sw.js on GitHub Pages (scope = this scorer,
-     precached shell, fully offline after first load); data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MzMiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgovKiBGZXRjaCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGUuIEZhbGxzIGJhY2sgdG8gYSBwbGFpbiBmZXRjaAogICB3aGVyZSB0aGUgY2FjaGUgbW9kZSBpcyB1bnN1cHBvcnRlZCwgc28gYSBuYXZpZ2F0aW9uIGNhbgogICBuZXZlciBmYWlsIGp1c3QgYmVjYXVzZSBuby1zdG9yZSB3YXMgcmVqZWN0ZWQuICovCmZ1bmN0aW9uIGZldGNoTm9TdG9yZSh1cmwpIHsKICB2YXIgcmVxdWVzdDsKICB0cnkgewogICAgcmVxdWVzdCA9IGZldGNoKHVybCwgeyBjYWNoZTogIm5vLXN0b3JlIiwgY3JlZGVudGlhbHM6ICJzYW1lLW9yaWdpbiIgfSk7CiAgfSBjYXRjaCAoZSkgewogICAgcmV0dXJuIGZldGNoKHVybCk7CiAgfQogIHJldHVybiByZXF1ZXN0LmNhdGNoKGZ1bmN0aW9uIChlcnIpIHsKICAgIHJldHVybiBmZXRjaCh1cmwpLmNhdGNoKGZ1bmN0aW9uICgpIHsgdGhyb3cgZXJyOyB9KTsKICB9KTsKfQoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJpbnN0YWxsIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgIC8qIEFkZCBmaWxlcyBvbmUgYnkgb25lLCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGU6IGEgc2luZ2xlCiAgICAgICAgIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdCBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lCiAgICAgICAgIHNoZWxsLCBhbmQgYSBzdGFsZSBIVFRQLWNhY2hlZCBwYWdlIG11c3QgbmV2ZXIgYmUKICAgICAgICAgcHJlY2FjaGVkIGFzIHRoZSBuZXcgdmVyc2lvbi4gKi8KICAgICAgcmV0dXJuIFByb21pc2UuYWxsKHNoZWxsVXJscygpLm1hcChmdW5jdGlvbiAodXJsKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlLmFkZChuZXcgUmVxdWVzdCh1cmwsIHsgY2FjaGU6ICJyZWxvYWQiIH0pKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogb3B0aW9uYWwgKi8gfSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5za2lwV2FpdGluZygpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJhY3RpdmF0ZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5rZXlzKCkudGhlbihmdW5jdGlvbiAoa2V5cykgewogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoa2V5cy5tYXAoZnVuY3Rpb24gKGtleSkgewogICAgICAgIHJldHVybiBrZXkgPT09IENBQ0hFID8gbnVsbCA6IGNhY2hlcy5kZWxldGUoa2V5KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7CiAgICAgIGlmIChzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZCkgewogICAgICAgIHJldHVybiBzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZC5lbmFibGUoKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogdW5zdXBwb3J0ZWQg4oCUIHBsYWluIGZldGNoIHN0aWxsIHdvcmtzICovIH0pOwogICAgICB9CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuY2xpZW50cy5jbGFpbSgpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJtZXNzYWdlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgaWYgKGV2ZW50LmRhdGEgJiYgZXZlbnQuZGF0YS50eXBlID09PSAiU0tJUF9XQUlUSU5HIikgc2VsZi5za2lwV2FpdGluZygpOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiZmV0Y2giLCBmdW5jdGlvbiAoZXZlbnQpIHsKICB2YXIgcmVxID0gZXZlbnQucmVxdWVzdDsKICBpZiAocmVxLm1ldGhvZCAhPT0gIkdFVCIpIHJldHVybjsKICB2YXIgdXJsID0gbmV3IFVSTChyZXEudXJsKTsKICB2YXIgc2FtZU9yaWdpbiA9IHVybC5vcmlnaW4gPT09IHNlbGYubG9jYXRpb24ub3JpZ2luOwogIHZhciBpc0ZvbnQgPSB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nb29nbGVhcGlzLmNvbSIgfHwKICAgIHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdzdGF0aWMuY29tIjsKICBpZiAoIXNhbWVPcmlnaW4gJiYgIWlzRm9udCkgcmV0dXJuOwoKICBpZiAocmVxLm1vZGUgPT09ICJuYXZpZ2F0ZSIpIHsKICAgIC8qIE5ldHdvcmstZmlyc3QsIEhUVFAgY2FjaGUgYnlwYXNzZWQ6IHRoZSBsYXRlc3QgcGFnZSAoYW5kCiAgICAgICBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaCBuZXZlciByZWFjaGVzIHRoZSBuZXR3b3JrKQogICAgICAgYWx3YXlzIHdpbnMgb25saW5lOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzIG9ubHkgdGhlCiAgICAgICBvZmZsaW5lIGZhbGxiYWNrLiBOYXZpZ2F0aW9uIHByZWxvYWQgaXMgc2tpcHBlZCBmb3IgYW4KICAgICAgIFVwZGF0ZS1ub3cgcmVsb2FkIHNvIG5vdGhpbmcgcHJlLWZldGNoZWQgY2FuIGFuc3dlciBpdC4gKi8KICAgIHZhciBpc1VwZGF0ZVJlbG9hZCA9IHVybC5zZWFyY2hQYXJhbXMuaGFzKCJ1cGQiKSB8fAogICAgICB1cmwuc2VhcmNoUGFyYW1zLmhhcygiZnJlc2giKTsKICAgIHZhciBwcmVsb2FkID0gaXNVcGRhdGVSZWxvYWQKICAgICAgPyBQcm9taXNlLnJlc29sdmUobnVsbCkKICAgICAgOiAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSk7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgcHJlbG9hZAogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsKICAgICAgICAgIHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2hOb1N0b3JlKHJlcS51cmwpOwogICAgICAgIH0pCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgICB9CiAgICAgICAgICByZXR1cm4gcmVzOwogICAgICAgIH0pCiAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsKICAgICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pCiAgICAgICAgICAgIC50aGVuKGZ1bmN0aW9uIChjYWNoZWQpIHsKICAgICAgICAgICAgICByZXR1cm4gY2FjaGVkIHx8IGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSwKICAgICAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICAgICAgICB9KTsKICAgICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIFRoZSBwYWdlJ3MgdXBkYXRlIGNoZWNrIGZldGNoZXMgaW5kZXguaHRtbD90cz0uLi4gd2l0aAogICAgIG5vLXN0b3JlIHRvIGNvbXBhcmUgQVBQX1ZFUlNJT04uIFRoYXQgbXVzdCByZWFjaCB0aGUgbmV0d29yazoKICAgICBjYWNoZS1maXJzdCB3aXRoIGlnbm9yZVNlYXJjaCB3b3VsZCBoYW5kIGJhY2sgdGhlIHByZWNhY2hlZAogICAgIG9sZCBwYWdlIGFuZCB0aGUgY2hlY2sgd291bGQgbmV2ZXIgc2VlIGEgbmV3ZXIgcmVsZWFzZS4KICAgICBOby1zdG9yZSBuZXR3b3JrLWZpcnN0IGhlcmUgdG9vLCBmcmVzaCBjb3B5IHN0b3JlZCB1bmRlcgogICAgIHRoZSBjYW5vbmljYWwga2V5LCBjYWNoZWQgc2hlbGwgd2hlbiBvZmZsaW5lLiAqLwogIGlmIChzYW1lT3JpZ2luICYmIC9cL2luZGV4XC5odG1sJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgZmV0Y2hOb1N0b3JlKHJlcS51cmwpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==
+     precached shell, fully offline after first load); data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHZlcnNpb24uanNvbiAodjMuMTMgYWx3YXlzLWxhdGVzdCBnYXRlKTogbmV0d29yay1vbmx5LAogICAgICAgbm8tc3RvcmUsIG5ldmVyIHByZWNhY2hlZCBhbmQgbm8gY2FjaGUgZmFsbGJhY2sg4oCUIGEKICAgICAgIGNhY2hlZCBtYW5pZmVzdCB3b3VsZCB0ZWxsIGFuIG9sZCBwaG9uZSBpdCBpcyBjdXJyZW50LAogICAgICAgYW5kIGFuIG9mZmxpbmUgZmFsbGJhY2sgd291bGQgZmFrZSBhIHBhc3NlZCBjaGVjawogICAgIC0gc3RhdGljIGFzc2V0cyArIHdlYiBmb250czogY2FjaGUtZmlyc3Qgd2l0aCBiYWNrZ3JvdW5kIHJlZnJlc2gKICAgQnVtcCBDQUNIRSB3aGVuIHNoaXBwaW5nIGEgc2NvcmVyIHVwZGF0ZS4gKi8KdmFyIENBQ0hFID0gImZ1bi1jcmlja2V0LXYzNCI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCi8qIEZldGNoIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZS4gRmFsbHMgYmFjayB0byBhIHBsYWluIGZldGNoCiAgIHdoZXJlIHRoZSBjYWNoZSBtb2RlIGlzIHVuc3VwcG9ydGVkLCBzbyBhIG5hdmlnYXRpb24gY2FuCiAgIG5ldmVyIGZhaWwganVzdCBiZWNhdXNlIG5vLXN0b3JlIHdhcyByZWplY3RlZC4gKi8KZnVuY3Rpb24gZmV0Y2hOb1N0b3JlKHVybCkgewogIHZhciByZXF1ZXN0OwogIHRyeSB7CiAgICByZXF1ZXN0ID0gZmV0Y2godXJsLCB7IGNhY2hlOiAibm8tc3RvcmUiLCBjcmVkZW50aWFsczogInNhbWUtb3JpZ2luIiB9KTsKICB9IGNhdGNoIChlKSB7CiAgICByZXR1cm4gZmV0Y2godXJsKTsKICB9CiAgcmV0dXJuIHJlcXVlc3QuY2F0Y2goZnVuY3Rpb24gKGVycikgewogICAgcmV0dXJuIGZldGNoKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyB0aHJvdyBlcnI7IH0pOwogIH0pOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmUsIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZTogYSBzaW5nbGUKICAgICAgICAgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90IHNpbmsgdGhlIHdob2xlIG9mZmxpbmUKICAgICAgICAgc2hlbGwsIGFuZCBhIHN0YWxlIEhUVFAtY2FjaGVkIHBhZ2UgbXVzdCBuZXZlciBiZQogICAgICAgICBwcmVjYWNoZWQgYXMgdGhlIG5ldyB2ZXJzaW9uLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKG5ldyBSZXF1ZXN0KHVybCwgeyBjYWNoZTogInJlbG9hZCIgfSkpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdCwgSFRUUCBjYWNoZSBieXBhc3NlZDogdGhlIGxhdGVzdCBwYWdlIChhbmQKICAgICAgIGFueSB0cmFuc2Zlci1saW5rIGhhc2gsIHdoaWNoIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspCiAgICAgICBhbHdheXMgd2lucyBvbmxpbmU7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMgb25seSB0aGUKICAgICAgIG9mZmxpbmUgZmFsbGJhY2suIE5hdmlnYXRpb24gcHJlbG9hZCBpcyBza2lwcGVkIGZvciBhbgogICAgICAgVXBkYXRlLW5vdyByZWxvYWQgc28gbm90aGluZyBwcmUtZmV0Y2hlZCBjYW4gYW5zd2VyIGl0LiAqLwogICAgdmFyIGlzVXBkYXRlUmVsb2FkID0gdXJsLnNlYXJjaFBhcmFtcy5oYXMoInVwZCIpIHx8CiAgICAgIHVybC5zZWFyY2hQYXJhbXMuaGFzKCJmcmVzaCIpOwogICAgdmFyIHByZWxvYWQgPSBpc1VwZGF0ZVJlbG9hZAogICAgICA/IFByb21pc2UucmVzb2x2ZShudWxsKQogICAgICA6IChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKTsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBwcmVsb2FkCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHByZWxvYWRlZCkgewogICAgICAgICAgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaE5vU3RvcmUocmVxLnVybCk7CiAgICAgICAgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5vLXN0b3JlIG5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyCiAgICAgdGhlIGNhbm9uaWNhbCBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaE5vU3RvcmUocmVxLnVybCkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgIH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIHZlcnNpb24uanNvbjogbmV0d29yay1vbmx5IChzZWUgaGVhZGVyKS4gT2ZmbGluZSBpdCBtdXN0CiAgICAgZmFpbCwgc28gdGhlIGdhdGUgYmxvY2tzIG5ldyBzY29yaW5nIHdpdGggYSByZXRyeSBpbnN0ZWFkCiAgICAgb2YgdHJ1c3RpbmcgYSBzdGFsZSBtYW5pZmVzdC4gKi8KICBpZiAoc2FtZU9yaWdpbiAmJiAvXC92ZXJzaW9uXC5qc29uJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aChmZXRjaE5vU3RvcmUocmVxLnVybCkpOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=
      with the page directory as scope on assets/-only hosts. If the
      preferred copy is missing, fall back to the other layout. */
   if ("serviceWorker" in navigator &&
@@ -12106,12 +12604,12 @@ function setupPwa() {
     var registration = PWA.rootHost
       ? navigator.serviceWorker.register("sw.js",
           { updateViaCache: "none" })
-      : navigator.serviceWorker.register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MzMiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgovKiBGZXRjaCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGUuIEZhbGxzIGJhY2sgdG8gYSBwbGFpbiBmZXRjaAogICB3aGVyZSB0aGUgY2FjaGUgbW9kZSBpcyB1bnN1cHBvcnRlZCwgc28gYSBuYXZpZ2F0aW9uIGNhbgogICBuZXZlciBmYWlsIGp1c3QgYmVjYXVzZSBuby1zdG9yZSB3YXMgcmVqZWN0ZWQuICovCmZ1bmN0aW9uIGZldGNoTm9TdG9yZSh1cmwpIHsKICB2YXIgcmVxdWVzdDsKICB0cnkgewogICAgcmVxdWVzdCA9IGZldGNoKHVybCwgeyBjYWNoZTogIm5vLXN0b3JlIiwgY3JlZGVudGlhbHM6ICJzYW1lLW9yaWdpbiIgfSk7CiAgfSBjYXRjaCAoZSkgewogICAgcmV0dXJuIGZldGNoKHVybCk7CiAgfQogIHJldHVybiByZXF1ZXN0LmNhdGNoKGZ1bmN0aW9uIChlcnIpIHsKICAgIHJldHVybiBmZXRjaCh1cmwpLmNhdGNoKGZ1bmN0aW9uICgpIHsgdGhyb3cgZXJyOyB9KTsKICB9KTsKfQoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJpbnN0YWxsIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgIC8qIEFkZCBmaWxlcyBvbmUgYnkgb25lLCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGU6IGEgc2luZ2xlCiAgICAgICAgIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdCBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lCiAgICAgICAgIHNoZWxsLCBhbmQgYSBzdGFsZSBIVFRQLWNhY2hlZCBwYWdlIG11c3QgbmV2ZXIgYmUKICAgICAgICAgcHJlY2FjaGVkIGFzIHRoZSBuZXcgdmVyc2lvbi4gKi8KICAgICAgcmV0dXJuIFByb21pc2UuYWxsKHNoZWxsVXJscygpLm1hcChmdW5jdGlvbiAodXJsKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlLmFkZChuZXcgUmVxdWVzdCh1cmwsIHsgY2FjaGU6ICJyZWxvYWQiIH0pKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogb3B0aW9uYWwgKi8gfSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5za2lwV2FpdGluZygpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJhY3RpdmF0ZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5rZXlzKCkudGhlbihmdW5jdGlvbiAoa2V5cykgewogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoa2V5cy5tYXAoZnVuY3Rpb24gKGtleSkgewogICAgICAgIHJldHVybiBrZXkgPT09IENBQ0hFID8gbnVsbCA6IGNhY2hlcy5kZWxldGUoa2V5KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7CiAgICAgIGlmIChzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZCkgewogICAgICAgIHJldHVybiBzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZC5lbmFibGUoKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogdW5zdXBwb3J0ZWQg4oCUIHBsYWluIGZldGNoIHN0aWxsIHdvcmtzICovIH0pOwogICAgICB9CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuY2xpZW50cy5jbGFpbSgpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJtZXNzYWdlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgaWYgKGV2ZW50LmRhdGEgJiYgZXZlbnQuZGF0YS50eXBlID09PSAiU0tJUF9XQUlUSU5HIikgc2VsZi5za2lwV2FpdGluZygpOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiZmV0Y2giLCBmdW5jdGlvbiAoZXZlbnQpIHsKICB2YXIgcmVxID0gZXZlbnQucmVxdWVzdDsKICBpZiAocmVxLm1ldGhvZCAhPT0gIkdFVCIpIHJldHVybjsKICB2YXIgdXJsID0gbmV3IFVSTChyZXEudXJsKTsKICB2YXIgc2FtZU9yaWdpbiA9IHVybC5vcmlnaW4gPT09IHNlbGYubG9jYXRpb24ub3JpZ2luOwogIHZhciBpc0ZvbnQgPSB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nb29nbGVhcGlzLmNvbSIgfHwKICAgIHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdzdGF0aWMuY29tIjsKICBpZiAoIXNhbWVPcmlnaW4gJiYgIWlzRm9udCkgcmV0dXJuOwoKICBpZiAocmVxLm1vZGUgPT09ICJuYXZpZ2F0ZSIpIHsKICAgIC8qIE5ldHdvcmstZmlyc3QsIEhUVFAgY2FjaGUgYnlwYXNzZWQ6IHRoZSBsYXRlc3QgcGFnZSAoYW5kCiAgICAgICBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaCBuZXZlciByZWFjaGVzIHRoZSBuZXR3b3JrKQogICAgICAgYWx3YXlzIHdpbnMgb25saW5lOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzIG9ubHkgdGhlCiAgICAgICBvZmZsaW5lIGZhbGxiYWNrLiBOYXZpZ2F0aW9uIHByZWxvYWQgaXMgc2tpcHBlZCBmb3IgYW4KICAgICAgIFVwZGF0ZS1ub3cgcmVsb2FkIHNvIG5vdGhpbmcgcHJlLWZldGNoZWQgY2FuIGFuc3dlciBpdC4gKi8KICAgIHZhciBpc1VwZGF0ZVJlbG9hZCA9IHVybC5zZWFyY2hQYXJhbXMuaGFzKCJ1cGQiKSB8fAogICAgICB1cmwuc2VhcmNoUGFyYW1zLmhhcygiZnJlc2giKTsKICAgIHZhciBwcmVsb2FkID0gaXNVcGRhdGVSZWxvYWQKICAgICAgPyBQcm9taXNlLnJlc29sdmUobnVsbCkKICAgICAgOiAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSk7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgcHJlbG9hZAogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsKICAgICAgICAgIHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2hOb1N0b3JlKHJlcS51cmwpOwogICAgICAgIH0pCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgICB9CiAgICAgICAgICByZXR1cm4gcmVzOwogICAgICAgIH0pCiAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsKICAgICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pCiAgICAgICAgICAgIC50aGVuKGZ1bmN0aW9uIChjYWNoZWQpIHsKICAgICAgICAgICAgICByZXR1cm4gY2FjaGVkIHx8IGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSwKICAgICAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICAgICAgICB9KTsKICAgICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIFRoZSBwYWdlJ3MgdXBkYXRlIGNoZWNrIGZldGNoZXMgaW5kZXguaHRtbD90cz0uLi4gd2l0aAogICAgIG5vLXN0b3JlIHRvIGNvbXBhcmUgQVBQX1ZFUlNJT04uIFRoYXQgbXVzdCByZWFjaCB0aGUgbmV0d29yazoKICAgICBjYWNoZS1maXJzdCB3aXRoIGlnbm9yZVNlYXJjaCB3b3VsZCBoYW5kIGJhY2sgdGhlIHByZWNhY2hlZAogICAgIG9sZCBwYWdlIGFuZCB0aGUgY2hlY2sgd291bGQgbmV2ZXIgc2VlIGEgbmV3ZXIgcmVsZWFzZS4KICAgICBOby1zdG9yZSBuZXR3b3JrLWZpcnN0IGhlcmUgdG9vLCBmcmVzaCBjb3B5IHN0b3JlZCB1bmRlcgogICAgIHRoZSBjYW5vbmljYWwga2V5LCBjYWNoZWQgc2hlbGwgd2hlbiBvZmZsaW5lLiAqLwogIGlmIChzYW1lT3JpZ2luICYmIC9cL2luZGV4XC5odG1sJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgZmV0Y2hOb1N0b3JlKHJlcS51cmwpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==",
+      : navigator.serviceWorker.register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHZlcnNpb24uanNvbiAodjMuMTMgYWx3YXlzLWxhdGVzdCBnYXRlKTogbmV0d29yay1vbmx5LAogICAgICAgbm8tc3RvcmUsIG5ldmVyIHByZWNhY2hlZCBhbmQgbm8gY2FjaGUgZmFsbGJhY2sg4oCUIGEKICAgICAgIGNhY2hlZCBtYW5pZmVzdCB3b3VsZCB0ZWxsIGFuIG9sZCBwaG9uZSBpdCBpcyBjdXJyZW50LAogICAgICAgYW5kIGFuIG9mZmxpbmUgZmFsbGJhY2sgd291bGQgZmFrZSBhIHBhc3NlZCBjaGVjawogICAgIC0gc3RhdGljIGFzc2V0cyArIHdlYiBmb250czogY2FjaGUtZmlyc3Qgd2l0aCBiYWNrZ3JvdW5kIHJlZnJlc2gKICAgQnVtcCBDQUNIRSB3aGVuIHNoaXBwaW5nIGEgc2NvcmVyIHVwZGF0ZS4gKi8KdmFyIENBQ0hFID0gImZ1bi1jcmlja2V0LXYzNCI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCi8qIEZldGNoIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZS4gRmFsbHMgYmFjayB0byBhIHBsYWluIGZldGNoCiAgIHdoZXJlIHRoZSBjYWNoZSBtb2RlIGlzIHVuc3VwcG9ydGVkLCBzbyBhIG5hdmlnYXRpb24gY2FuCiAgIG5ldmVyIGZhaWwganVzdCBiZWNhdXNlIG5vLXN0b3JlIHdhcyByZWplY3RlZC4gKi8KZnVuY3Rpb24gZmV0Y2hOb1N0b3JlKHVybCkgewogIHZhciByZXF1ZXN0OwogIHRyeSB7CiAgICByZXF1ZXN0ID0gZmV0Y2godXJsLCB7IGNhY2hlOiAibm8tc3RvcmUiLCBjcmVkZW50aWFsczogInNhbWUtb3JpZ2luIiB9KTsKICB9IGNhdGNoIChlKSB7CiAgICByZXR1cm4gZmV0Y2godXJsKTsKICB9CiAgcmV0dXJuIHJlcXVlc3QuY2F0Y2goZnVuY3Rpb24gKGVycikgewogICAgcmV0dXJuIGZldGNoKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyB0aHJvdyBlcnI7IH0pOwogIH0pOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmUsIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZTogYSBzaW5nbGUKICAgICAgICAgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90IHNpbmsgdGhlIHdob2xlIG9mZmxpbmUKICAgICAgICAgc2hlbGwsIGFuZCBhIHN0YWxlIEhUVFAtY2FjaGVkIHBhZ2UgbXVzdCBuZXZlciBiZQogICAgICAgICBwcmVjYWNoZWQgYXMgdGhlIG5ldyB2ZXJzaW9uLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKG5ldyBSZXF1ZXN0KHVybCwgeyBjYWNoZTogInJlbG9hZCIgfSkpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdCwgSFRUUCBjYWNoZSBieXBhc3NlZDogdGhlIGxhdGVzdCBwYWdlIChhbmQKICAgICAgIGFueSB0cmFuc2Zlci1saW5rIGhhc2gsIHdoaWNoIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspCiAgICAgICBhbHdheXMgd2lucyBvbmxpbmU7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMgb25seSB0aGUKICAgICAgIG9mZmxpbmUgZmFsbGJhY2suIE5hdmlnYXRpb24gcHJlbG9hZCBpcyBza2lwcGVkIGZvciBhbgogICAgICAgVXBkYXRlLW5vdyByZWxvYWQgc28gbm90aGluZyBwcmUtZmV0Y2hlZCBjYW4gYW5zd2VyIGl0LiAqLwogICAgdmFyIGlzVXBkYXRlUmVsb2FkID0gdXJsLnNlYXJjaFBhcmFtcy5oYXMoInVwZCIpIHx8CiAgICAgIHVybC5zZWFyY2hQYXJhbXMuaGFzKCJmcmVzaCIpOwogICAgdmFyIHByZWxvYWQgPSBpc1VwZGF0ZVJlbG9hZAogICAgICA/IFByb21pc2UucmVzb2x2ZShudWxsKQogICAgICA6IChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKTsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBwcmVsb2FkCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHByZWxvYWRlZCkgewogICAgICAgICAgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaE5vU3RvcmUocmVxLnVybCk7CiAgICAgICAgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5vLXN0b3JlIG5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyCiAgICAgdGhlIGNhbm9uaWNhbCBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaE5vU3RvcmUocmVxLnVybCkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgIH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIHZlcnNpb24uanNvbjogbmV0d29yay1vbmx5IChzZWUgaGVhZGVyKS4gT2ZmbGluZSBpdCBtdXN0CiAgICAgZmFpbCwgc28gdGhlIGdhdGUgYmxvY2tzIG5ldyBzY29yaW5nIHdpdGggYSByZXRyeSBpbnN0ZWFkCiAgICAgb2YgdHJ1c3RpbmcgYSBzdGFsZSBtYW5pZmVzdC4gKi8KICBpZiAoc2FtZU9yaWdpbiAmJiAvXC92ZXJzaW9uXC5qc29uJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aChmZXRjaE5vU3RvcmUocmVxLnVybCkpOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=",
           { scope: "./", updateViaCache: "none" });
     registration.then(watchSwRegistration).catch(function () {
       if (!PWA.rootHost) return; /* no offline shell; autosave still applies */
       return navigator.serviceWorker
-        .register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHN0YXRpYyBhc3NldHMgKyB3ZWIgZm9udHM6IGNhY2hlLWZpcnN0IHdpdGggYmFja2dyb3VuZCByZWZyZXNoCiAgIEJ1bXAgQ0FDSEUgd2hlbiBzaGlwcGluZyBhIHNjb3JlciB1cGRhdGUuICovCnZhciBDQUNIRSA9ICJmdW4tY3JpY2tldC12MzMiOwoKZnVuY3Rpb24gc2hlbGxVcmxzKCkgewogIHZhciBzY29wZSA9IHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlOyAvLyBwYWdlIGRpcmVjdG9yeSwgZW5kcyB3aXRoICIvIgogIHZhciBpbkFzc2V0cyA9IC9cL2Fzc2V0c1wvc3dcLmpzJC8udGVzdChzZWxmLmxvY2F0aW9uLnBhdGhuYW1lKTsKICB2YXIgYmFzZSA9IGluQXNzZXRzID8gc2NvcGUgKyAiYXNzZXRzLyIgOiBzY29wZTsKICByZXR1cm4gWwogICAgc2NvcGUsCiAgICBzY29wZSArICJpbmRleC5odG1sIiwKICAgIGluQXNzZXRzID8gYmFzZSArICJtYW5pZmVzdC53ZWJtYW5pZmVzdCIgOiBzY29wZSArICJtYW5pZmVzdC5qc29uIiwKICAgIGJhc2UgKyAiaWNvbi0xODAucG5nIiwKICAgIGJhc2UgKyAiaWNvbi0xOTIucG5nIiwKICAgIGJhc2UgKyAiaWNvbi01MTIucG5nIiwKICAgIGJhc2UgKyAibWFza2FibGUtNTEyLnBuZyIKICBdOwp9CgovKiBGZXRjaCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGUuIEZhbGxzIGJhY2sgdG8gYSBwbGFpbiBmZXRjaAogICB3aGVyZSB0aGUgY2FjaGUgbW9kZSBpcyB1bnN1cHBvcnRlZCwgc28gYSBuYXZpZ2F0aW9uIGNhbgogICBuZXZlciBmYWlsIGp1c3QgYmVjYXVzZSBuby1zdG9yZSB3YXMgcmVqZWN0ZWQuICovCmZ1bmN0aW9uIGZldGNoTm9TdG9yZSh1cmwpIHsKICB2YXIgcmVxdWVzdDsKICB0cnkgewogICAgcmVxdWVzdCA9IGZldGNoKHVybCwgeyBjYWNoZTogIm5vLXN0b3JlIiwgY3JlZGVudGlhbHM6ICJzYW1lLW9yaWdpbiIgfSk7CiAgfSBjYXRjaCAoZSkgewogICAgcmV0dXJuIGZldGNoKHVybCk7CiAgfQogIHJldHVybiByZXF1ZXN0LmNhdGNoKGZ1bmN0aW9uIChlcnIpIHsKICAgIHJldHVybiBmZXRjaCh1cmwpLmNhdGNoKGZ1bmN0aW9uICgpIHsgdGhyb3cgZXJyOyB9KTsKICB9KTsKfQoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJpbnN0YWxsIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgIC8qIEFkZCBmaWxlcyBvbmUgYnkgb25lLCBieXBhc3NpbmcgdGhlIEhUVFAgY2FjaGU6IGEgc2luZ2xlCiAgICAgICAgIG1pc3Npbmcgb3B0aW9uYWwgZmlsZSBtdXN0IG5vdCBzaW5rIHRoZSB3aG9sZSBvZmZsaW5lCiAgICAgICAgIHNoZWxsLCBhbmQgYSBzdGFsZSBIVFRQLWNhY2hlZCBwYWdlIG11c3QgbmV2ZXIgYmUKICAgICAgICAgcHJlY2FjaGVkIGFzIHRoZSBuZXcgdmVyc2lvbi4gKi8KICAgICAgcmV0dXJuIFByb21pc2UuYWxsKHNoZWxsVXJscygpLm1hcChmdW5jdGlvbiAodXJsKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlLmFkZChuZXcgUmVxdWVzdCh1cmwsIHsgY2FjaGU6ICJyZWxvYWQiIH0pKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogb3B0aW9uYWwgKi8gfSk7CiAgICAgIH0pKTsKICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5za2lwV2FpdGluZygpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJhY3RpdmF0ZSIsIGZ1bmN0aW9uIChldmVudCkgewogIGV2ZW50LndhaXRVbnRpbCgKICAgIGNhY2hlcy5rZXlzKCkudGhlbihmdW5jdGlvbiAoa2V5cykgewogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoa2V5cy5tYXAoZnVuY3Rpb24gKGtleSkgewogICAgICAgIHJldHVybiBrZXkgPT09IENBQ0hFID8gbnVsbCA6IGNhY2hlcy5kZWxldGUoa2V5KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7CiAgICAgIGlmIChzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZCkgewogICAgICAgIHJldHVybiBzZWxmLnJlZ2lzdHJhdGlvbi5uYXZpZ2F0aW9uUHJlbG9hZC5lbmFibGUoKQogICAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsgLyogdW5zdXBwb3J0ZWQg4oCUIHBsYWluIGZldGNoIHN0aWxsIHdvcmtzICovIH0pOwogICAgICB9CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsgcmV0dXJuIHNlbGYuY2xpZW50cy5jbGFpbSgpOyB9KQogICk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJtZXNzYWdlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgaWYgKGV2ZW50LmRhdGEgJiYgZXZlbnQuZGF0YS50eXBlID09PSAiU0tJUF9XQUlUSU5HIikgc2VsZi5za2lwV2FpdGluZygpOwp9KTsKCnNlbGYuYWRkRXZlbnRMaXN0ZW5lcigiZmV0Y2giLCBmdW5jdGlvbiAoZXZlbnQpIHsKICB2YXIgcmVxID0gZXZlbnQucmVxdWVzdDsKICBpZiAocmVxLm1ldGhvZCAhPT0gIkdFVCIpIHJldHVybjsKICB2YXIgdXJsID0gbmV3IFVSTChyZXEudXJsKTsKICB2YXIgc2FtZU9yaWdpbiA9IHVybC5vcmlnaW4gPT09IHNlbGYubG9jYXRpb24ub3JpZ2luOwogIHZhciBpc0ZvbnQgPSB1cmwuaG9zdG5hbWUgPT09ICJmb250cy5nb29nbGVhcGlzLmNvbSIgfHwKICAgIHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdzdGF0aWMuY29tIjsKICBpZiAoIXNhbWVPcmlnaW4gJiYgIWlzRm9udCkgcmV0dXJuOwoKICBpZiAocmVxLm1vZGUgPT09ICJuYXZpZ2F0ZSIpIHsKICAgIC8qIE5ldHdvcmstZmlyc3QsIEhUVFAgY2FjaGUgYnlwYXNzZWQ6IHRoZSBsYXRlc3QgcGFnZSAoYW5kCiAgICAgICBhbnkgdHJhbnNmZXItbGluayBoYXNoLCB3aGljaCBuZXZlciByZWFjaGVzIHRoZSBuZXR3b3JrKQogICAgICAgYWx3YXlzIHdpbnMgb25saW5lOyB0aGUgcHJlY2FjaGVkIHNoZWxsIGlzIG9ubHkgdGhlCiAgICAgICBvZmZsaW5lIGZhbGxiYWNrLiBOYXZpZ2F0aW9uIHByZWxvYWQgaXMgc2tpcHBlZCBmb3IgYW4KICAgICAgIFVwZGF0ZS1ub3cgcmVsb2FkIHNvIG5vdGhpbmcgcHJlLWZldGNoZWQgY2FuIGFuc3dlciBpdC4gKi8KICAgIHZhciBpc1VwZGF0ZVJlbG9hZCA9IHVybC5zZWFyY2hQYXJhbXMuaGFzKCJ1cGQiKSB8fAogICAgICB1cmwuc2VhcmNoUGFyYW1zLmhhcygiZnJlc2giKTsKICAgIHZhciBwcmVsb2FkID0gaXNVcGRhdGVSZWxvYWQKICAgICAgPyBQcm9taXNlLnJlc29sdmUobnVsbCkKICAgICAgOiAoZXZlbnQucHJlbG9hZFJlc3BvbnNlIHx8IFByb21pc2UucmVzb2x2ZShudWxsKSk7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgcHJlbG9hZAogICAgICAgIC50aGVuKGZ1bmN0aW9uIChwcmVsb2FkZWQpIHsKICAgICAgICAgIHJldHVybiBwcmVsb2FkZWQgfHwgZmV0Y2hOb1N0b3JlKHJlcS51cmwpOwogICAgICAgIH0pCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgICAgfSk7CiAgICAgICAgICB9CiAgICAgICAgICByZXR1cm4gcmVzOwogICAgICAgIH0pCiAgICAgICAgLmNhdGNoKGZ1bmN0aW9uICgpIHsKICAgICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pCiAgICAgICAgICAgIC50aGVuKGZ1bmN0aW9uIChjYWNoZWQpIHsKICAgICAgICAgICAgICByZXR1cm4gY2FjaGVkIHx8IGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSwKICAgICAgICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICAgICAgICB9KTsKICAgICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIFRoZSBwYWdlJ3MgdXBkYXRlIGNoZWNrIGZldGNoZXMgaW5kZXguaHRtbD90cz0uLi4gd2l0aAogICAgIG5vLXN0b3JlIHRvIGNvbXBhcmUgQVBQX1ZFUlNJT04uIFRoYXQgbXVzdCByZWFjaCB0aGUgbmV0d29yazoKICAgICBjYWNoZS1maXJzdCB3aXRoIGlnbm9yZVNlYXJjaCB3b3VsZCBoYW5kIGJhY2sgdGhlIHByZWNhY2hlZAogICAgIG9sZCBwYWdlIGFuZCB0aGUgY2hlY2sgd291bGQgbmV2ZXIgc2VlIGEgbmV3ZXIgcmVsZWFzZS4KICAgICBOby1zdG9yZSBuZXR3b3JrLWZpcnN0IGhlcmUgdG9vLCBmcmVzaCBjb3B5IHN0b3JlZCB1bmRlcgogICAgIHRoZSBjYW5vbmljYWwga2V5LCBjYWNoZWQgc2hlbGwgd2hlbiBvZmZsaW5lLiAqLwogIGlmIChzYW1lT3JpZ2luICYmIC9cL2luZGV4XC5odG1sJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aCgKICAgICAgZmV0Y2hOb1N0b3JlKHJlcS51cmwpLnRoZW4oZnVuY3Rpb24gKHJlcykgewogICAgICAgIGlmIChyZXMgJiYgcmVzLnN0YXR1cyA9PT0gMjAwKSB7CiAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgY2FjaGVzLm9wZW4oQ0FDSEUpLnRoZW4oZnVuY3Rpb24gKGNhY2hlKSB7CiAgICAgICAgICAgIGNhY2hlLnB1dChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwgY29weSk7CiAgICAgICAgICB9KTsKICAgICAgICB9CiAgICAgICAgcmV0dXJuIHJlczsKICAgICAgfSkuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgIHJldHVybiBjYWNoZXMubWF0Y2goc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsCiAgICAgICAgICB7IGlnbm9yZVNlYXJjaDogdHJ1ZSB9KTsKICAgICAgfSkKICAgICk7CiAgICByZXR1cm47CiAgfQoKICAvKiBDYWNoZS1maXJzdCBmb3IgaWNvbnMvbWFuaWZlc3QvZm9udHMsIHJlZnJlc2hlZCBpbiB0aGUgYmFja2dyb3VuZAogICAgIHNvIHRoZSBuZXh0IGxhdW5jaCBwaWNrcyB1cCBhbnkgY2hhbmdlLiAqLwogIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgY2FjaGVzLm1hdGNoKHJlcSwgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkudGhlbihmdW5jdGlvbiAoY2FjaGVkKSB7CiAgICAgIHZhciBuZXR3b3JrID0gZmV0Y2gocmVxKS50aGVuKGZ1bmN0aW9uIChyZXMpIHsKICAgICAgICBpZiAocmVzICYmIChyZXMuc3RhdHVzID09PSAyMDAgfHwgcmVzLnR5cGUgPT09ICJvcGFxdWUiKSkgewogICAgICAgICAgdmFyIGNvcHkgPSByZXMuY2xvbmUoKTsKICAgICAgICAgIGNhY2hlcy5vcGVuKENBQ0hFKS50aGVuKGZ1bmN0aW9uIChjYWNoZSkgeyBjYWNoZS5wdXQocmVxLCBjb3B5KTsgfSk7CiAgICAgICAgfQogICAgICAgIHJldHVybiByZXM7CiAgICAgIH0pLmNhdGNoKGZ1bmN0aW9uICgpIHsgcmV0dXJuIGNhY2hlZDsgfSk7CiAgICAgIHJldHVybiBjYWNoZWQgfHwgbmV0d29yazsKICAgIH0pCiAgKTsKfSk7Cg==",
+        .register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHZlcnNpb24uanNvbiAodjMuMTMgYWx3YXlzLWxhdGVzdCBnYXRlKTogbmV0d29yay1vbmx5LAogICAgICAgbm8tc3RvcmUsIG5ldmVyIHByZWNhY2hlZCBhbmQgbm8gY2FjaGUgZmFsbGJhY2sg4oCUIGEKICAgICAgIGNhY2hlZCBtYW5pZmVzdCB3b3VsZCB0ZWxsIGFuIG9sZCBwaG9uZSBpdCBpcyBjdXJyZW50LAogICAgICAgYW5kIGFuIG9mZmxpbmUgZmFsbGJhY2sgd291bGQgZmFrZSBhIHBhc3NlZCBjaGVjawogICAgIC0gc3RhdGljIGFzc2V0cyArIHdlYiBmb250czogY2FjaGUtZmlyc3Qgd2l0aCBiYWNrZ3JvdW5kIHJlZnJlc2gKICAgQnVtcCBDQUNIRSB3aGVuIHNoaXBwaW5nIGEgc2NvcmVyIHVwZGF0ZS4gKi8KdmFyIENBQ0hFID0gImZ1bi1jcmlja2V0LXYzNCI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCi8qIEZldGNoIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZS4gRmFsbHMgYmFjayB0byBhIHBsYWluIGZldGNoCiAgIHdoZXJlIHRoZSBjYWNoZSBtb2RlIGlzIHVuc3VwcG9ydGVkLCBzbyBhIG5hdmlnYXRpb24gY2FuCiAgIG5ldmVyIGZhaWwganVzdCBiZWNhdXNlIG5vLXN0b3JlIHdhcyByZWplY3RlZC4gKi8KZnVuY3Rpb24gZmV0Y2hOb1N0b3JlKHVybCkgewogIHZhciByZXF1ZXN0OwogIHRyeSB7CiAgICByZXF1ZXN0ID0gZmV0Y2godXJsLCB7IGNhY2hlOiAibm8tc3RvcmUiLCBjcmVkZW50aWFsczogInNhbWUtb3JpZ2luIiB9KTsKICB9IGNhdGNoIChlKSB7CiAgICByZXR1cm4gZmV0Y2godXJsKTsKICB9CiAgcmV0dXJuIHJlcXVlc3QuY2F0Y2goZnVuY3Rpb24gKGVycikgewogICAgcmV0dXJuIGZldGNoKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyB0aHJvdyBlcnI7IH0pOwogIH0pOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmUsIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZTogYSBzaW5nbGUKICAgICAgICAgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90IHNpbmsgdGhlIHdob2xlIG9mZmxpbmUKICAgICAgICAgc2hlbGwsIGFuZCBhIHN0YWxlIEhUVFAtY2FjaGVkIHBhZ2UgbXVzdCBuZXZlciBiZQogICAgICAgICBwcmVjYWNoZWQgYXMgdGhlIG5ldyB2ZXJzaW9uLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKG5ldyBSZXF1ZXN0KHVybCwgeyBjYWNoZTogInJlbG9hZCIgfSkpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdCwgSFRUUCBjYWNoZSBieXBhc3NlZDogdGhlIGxhdGVzdCBwYWdlIChhbmQKICAgICAgIGFueSB0cmFuc2Zlci1saW5rIGhhc2gsIHdoaWNoIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspCiAgICAgICBhbHdheXMgd2lucyBvbmxpbmU7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMgb25seSB0aGUKICAgICAgIG9mZmxpbmUgZmFsbGJhY2suIE5hdmlnYXRpb24gcHJlbG9hZCBpcyBza2lwcGVkIGZvciBhbgogICAgICAgVXBkYXRlLW5vdyByZWxvYWQgc28gbm90aGluZyBwcmUtZmV0Y2hlZCBjYW4gYW5zd2VyIGl0LiAqLwogICAgdmFyIGlzVXBkYXRlUmVsb2FkID0gdXJsLnNlYXJjaFBhcmFtcy5oYXMoInVwZCIpIHx8CiAgICAgIHVybC5zZWFyY2hQYXJhbXMuaGFzKCJmcmVzaCIpOwogICAgdmFyIHByZWxvYWQgPSBpc1VwZGF0ZVJlbG9hZAogICAgICA/IFByb21pc2UucmVzb2x2ZShudWxsKQogICAgICA6IChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKTsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBwcmVsb2FkCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHByZWxvYWRlZCkgewogICAgICAgICAgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaE5vU3RvcmUocmVxLnVybCk7CiAgICAgICAgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5vLXN0b3JlIG5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyCiAgICAgdGhlIGNhbm9uaWNhbCBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaE5vU3RvcmUocmVxLnVybCkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgIH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIHZlcnNpb24uanNvbjogbmV0d29yay1vbmx5IChzZWUgaGVhZGVyKS4gT2ZmbGluZSBpdCBtdXN0CiAgICAgZmFpbCwgc28gdGhlIGdhdGUgYmxvY2tzIG5ldyBzY29yaW5nIHdpdGggYSByZXRyeSBpbnN0ZWFkCiAgICAgb2YgdHJ1c3RpbmcgYSBzdGFsZSBtYW5pZmVzdC4gKi8KICBpZiAoc2FtZU9yaWdpbiAmJiAvXC92ZXJzaW9uXC5qc29uJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aChmZXRjaE5vU3RvcmUocmVxLnVybCkpOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=",
           { scope: "./", updateViaCache: "none" })
         .then(watchSwRegistration)
         .catch(function () { /* scoring still works; shell just won't cache */ });
@@ -20617,6 +21115,34 @@ function wizStartMatch() {
     w.error = "The opening bowler can't also be batting — pick a different player.";
     render(); return;
   }
+  /* Always-latest gate (v3.13) at the actual start, not just
+     the New match tap: an update published during setup (or a
+     deep-linked setup) still blocks the first ball. Setup is
+     preserved either way; offline blocks a new match with a
+     retry, exactly like takeover. */
+  if (w.starting &&
+      Date.now() - (Number(w.startingAt) || 0) < 15000) return;
+  w.starting = true;
+  w.startingAt = Date.now();
+  w.error = "🔎 Checking for the latest version…";
+  render();
+  ensureLatestBeforeScoring("new", {
+    retry: function () { wizStartMatch(); },
+  }, function (ok, decision) {
+    w.starting = false;
+    w.startingAt = 0;
+    if (!ok) {
+      w.error = decision.detail;
+      render();
+      return;
+    }
+    w.error = "";
+    wizCreateMatch(w, nameA, nameB, tossWinner, battingFirst,
+      s, ns, bw);
+  });
+}
+function wizCreateMatch(w, nameA, nameB, tossWinner, battingFirst,
+    s, ns, bw) {
   var state = {
     version: 1,
     shotMapVersion: SHOT_MAP_VERSION,
@@ -27092,13 +27618,13 @@ document.addEventListener("click", function (e) {
     case "import-pasted":
       importBackupText(ui.importText, "pasted backup"); break;
     case "new-match":
-      /* Saved matches are never replaced: a new setup is added
-         alongside them, and an unfinished setup draft resumes. */
-      if (!ui.wiz || wizIsPristine(ui.wiz)) ui.wiz = freshWizard();
-      ui.view = "wizard"; ui.confirmNew = false; render(); break;
     case "new-match-confirm":
-      if (!ui.wiz || wizIsPristine(ui.wiz)) ui.wiz = freshWizard();
-      ui.view = "wizard"; ui.confirmNew = false; render(); break;
+      /* Saved matches are never replaced: a new setup is added
+         alongside them, and an unfinished setup draft resumes.
+         Always-latest gate first (v3.13): an outdated phone is
+         told to refresh before setup even opens. */
+      startNewMatchSetup();
+      break;
     case "new-match-cancel":
       ui.confirmNew = false; render(); break;
     case "load-pasted": {
@@ -27525,6 +28051,7 @@ document.addEventListener("click", function (e) {
     case "handback-confirm": handBackScoring(); break;
     case "resume-scoring": resumeScoring(false); break;
     case "server-check-retry": retryServerGate(); break;
+    case "version-refresh": applyAppUpdate(); break;
     /* Continue scoring with Match ID + PIN (home) and the
        watching-banner PIN takeover. No stale-lock takeover:
        these, a transfer QR/link, and an explicit hand-back
