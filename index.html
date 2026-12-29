@@ -1438,6 +1438,18 @@ select.text-input{font:inherit;color:var(--text);min-height:48px;
   font-size:30px;font-weight:900;letter-spacing:.14em;overflow-wrap:anywhere}
 .pin-box .pin-cap{font-size:12px;font-weight:800;letter-spacing:.06em;
   text-transform:uppercase;color:var(--dim)}
+/* Match ID + masked scorer PIN in the scorer match-info line
+   (v3.11): inline, no extra row. Scorer view only — never in
+   the live payload, viewer, share image, PDF or commentary. */
+.match-id-pin{white-space:nowrap}
+.match-id-pin strong{color:var(--text);
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.match-id-pin button{display:inline-flex;align-items:center;
+  min-height:32px;padding:4px 7px;border-radius:8px;
+  background:var(--surface-2);color:var(--accent);
+  font-weight:800;font-size:13px;vertical-align:middle}
+.match-id-pin .pin-reveal{font-family:ui-monospace,
+  SFMono-Regular,Menlo,monospace;letter-spacing:.08em}
 .handback-btn{width:100%;margin-top:16px;border:1px solid var(--sky);border-radius:var(--radius);
   padding:14px;font-family:var(--font-display);font-weight:800;color:var(--text);
   background:var(--surface);min-height:52px}
@@ -2140,7 +2152,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v3.10";
+var APP_VERSION = "v3.11";
 var APP_VERSION_DATE = "Dec 29, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -6474,6 +6486,10 @@ var ui = {
                           // watching-banner PIN takeover (never saved)
   confirmPinReset: false, // transfer sheet: reset scorer PIN confirm
   pinCopied: false,
+  pinRevealedFor: "",     // matchId whose PIN is tap-revealed
+                          // in match info (never autosaved)
+  matchIdCopied: false,
+  pinOnlyCopied: false,
   openingMatchId: "",     // shared match being fetched to open
   backup: null,           // ball-backup restore sheet (never autosaved)
   backupCleanStatus: "",  // Clean old backups feedback (not autosaved)
@@ -7014,6 +7030,15 @@ function update(next) {
   }
   if (!match || next.matchId !== match.matchId) {
     setLockMode(next.matchId, "owner", scorerId(), Date.now(), false);
+    if (totalEvents(next) === 0) {
+      /* Brand-new match created on this phone: no server
+         state exists to check against (v3.11 gate exempt,
+         including offline creation at the ground). */
+      serverGate.createdHere[next.matchId] = true;
+      serverGate.matchId = next.matchId;
+      serverGate.status = "passed";
+      serverGate.passedForMatchId = next.matchId;
+    }
   }
   var prevPhase = match && next.matchId === match.matchId
     ? match.phase : null;
@@ -7559,8 +7584,9 @@ function setLiveStatus(status) {
 }
 /** Queue the current match for publishing. Debounced ~800ms so a burst
  *  of balls sends one snapshot; immediate=true flushes right away. */
-function schedulePublish(immediate) {
+function schedulePublish(immediate, opts) {
   if (!match) return;
+  opts = opts || {};
   ensureMatchId(match);
   if (scorerLock.matchId !== match.matchId) {
     beginLockCheck(); // never publish before knowing who holds the lock
@@ -7568,20 +7594,35 @@ function schedulePublish(immediate) {
   }
   if (scorerLock.mode === "checking" &&
       scorerLock.matchId === match.matchId) return; // don't clobber the holder
+  var releasing = false;
   if (isLockedOut()) {
     /* The one publish a locked-out phone may make: the final
        hand-back release. After that it never publishes again
        until it claims scoring back. */
-    var releasing = scorerLock.mode === "released" &&
+    releasing = scorerLock.mode === "released" &&
       scorerLock.handedBack && !scorerLock.releaseQueued;
     if (!releasing) return;
+  }
+  /* First-publish server check (v3.11): an owner copy that
+     has not passed the gate for this match (new phone,
+     reopened tab, imported copy) checks live + backup and
+     loads any ahead state before its first ball/heartbeat
+     publish. Matches created here and the admin-restore
+     publish are exempt — their state is the newest by
+     construction / explicit admin authority. */
+  if (!releasing &&
+      serverGate.passedForMatchId !== match.matchId &&
+      !serverGate.createdHere[match.matchId] &&
+      serverGate.bypassPublishFor !== match.matchId) {
+    beginLockCheck();
+    return;
   }
   /* Never publish a stale full-state snapshot alongside a fresh
      score: wait the few ms compression takes, then queue. */
   if (scorerStateCache.matchId !== match.matchId ||
       scorerStateCache.json !== matchStateJsonForSync(match)) {
     refreshScorerStatePayload(match, function () {
-      schedulePublish(immediate);
+      schedulePublish(immediate, opts);
     });
     return;
   }
@@ -7598,8 +7639,26 @@ function schedulePublish(immediate) {
   try {
     var seq = (livePub.seqByMatch[match.matchId] || 0) + 1;
     livePub.seqByMatch[match.matchId] = seq;
+    var bypass = serverGate.bypassPublishFor ===
+      match.matchId;
+    if (bypass) serverGate.bypassPublishFor = "";
     livePub.pending = {
-      matchId: match.matchId, state: liveStateJson(match), seq: seq,
+      matchId: match.matchId, state: liveStateJson(match),
+      seq: seq,
+      /* Progress meta for the publish guard (v3.11): compared
+         against the live payload + backup index before any
+         POST, so a stale snapshot never overwrites either. */
+      meta: {
+        seq: Number(match.backupSeq) || 0,
+        events: totalEvents(match),
+        balls: matchBallProgress(match) || 0,
+        innings: (match.innings || []).length,
+        phase: match.phase || "live",
+        fp: backupFingerprint(match),
+        score: backupScoreSummary(match),
+        claim: !!opts.claim,
+        bypass: bypass,
+      },
     };
   } catch (e) { return; /* publishing must never break scoring */ }
   livePub.status = BRIDGE_URL ? "publishing" : "offline";
@@ -7658,6 +7717,7 @@ function flushPublish() {
         state: trimLivePayload(JSON.parse(payload.state),
           LIVE_PAYLOAD_BUDGET),
         seq: payload.seq,
+        meta: payload.meta,
       };
     } catch (e) { /* unparseable: verification below will flag it */ }
   }
@@ -7684,19 +7744,26 @@ function flushPublish() {
   livePub.pending = null;
   livePub.inFlight = true;
   setLiveStatus("publishing");
-  /* Stale-copy guard, fresh-read half: read the server's
-     current progress (the viewer's own gviz path) before
-     every publish/heartbeat — no exceptions, pagehide
-     included: a closing stale tab must not get one last
-     overwrite in. (Autosave already holds the match locally,
-     so if unload beats the guard read the next open
-     republishes; nothing is lost.) A read failure never
-     blocks the real scorer — offline scoring publishes as
-     before and the known-progress guard + lock poll still
-     stand watch. */
+  /* Publish guard (v3.09 fresh-read + v3.11 server check):
+     read BOTH the live payload and the latest ball-backup
+     index before every publish/heartbeat — no exceptions,
+     pagehide included: a closing stale tab must not get one
+     last overwrite in. A snapshot behind the backup index,
+     behind the live score by >2 balls, or publishing over
+     another scorer's fresh lock (not a gate-passed claim)
+     is dropped and this copy demotes view-only, loading the
+     latest server state. Read failure: a gate-passed scorer
+     publishes as before (offline scoring); a copy that never
+     passed the gate is held and gated instead — its first
+     publish never goes out unchecked. */
   var guardStartedAt = Date.now();
-  fetchLivePayload(payload.matchId, function (serverPayload,
-      readFailed) {
+  Promise.all([
+    fetchSheetTab(payload.matchId),
+    fetchBackupIndexPromise(payload.matchId),
+  ]).then(function (legs) {
+    var serverPayload = legs[0].payload;
+    var readFailed = !!(legs[0].failed || legs[1].failed);
+    var backupLatest = legs[1].latest;
     if (Date.now() - guardStartedAt > 20000 &&
         !(livePub.pending &&
           livePub.pending.matchId === payload.matchId &&
@@ -7719,10 +7786,67 @@ function flushPublish() {
       flushPublish();
       return;
     }
-    if (!readFailed && serverPayload &&
-        isStaleSnapshot(payload.matchId, snapshotBalls)) {
+    var meta = payload.meta || {};
+    if (!readFailed && !meta.bypass && !isRelease) {
+      if (serverPayload &&
+          isStaleSnapshot(payload.matchId, snapshotBalls)) {
+        livePub.inFlight = false;
+        demoteStaleCopy(payload.matchId, serverPayload);
+        return;
+      }
+      /* Behind the latest ball backup: the live record may
+         already have regressed, but the checkpoint index
+         still knows the real score — never publish over it. */
+      if (backupLatest && serverGateDecision(
+          meta, null, metaProgress(backupLatest), {})
+          .action !== "pass") {
+        livePub.inFlight = false;
+        demoteStaleCopy(payload.matchId, serverPayload);
+        runServerGate("watch", finishOpenGate);
+        return;
+      }
+      /* Another scorer holds a fresh lock: this copy was
+         taken over from (or never claimed). Only a
+         gate-passed claim publish may take the lock; a
+         heartbeat/ball publish from the old copy stops
+         here instead of flipping the match back. The 30s
+         grace after our own claim covers gviz lag showing
+         the previous holder while our claim lands. */
+      var serverLock = serverPayload &&
+        isPlainObject(serverPayload.scorerLock)
+        ? serverPayload.scorerLock : null;
+      var claimGrace = serverGate.claimedForMatchId ===
+          payload.matchId &&
+        Date.now() - (serverGate.claimedAt || 0) < 30000;
+      if (serverLock && serverLock.id &&
+          serverLock.id !== scorerId() && !meta.claim &&
+          !claimGrace &&
+          (serverLock.released ||
+           Date.now() - (Number(serverLock.heartbeat) || 0) <=
+             LOCK_STALE_MS)) {
+        livePub.inFlight = false;
+        applyRemotePayload(serverPayload, function () {
+          setLockMode(payload.matchId,
+            serverLock.released ? "released" : "spectator",
+            serverLock.id,
+            Number(serverLock.heartbeat) || 0, false);
+          showToast(serverLock.released
+            ? "✋ Scoring handed back — tap Resume scoring."
+            : "👀 Other scorer is scoring — " +
+              "you're watching live.");
+          render();
+        });
+        return;
+      }
+    }
+    if (readFailed && !isRelease && !meta.bypass &&
+        serverGate.passedForMatchId !== payload.matchId &&
+        !serverGate.createdHere[payload.matchId]) {
+      /* Never passed the gate and the server can't be
+         checked: hold the publish and gate this copy. */
       livePub.inFlight = false;
-      demoteStaleCopy(payload.matchId, serverPayload);
+      if (match && match.matchId === payload.matchId)
+        beginLockCheck();
       return;
     }
     if (match && payload.matchId === match.matchId &&
@@ -7755,7 +7879,8 @@ function postPublish(payload, sentUpdatedAt, sentParsed) {
     setLiveStatus(livePub.pending || livePub.failed
       ? "publishing" : "live");
     if (livePub.pending) flushPublish();
-    else schedulePublishVerify(payload.matchId, sentUpdatedAt);
+    else schedulePublishVerify(payload.matchId, sentUpdatedAt,
+      payload.meta);
     /* Finalize guard (v3.01): a finished publish gets its
        own read-back below, independent of which match is
        open by then — nbtsxn's final overs/finalize never
@@ -7792,16 +7917,16 @@ function postPublish(payload, sentUpdatedAt, sentParsed) {
  *  is declared failed: the pill shows ⚠️ and a fresh snapshot is
  *  retried with backoff. A read that itself fails is inconclusive,
  *  not a publish failure. */
-function schedulePublishVerify(matchId, sentUpdatedAt) {
+function schedulePublishVerify(matchId, sentUpdatedAt, meta) {
   if (!sentUpdatedAt) return;
   if (livePub.verifyTimer) clearTimeout(livePub.verifyTimer);
   var seq = ++livePub.verifySeq;
   livePub.verifyTimer = setTimeout(function () {
     livePub.verifyTimer = 0;
-    verifyPublish(matchId, sentUpdatedAt, seq, 0);
+    verifyPublish(matchId, sentUpdatedAt, seq, 0, meta);
   }, 5000);
 }
-function verifyPublish(matchId, sentUpdatedAt, seq, tries) {
+function verifyPublish(matchId, sentUpdatedAt, seq, tries, meta) {
   if (seq !== livePub.verifySeq) return; // superseded by a newer publish
   if (livePub.pending || livePub.inFlight) return; // newer one verifies itself
   if (livePub.stopped && livePub.stoppedFor === matchId) return;
@@ -7812,6 +7937,10 @@ function verifyPublish(matchId, sentUpdatedAt, seq, tries) {
     var storedAt = payload
       ? (Date.parse(payload.updatedAt || "") || 0) : 0;
     if (!readFailed && storedAt >= sentUpdatedAt) {
+      /* Verified on the server: remember its seq so an
+         offline reopen can prove this copy matches the
+         last known server state (v3.11 gate). */
+      if (meta) noteServerKnown(matchId, meta);
       livePub.failed = false;
       livePub.attempts = 0;
       setLiveStatus("live");
@@ -7820,7 +7949,7 @@ function verifyPublish(matchId, sentUpdatedAt, seq, tries) {
     if (tries < 1) {
       livePub.verifyTimer = setTimeout(function () {
         livePub.verifyTimer = 0;
-        verifyPublish(matchId, sentUpdatedAt, seq, tries + 1);
+        verifyPublish(matchId, sentUpdatedAt, seq, tries + 1, meta);
       }, 6000);
       return;
     }
@@ -8181,6 +8310,12 @@ function prepareBallBackup(prev, next) {
 }
 function dispatchBallBackup(job) {
   if (!job) return;
+  /* A copy that has not passed the server-check gate (v3.11)
+     never checkpoints either — its stale branch must not
+     enter the backup index. */
+  if (serverGate.matchId === job.snapshot.matchId &&
+      (serverGate.status === "checking" ||
+       serverGate.status === "blocked")) return;
   queueBallBackup(job.snapshot, job.seq, job.kind, job.at)
     .catch(function () { /* queue retries; never break scoring */ });
 }
@@ -8498,6 +8633,13 @@ function fetchBackupIndex(matchId, cb) {
    checkpoint the current state now. */
 function checkBackupsOnOpen(matchId) {
   if (!match || match.matchId !== matchId) return;
+  /* Never before the server-check gate decides (v3.11): a
+     catch-up checkpoint from a stale copy would stamp its
+     regressed state with a fresh seq in the backup index.
+     The gate calls this again once it passes. */
+  if (serverGate.matchId === matchId &&
+      (serverGate.status === "checking" ||
+       serverGate.status === "blocked")) return;
   if (backupCheckInFlightFor === matchId) return;
   if (deletedMatchIds()[matchId]) return;
   backupCheckInFlightFor = matchId;
@@ -8523,7 +8665,11 @@ function checkBackupsOnOpen(matchId) {
         latest.events < localEvents ||
         (latest.seq === localSeq && latest.fp !== localFp);
     if (!behind) return;
-    if (isLockedOut() && scorerLock.staleCopy) return;
+    /* Catch-up checkpoints are the scorer's job: a watcher
+       mirroring the latest state must not stamp new seqs
+       into the index, and a demoted stale copy never does. */
+    if (isLockedOut()) return;
+    if (scorerLock.mode === "checking") return;
     var seq = Math.max(localSeq, latest ? latest.seq : 0,
       localEvents);
     if (latest && seq === latest.seq && latest.fp !== localFp)
@@ -8876,6 +9022,17 @@ function restoreFromBackup(key) {
     scorerLock.staleCopy = false;
     scorerLock.staleMatchId = "";
     setLockMode(matchId, "owner", scorerId(), Date.now(), false);
+    /* Admin restore is the one deliberate exception to the
+       v3.11 gate: the restored checkpoint may be older than
+       the server score by design, and the admin PIN +
+       confirm is the authority. One publish bypasses the
+       guard; scoring after it is gate-passed as owner. */
+    serverGate.matchId = matchId;
+    serverGate.status = "passed";
+    serverGate.passedForMatchId = matchId;
+    serverGate.bypassPublishFor = matchId;
+    serverGate.claimedForMatchId = matchId;
+    serverGate.claimedAt = Date.now();
     if (livePub.stopped && livePub.stoppedFor === matchId) {
       livePub.stopped = false;
       livePub.stoppedFor = "";
@@ -9118,6 +9275,40 @@ var scorerLock = {
      tabs on one device share the scorerId). */
   staleCopy: false,
   staleMatchId: "",
+};
+/* Server-check-before-scoring gate (v3.11): ye7vfg's last proper
+   scorer reached 2 overs of the 2nd innings, then a stale copy
+   holding the start-of-match state claimed scoring and overwrote
+   the server to 0/0. From v3.11 NO phone claims, resumes,
+   transfers into, reopens as scorer, or first-publishes a match
+   until it has fetched BOTH the live payload and the latest
+   ball-backup index/checkpoint for that match and compared
+   progress (backup seq, events, balls, innings, phase) with its
+   local state. Server/backup ahead -> that state is loaded here
+   first ("Loaded latest score from server: …"); behind by more
+   than 2 balls / an earlier innings with no loadable state ->
+   view-only, close/refresh; check failed/offline -> no takeover
+   from stale state (only a local state matching the last known
+   server seq, a match created on this phone, or this phone's own
+   stored-owner continuation may score). The takeover publish —
+   the one that pops "someone took over" on the current scorer —
+   is only sent after this gate passes. */
+var serverGate = {
+  matchId: "",
+  status: "idle", // idle | checking | passed | blocked
+  auth: "",       // open | watch | resume | transfer | pin | admin
+  at: 0,          // last attempt start (ms epoch)
+  reason: "",     // blocked reason code
+  detail: "",     // human-readable blocked / loaded detail
+  loadedSummary: "", // score loaded from server, when adopted
+  pendingAuth: "",
+  pendingMessage: "",
+  pendingCb: null,
+  inFlightKey: "",
+  passedForMatchId: "",
+  createdHere: {},   // matchIds created in this session
+  bypassPublishFor: "", // admin restore: one guarded publish
+  lastKnown: null,   // matchId -> {seq,events,balls,fp,at}
 };
 var scorerStateCache = { matchId: "", json: "", payload: null };
 var cachedScorerId = "";
@@ -9406,30 +9597,34 @@ function attemptPinTakeover(matchId, pin, mode, cb) {
     return;
   }
   if (pinLockoutLeftMs() > 0) { cb(pinLockoutText()); return; }
-  fetchLivePayload(matchId, function (payload, failed) {
-    if (failed) {
-      cb("Couldn't reach the shared scorebook — check your " +
-        "connection and try again.");
+  /* Server check before takeover (v3.11): fetch the live
+     payload AND the latest ball backup; the state verified
+     and claimed from is whichever is newest, so a regressed
+     live record (ye7vfg 0/0) cannot hand scoring to a stale
+     copy, and an offline phone cannot take over at all. */
+  fetchServerCandidate(matchId).then(function (res) {
+    var payload = res.livePayload;
+    if (res.fetchFailed) {
+      cb("Couldn't check the server score — check your " +
+        "connection and try again. Scoring is never taken " +
+        "over without checking the server first.");
       return;
     }
-    if (!payload) {
+    if (res.deleted) {
+      cb("That match was deleted by an admin.");
+      return;
+    }
+    if (!payload && !res.candidate) {
       cb("No match found with ID " + matchId + " in the " +
         (IS_PPE ? "TEST/PPE" : "Live") + " scorebook. Check " +
         "the ID, or ask the scorer to open the match once so " +
         "it publishes.");
       return;
     }
-    if (payload.deleted) {
-      cb("That match was deleted by an admin.");
-      return;
-    }
-    var encoded = typeof payload.scorerState === "string"
-      ? payload.scorerState : "";
-    var decode = encoded
-      ? decodeTransferPayload(encoded).catch(function () { return null; })
-      : Promise.resolve(null);
-    decode.then(function (state) {
-      if (state && state.matchId !== matchId) state = null;
+    payload = payload || {};
+    var state = res.candidate;
+    if (state && state.matchId !== matchId) state = null;
+    (function () {
       var verify;
       if (mode === "admin") {
         verify = loadAdmins().then(function () {
@@ -9523,36 +9718,119 @@ function attemptPinTakeover(matchId, pin, mode, cb) {
         }
         noteDirectoryMatch(match, true);
         saveLocal();
+        /* The claim re-checks the server (live + backup) and
+           loads any ahead state before publishing the
+           takeover — the current scorer's "someone took
+           over" popup only fires after that check passes. */
         claimScoring(mode === "admin"
           ? "🔐 Admin takeover — you're scoring now; every " +
             "other phone is view-only."
           : "🏏 You're scoring now — the previous scorer's " +
-            "phone is view-only.");
-        cb(null);
+            "phone is view-only.",
+          { auth: mode === "admin" ? "admin" : "pin",
+            onDone: cb });
       });
-    });
+    })();
   });
 }
 
-/** Claim scoring on this phone and publish the claim at once, so
- *  the previous scorer's phone locks itself within one poll. */
-function claimScoring(message) {
+/** Claim scoring on this phone — ONLY after the server-check
+ *  gate (v3.11) fetches the live payload + latest ball backup
+ *  and loads any ahead state here. opts.auth: "transfer" |
+ *  "pin" | "admin" (authorized takeover: may take from a
+ *  fresh holder) or "resume" (hand-back consent only: refuses
+ *  while another scorer holds a fresh lock). opts.onDone(err)
+ *  for the PIN forms. The claim publish — what pops "someone
+ *  took over" on the current scorer's phone — is sent only
+ *  once the gate has passed, never from stale local state. */
+function claimScoring(message, opts) {
+  if (!match) return;
+  opts = opts || {};
+  var auth = opts.auth || "transfer";
+  var onDone = opts.onDone || null;
+  ensureMatchId(match);
+  var matchId = match.matchId;
+  serverGate.pendingAuth = auth;
+  serverGate.pendingMessage = message || "";
+  serverGate.pendingCb = onDone;
+  runServerGate(auth, function (result) {
+    if (!match || match.matchId !== matchId) {
+      if (onDone) onDone("Match changed — try again.");
+      return;
+    }
+    if (!result.ok) {
+      if (onDone) onDone(result.detail ||
+        "Server check blocked scoring on this phone.");
+      render();
+      return;
+    }
+    var lock = result.lock;
+    if (auth === "resume" && lock && lock.id &&
+        lock.id !== scorerId() && !lock.released &&
+        Date.now() - (Number(lock.heartbeat) || 0) <=
+          LOCK_STALE_MS) {
+      setLockMode(matchId, "spectator", lock.id,
+        Number(lock.heartbeat) || 0, false);
+      showToast("👀 Other scorer is scoring — " +
+        "you're watching live.");
+      if (onDone) onDone("Other scorer is scoring.");
+      render();
+      return;
+    }
+    if (match.phase === "finished" && auth !== "admin") {
+      /* The server state loaded by the gate is finished:
+         opening/transferring it never resumes it (v2.83). */
+      setLockMode(matchId, "released",
+        lock && lock.id ? lock.id : "",
+        lock ? Number(lock.heartbeat) || 0 : 0, false);
+      showToast("🏁 Match ended — viewing the final result. " +
+        "Opening it doesn't resume it.");
+      if (onDone) onDone(null);
+      render();
+      checkBackupsOnOpen(matchId);
+      return;
+    }
+    if (match.phase === "finished" && auth === "admin") {
+      confirmFinishedResume(match);
+    }
+    serverGate.pendingCb = null;
+    doClaimScoring(message, result);
+    if (onDone) onDone(null);
+  });
+}
+function doClaimScoring(message, gateResult) {
   if (!match) return;
   ensureMatchId(match);
   ensureScorerPin(match); // older match: PIN minted on takeover
   /* Explicit takeover is the one way out of a stale-copy
-     demotion; the latest state was fetched before claiming. */
+     demotion — now only after the gate loaded the latest
+     server/backup state here, so this phone scores from the
+     newest score, never its stale copy. */
   scorerLock.staleCopy = false;
   scorerLock.staleMatchId = "";
   noteOwnProgress(match.matchId, matchBallProgress(match));
-  setLockMode(match.matchId, "owner", scorerId(), Date.now(), false);
+  serverGate.claimedForMatchId = match.matchId;
+  serverGate.claimedAt = Date.now();
+  setLockMode(match.matchId, "owner", scorerId(),
+    Date.now(), false);
   if (livePub.stopped && livePub.stoppedFor === match.matchId) {
     livePub.stopped = false; livePub.stoppedFor = "";
   }
-  schedulePublish(true);
-  if (message) showToast(message);
+  noteDirectoryMatch(match, true);
+  schedulePublish(true, { claim: true });
+  var loaded = gateResult && gateResult.adopted &&
+    gateResult.loadedSummary
+    ? "Loaded latest score from server: " +
+      gateResult.loadedSummary + " · "
+    : "";
+  if (message || loaded) showToast(loaded + (message || ""));
   maybeOpenBowlerSheet(); // resumed between overs: pick the bowler
   render();
+  checkBackupsOnOpen(match.matchId);
+  if (restoreTransferSheet) {
+    restoreTransferSheet = false;
+    openTransfer();
+  }
 }
 /** End scoring here: publish the final state with the lock
  *  released, then watch like everyone else until resumed. */
@@ -9580,33 +9858,17 @@ function resumeScoring(takeover) {
      stays open to whoever is scoring. On a finished match it
      also takes the resume confirmation, and only inside the
      two-day window (v2.83) — opening the match alone never
-     resumes it. */
+     resumes it. The claim itself is server-checked (v3.11):
+     live + latest backup are fetched and any ahead state is
+     loaded here before scoring unlocks, and a fresh lock
+     held by another scorer still refuses the resume. */
   if (adminBlocksFinishedEdit()) return;
   if (match.phase === "finished" &&
       askResumeFinished("resume-scoring")) return;
-  var matchId = match.matchId;
-  fetchLivePayload(matchId, function (payload) {
-    if (!match || match.matchId !== matchId) return;
-    var lock = payload && isPlainObject(payload.scorerLock)
-      ? payload.scorerLock : null;
-    var freshOther = lock && lock.id && lock.id !== scorerId() &&
-      !lock.released &&
-      Date.now() - (Number(lock.heartbeat) || 0) <= LOCK_STALE_MS;
-    if (freshOther) {
-      applyRemotePayload(payload, function () {
-        setLockMode(matchId, "spectator", lock.id,
-          Number(lock.heartbeat) || 0, false);
-        showToast("👀 Other scorer is scoring — you're watching live.");
-        render();
-      });
-      return;
-    }
-    applyRemotePayload(payload, function () {
-      claimScoring(takeover
-        ? "🏏 You took over scoring — the other phone is watching live."
-        : "🏏 You're scoring again — the other phone is watching live.");
-    });
-  });
+  claimScoring(takeover
+    ? "🏏 You took over scoring — the other phone is watching live."
+    : "🏏 You're scoring again — the other phone is watching live.",
+    { auth: "resume" });
 }
 
 /** The bridge sanitizes the tab name it writes to, stripping
@@ -9736,6 +9998,20 @@ function applyRemotePayload(payload, cb) {
        reopened, or a resume/undo/settings entry after the
        finish — may bring it back in progress. */
     if (incomingUnfinishes(match, state)) { cb(); return; }
+    /* Stale mirror guard (v3.11): a regressed live snapshot
+       (stale copy overwrote the tab, gviz lag) must never
+       roll this phone back from a newer state it already
+       holds — e.g. one just loaded from the ball backup by
+       the server-check gate. Fewer events at a lower/equal
+       backup seq is stale; an undo correction carries a
+       higher seq and still mirrors. */
+    var localProg = stateProgress(match);
+    var remoteProg = stateProgress(state);
+    if (remoteProg.events < localProg.events &&
+        remoteProg.seq <= localProg.seq) { cb(); return; }
+    if (remoteProg.balls < localProg.balls - 2 &&
+        remoteProg.seq <= localProg.seq) { cb(); return; }
+    noteServerKnown(matchId, remoteProg);
     scorerLock.lastAppliedPayload = encoded;
     scorerStateCache = {
       matchId: matchId, json: matchStateJsonForSync(state),
@@ -9754,26 +10030,39 @@ function pollScorerLock() {
   if (!match || ui.view === "wizard" || scorerLock.pollInFlight) return;
   ensureMatchId(match);
   var matchId = match.matchId;
+  /* Server-check gate (v3.11) owns every transition into
+     scoring: while it checks, the poll stands down; while it
+     blocks an open/watch, the poll retries it periodically
+     (a blocked takeover waits for the Retry button, so it
+     never steals scoring minutes later unasked). */
+  if (serverGate.matchId === matchId &&
+      serverGate.status === "checking") return;
+  if (serverGate.matchId === matchId &&
+      serverGate.status === "blocked" &&
+      (serverGate.pendingAuth === "open" ||
+       serverGate.pendingAuth === "watch")) {
+    if (Date.now() - serverGate.at > 12000) {
+      retryServerGate();
+    }
+    return;
+  }
+  /* A blocked takeover (pin/transfer/resume) still mirrors
+     the live score below — view-only — without losing its
+     pending authorization or retry. */
   scorerLock.pollInFlight = true;
   fetchLivePayload(matchId, function (payload, failed) {
     scorerLock.pollInFlight = false;
     if (!match || match.matchId !== matchId) return;
     var prevMode = scorerLock.mode;
     if (failed) {
-      /* Offline: a checking phone assumes scoring (ground rules —
-         scoring must work with no signal); a watcher stays locked.
-         A finished match is the exception (v2.83): opening it
-         offline must not claim scoring or publish it as live —
-         it stays view-only until a confirmed resume. */
+      /* Offline (v3.11): a checking phone no longer assumes
+         scoring — that is how a stale copy took over. The
+         gate decides: created here, local seq matching the
+         last known server seq, or this phone's stored-owner
+         continuation may score; anything else stays blocked
+         view-only with a retry. A watcher stays locked. */
       if (prevMode === "checking") {
-        if (match.phase === "finished") {
-          setLockMode(matchId, "released", "", 0, false);
-        } else {
-          setLockMode(matchId, "owner", scorerId(), Date.now(), false);
-          ensureScorerPin(match);
-          schedulePublish(true);
-        }
-        render();
+        runServerGate("open", finishOpenGate);
       }
       return;
     }
@@ -9791,6 +10080,19 @@ function pollScorerLock() {
     }
     var lock = payload && isPlainObject(payload.scorerLock)
       ? payload.scorerLock : null;
+    if (serverGate.matchId === matchId &&
+        serverGate.status === "blocked") {
+      /* Blocked takeover: mirror only, never transition
+         into scoring/released from the poll. */
+      applyRemotePayload(payload, function () {
+        setLockMode(matchId, "spectator",
+          lock && lock.id ? lock.id : scorerId(),
+          lock ? Number(lock.heartbeat) || 0 : Date.now(),
+          false);
+        render();
+      });
+      return;
+    }
     /* Stale-copy guard (v3.09): a tab that could publish
        (owner, or checking with our own lock id — an extra tab
        on this device) but sits more than 2 balls behind the
@@ -9822,20 +10124,14 @@ function pollScorerLock() {
       return;
     }
     if (!lock || !lock.id) {
-      /* Nothing published yet, or an older scorer version without
-         the lock. A watcher stays watching (score line still
-         syncs); a checking phone takes scoring — unless the
-         match is finished (v2.83): opening it never claims
-         scoring, it stays view-only until a confirmed resume. */
+      /* Nothing published yet, or an older scorer version
+         without the lock. A watcher stays watching (score
+         line still syncs); a checking phone goes through
+         the server-check gate (v3.11) — the backup index may
+         still be ahead of this copy even with no live lock —
+         before it may take scoring. */
       if (prevMode === "checking") {
-        if (match.phase === "finished") {
-          setLockMode(matchId, "released", "", 0, false);
-        } else {
-          setLockMode(matchId, "owner", scorerId(), Date.now(), false);
-          ensureScorerPin(match);
-          schedulePublish(true);
-        }
-        render();
+        runServerGate("open", finishOpenGate);
       } else if (prevMode === "spectator" || prevMode === "released" ||
           (scorerLock.staleCopy &&
             scorerLock.staleMatchId === matchId)) {
@@ -9864,11 +10160,20 @@ function pollScorerLock() {
     }
     if (lock.id === scorerId()) {
       if (prevMode !== "owner") {
-        applyRemotePayload(payload, function () {
-          setLockMode(matchId, "owner", scorerId(), Date.now(), false);
-          ensureScorerPin(match);
-          render();
-        });
+        /* Lock id is ours (extra tab / reopened copy): still
+           no scoring until the server check passes and any
+           ahead server/backup state is loaded here (v3.11). */
+        if (serverGate.passedForMatchId === matchId &&
+            serverGate.status === "passed") {
+          applyRemotePayload(payload, function () {
+            setLockMode(matchId, "owner", scorerId(),
+              Date.now(), false);
+            ensureScorerPin(match);
+            render();
+          });
+        } else {
+          runServerGate("open", finishOpenGate);
+        }
       }
       return;
     }
@@ -9894,31 +10199,35 @@ function beginLockCheck() {
   var stored = storedLock(match.matchId);
   scorerLock.confirmHandback = false;
   scorerLock.remoteSummary = "";
+  /* Server check before scoring (v3.11): opening/reopening a
+     match — new phone, reopened tab, saved-match open — runs
+     the gate before this phone may score or publish. A known
+     watcher stays locked while it runs (auth "watch": adopt
+     the latest server state, never claim); everyone else
+     waits in "checking" with the keypad locked. The scorer
+     who finished a match keeps owner after the gate so End
+     match stays available (v2.83 resume rules unchanged). */
+  serverGate.openStoredOwnerFinished = !!(stored &&
+    stored.mode === "owner" &&
+    stored.holderId === scorerId() &&
+    match.phase === "finished");
+  if (serverGate.passedForMatchId !== match.matchId)
+    serverGate.status = "idle";
+  var auth = "open";
   if (stored && (stored.mode === "spectator" ||
       stored.mode === "released")) {
+    auth = "watch";
     setLockMode(match.matchId, stored.mode, stored.holderId || "",
       Number(stored.heartbeat) || 0, !!stored.handedBack);
     if (stored.mode === "released" && stored.handedBack) {
       scorerLock.releaseQueued = true; // already published the release
     }
-  } else if (stored && stored.mode === "owner" &&
-      stored.holderId === scorerId() &&
-      match.phase === "finished" &&
-      scorerLock.matchId !== match.matchId) {
-    /* The scorer who finished it, reopening before tapping End
-       match: keep owner so End match stays available. The poll
-       below still demotes this phone if someone else has since
-       claimed scoring, and reopening the match itself still
-       needs the resume confirmation (v2.83). */
-    setLockMode(match.matchId, "owner", scorerId(),
-      Number(stored.heartbeat) || 0, false);
-  } else if (scorerLock.matchId !== match.matchId ||
-      scorerLock.mode !== "owner") {
+  } else {
     scorerLock.matchId = match.matchId;
     scorerLock.mode = "checking";
     scorerLock.holderId = "";
   }
-  pollScorerLock();
+  runServerGate(auth, finishOpenGate);
 }
 
 setInterval(pollScorerLock, LOCK_POLL_MS);
@@ -9938,6 +10247,632 @@ document.addEventListener("visibilitychange", function () {
   if (document.visibilityState === "visible") {
     pollScorerLock();
     pollLiveViews();
+  }
+});
+
+/* --------------------------------- server-check gate (v3.11)
+   Pure decision first (serverGateDecision: plain progress
+   objects in, pass/adopt/block out — the PPE harness exercises
+   it directly), then the fetch/adopt/block plumbing every
+   scoring entry point funnels through. Progress is
+   {seq, events, balls, innings, phase, fp, score}: seq is the
+   per-match ball-backup sequence (every ball AND every undo
+   increments it, so a higher seq with fewer events is a
+   correction chain, not a stale copy), events counts every
+   entry including wides/no-balls, balls is legal balls. */
+function stateProgress(state) {
+  if (!state) return null;
+  return {
+    seq: Number(state.backupSeq) || 0,
+    events: totalEvents(state),
+    balls: matchBallProgress(state) || 0,
+    innings: (state.innings || []).length,
+    phase: state.phase || "live",
+    fp: backupFingerprint(state),
+    score: backupScoreSummary(state),
+  };
+}
+function payloadProgress(payload) {
+  if (!payload || !Array.isArray(payload.innings)) return null;
+  var balls = payloadBallProgress(payload);
+  if (balls == null) return null;
+  var summary = "";
+  try {
+    summary = payload.innings.map(function (inn) {
+      var team = inn.battingTeam === "B"
+        ? (payload.match || {}).teamB : (payload.match || {}).teamA;
+      return (team || "Team") + " " + inn.runs + "/" +
+        inn.wickets + " (" + inn.oversText + " ov)";
+    }).join(" · ");
+    if (payload.status === "finished" && payload.result)
+      summary += " · " + payload.result;
+  } catch (e) { summary = ""; }
+  return {
+    seq: 0, events: 0, balls: balls,
+    innings: payload.innings.length,
+    phase: payload.status === "finished" ? "finished" : "live",
+    fp: "", score: summary,
+  };
+}
+function metaProgress(meta) {
+  if (!meta) return null;
+  return {
+    seq: Number(meta.seq) || 0,
+    events: Number(meta.events) || 0,
+    balls: Number(meta.balls) || 0,
+    innings: 0,
+    phase: meta.phase || "live",
+    fp: meta.fp || "",
+    score: meta.score || "",
+  };
+}
+/** Decide pass / adopt-server / block from progress alone.
+    local + cand are full-state progress (cand null when no
+    loadable server state); summary is the furthest server
+    progress known without a loadable state (live summary /
+    backup index meta), or null. opts: {fetchFailed,
+    lastKnownSeq, auth, createdHere, storedOwner}. */
+function serverGateDecision(local, cand, summary, opts) {
+  opts = opts || {};
+  local = local || { seq: 0, events: 0, balls: 0, innings: 1,
+    phase: "live", fp: "", score: "" };
+  var behindBalls = summary
+    ? summary.balls - local.balls : 0;
+  var earlierInnings = !!(summary &&
+    summary.innings > local.innings);
+  if (opts.fetchFailed) {
+    /* Offline / unreadable server: never claim takeover from
+       stale state. Only a match created here, a local state
+       exactly matching the last known server seq, or this
+       phone's own stored-owner continuation may score. */
+    if (opts.createdHere)
+      return { action: "pass", reason: "offline-new-match" };
+    if (local.seq > 0 && opts.lastKnownSeq === local.seq)
+      return { action: "pass", reason: "offline-matched-seq" };
+    if (opts.auth === "open" && opts.storedOwner &&
+        local.seq >= (opts.lastKnownSeq || 0))
+      return { action: "pass", reason: "offline-owner" };
+    return { action: "block", reason: "offline-stale",
+      behindBalls: behindBalls, earlierInnings: earlierInnings };
+  }
+  /* Server summary ahead of everything loadable (live state
+     trimmed/regressed, checkpoint unreadable): scoring from
+     local would overwrite balls this phone cannot even see. */
+  var loadableEvents = Math.max(local.events,
+    cand ? cand.events : 0);
+  var loadableBalls = Math.max(local.balls,
+    cand ? cand.balls : 0);
+  /* A backup-index summary older than local seq is index lag
+     behind a local undo/correction chain (each undo is a new
+     seq with fewer events) — not server-ahead. A live-payload
+     summary carries seq 0 (unknown) and still counts. */
+  var summaryNewer = summary &&
+    (!(summary.seq > 0) || summary.seq >= local.seq);
+  if (summary && !cand && summaryNewer &&
+      (summary.events > local.events ||
+       summary.balls > local.balls ||
+       summary.innings > local.innings ||
+       (summary.phase === "finished" &&
+        local.phase !== "finished") ||
+       (summary.seq > local.seq && summary.score &&
+        local.score && summary.score !== local.score))) {
+    return { action: "block", reason: "server-ahead-unloadable",
+      behindBalls: behindBalls, earlierInnings: earlierInnings };
+  }
+  if (summary && cand &&
+      (!(summary.seq > 0) ||
+       summary.seq > Math.max(local.seq, cand.seq)) &&
+      (summary.events > loadableEvents + 2 ||
+       summary.balls > loadableBalls + 2)) {
+    return { action: "block", reason: "server-ahead-unloadable",
+      behindBalls: summary.balls - local.balls,
+      earlierInnings: earlierInnings };
+  }
+  if (!cand) {
+    /* Nothing on the server — unless this phone once knew a
+       newer server seq: the record regressed/vanished, and
+       claiming from here would cement the regression. */
+    if (!opts.createdHere && (opts.lastKnownSeq || 0) >
+        local.seq && (opts.lastKnownSeq || 0) > 0) {
+      return { action: "block", reason: "server-regressed",
+        behindBalls: behindBalls,
+        earlierInnings: earlierInnings };
+    }
+    return { action: "pass", reason: "no-server-state" };
+  }
+  if (cand.fp && local.fp && cand.fp === local.fp)
+    return { action: "pass", reason: "same-state" };
+  /* A finished local copy is never un-finished by an older or
+     equal-seq live snapshot (v2.83); a genuinely reopened and
+     rescored match has a higher seq and adopts below. */
+  if (local.phase === "finished" &&
+      cand.phase !== "finished" && cand.seq <= local.seq)
+    return { action: "pass", reason: "local-finished" };
+  var candMoreEvents = cand.events > local.events;
+  var localMoreEvents = local.events > cand.events;
+  var seqDiff = cand.seq - local.seq;
+  var eventsDiff = local.events - cand.events;
+  if (cand.innings > local.innings)
+    return { action: "adopt", reason: "server-later-innings",
+      behindBalls: cand.balls - local.balls,
+      earlierInnings: true };
+  if (cand.phase === "finished" &&
+      local.phase !== "finished" && cand.seq >= local.seq)
+    return { action: "adopt", reason: "server-finished",
+      behindBalls: cand.balls - local.balls,
+      earlierInnings: false };
+  if (candMoreEvents && seqDiff >= 0)
+    return { action: "adopt", reason: "server-ahead",
+      behindBalls: cand.balls - local.balls,
+      earlierInnings: false };
+  if (candMoreEvents && seqDiff < 0 &&
+      -seqDiff < cand.events - local.events) {
+    /* Local seq is only slightly higher (diverged scoring on
+       a stale branch) while the server is far ahead in
+       events: the server branch is the real match. A local
+       undo chain has seqDiff magnitude >= events taken back,
+       handled by the pass below. */
+    return { action: "adopt", reason: "server-ahead-diverged",
+      behindBalls: cand.balls - local.balls,
+      earlierInnings: false };
+  }
+  if (seqDiff > 0 && !localMoreEvents)
+    return { action: "adopt", reason: "server-newer-seq",
+      behindBalls: cand.balls - local.balls,
+      earlierInnings: false };
+  if (seqDiff > 0 && localMoreEvents &&
+      seqDiff >= eventsDiff) {
+    /* Undo/correction chain on the server: each undo is a new
+       seq with one fewer event. */
+    return { action: "adopt", reason: "server-correction",
+      behindBalls: cand.balls - local.balls,
+      earlierInnings: false };
+  }
+  if (cand.events === local.events && seqDiff >= 0 &&
+      cand.score && local.score &&
+      cand.score !== local.score) {
+    /* Same length, materially different score: diverged
+       branches — the shared server state wins before any
+       claim, never the stale local branch. (Same score with
+       a different fingerprint is only a bowler pick: keep
+       local, pass below.) */
+    return { action: "adopt", reason: "server-diverged",
+      behindBalls: cand.balls - local.balls,
+      earlierInnings: false };
+  }
+  return { action: "pass",
+    reason: localMoreEvents ? "local-ahead" : "local-current" };
+}
+var SERVER_KNOWN_KEY = envStorageKey(
+  "fun-cricket-server-known-v1");
+function loadServerKnown() {
+  if (serverGate.lastKnown) return serverGate.lastKnown;
+  serverGate.lastKnown = {};
+  try {
+    var parsed = JSON.parse(
+      localStorage.getItem(SERVER_KNOWN_KEY) || "{}");
+    if (isPlainObject(parsed)) serverGate.lastKnown = parsed;
+  } catch (e) { /* session-only memory */ }
+  return serverGate.lastKnown;
+}
+function lastKnownServerSeq(matchId) {
+  var entry = loadServerKnown()[matchId];
+  return entry ? Number(entry.seq) || 0 : 0;
+}
+function noteServerKnown(matchId, prog) {
+  if (!matchId || !prog || !(prog.seq > 0)) return;
+  var all = loadServerKnown();
+  var prev = all[matchId];
+  if (prev && (Number(prev.seq) || 0) > prog.seq) return;
+  all[matchId] = {
+    seq: prog.seq, events: prog.events || 0,
+    balls: prog.balls || 0, fp: prog.fp || "",
+    at: new Date().toISOString(),
+  };
+  try {
+    localStorage.setItem(SERVER_KNOWN_KEY,
+      JSON.stringify(all));
+  } catch (e) { /* best-effort */ }
+}
+function fetchBackupIndexPromise(matchId) {
+  return new Promise(function (resolve) {
+    fetchBackupIndex(matchId, resolve);
+  });
+}
+/** Fetch BOTH server legs for a match — live payload and
+    latest ball-backup index/checkpoint — retrying a failed
+    leg once, and resolve the newest loadable state.
+    Resolves {livePayload, liveFailed, backupLatest,
+    backupFailed, candidate, candidateSource, summary,
+    deleted, fetchFailed}. Never rejects. */
+function fetchServerCandidate(matchId) {
+  var liveLeg = function () {
+    return fetchSheetTab(matchId).then(function (res) {
+      return res.failed
+        ? fetchSheetTab(matchId) : res;
+    });
+  };
+  var backupLeg = function () {
+    return fetchBackupIndexPromise(matchId)
+      .then(function (res) {
+        return res.failed
+          ? fetchBackupIndexPromise(matchId) : res;
+      });
+  };
+  return Promise.all([liveLeg(), backupLeg()])
+    .then(function (legs) {
+      var live = legs[0], backup = legs[1];
+      var payload = live.payload || null;
+      var latest = backup.latest || null;
+      var out = {
+        livePayload: payload,
+        liveFailed: !!live.failed,
+        backupLatest: latest,
+        backupFailed: !!backup.failed,
+        candidate: null,
+        candidateSource: "",
+        summary: null,
+        deleted: !!(payload && payload.deleted),
+        fetchFailed: !!(live.failed || backup.failed),
+      };
+      var summaries = [payloadProgress(payload),
+        metaProgress(latest)].filter(Boolean);
+      summaries.sort(function (a, b) {
+        return (b.events - a.events) ||
+          (b.balls - a.balls) || (b.seq - a.seq);
+      });
+      out.summary = summaries[0] || null;
+      if (out.deleted) return out;
+      var liveStateP = Promise.resolve(null);
+      if (payload &&
+          typeof payload.scorerState === "string" &&
+          payload.scorerState) {
+        liveStateP = decodeTransferPayload(
+          payload.scorerState)
+          .catch(function () { return null; });
+      }
+      return liveStateP.then(function (liveState) {
+        if (liveState && liveState.matchId !== matchId)
+          liveState = null;
+        var liveProg = liveState
+          ? stateProgress(liveState) : null;
+        var metaProg = metaProgress(latest);
+        var backupNewer = latest && (!liveProg ||
+          serverGateDecision(liveProg, metaProg, null, {})
+            .action === "adopt" ||
+          latest.events > liveProg.events ||
+          latest.seq > liveProg.seq);
+        if (!backupNewer) {
+          out.candidate = liveState;
+          out.candidateSource = liveState ? "live" : "";
+          return out;
+        }
+        return fetchSheetTab(latest.key)
+          .then(function (res) {
+            if (res.failed) out.fetchFailed = true;
+            var cp = res.payload;
+            if (!cp || cp.kind === "backup-tombstone" ||
+                cp.deleted ||
+                typeof cp.scorerState !== "string") {
+              /* Checkpoint unreadable: candidate stays the
+                 live state (or none) and the summary-ahead
+                 rule in the decision blocks the claim. */
+              out.candidate = liveState;
+              out.candidateSource = liveState ? "live" : "";
+              return out;
+            }
+            return decodeTransferPayload(cp.scorerState)
+              .then(function (backupState) {
+                if (!backupState ||
+                    backupState.matchId !== matchId) {
+                  out.candidate = liveState;
+                  out.candidateSource =
+                    liveState ? "live" : "";
+                  return out;
+                }
+                var backupProg = stateProgress(backupState);
+                if (!liveProg || serverGateDecision(
+                    liveProg, backupProg, null, {})
+                    .action === "adopt") {
+                  out.candidate = backupState;
+                  out.candidateSource = "backup";
+                } else {
+                  out.candidate = liveState;
+                  out.candidateSource = "live";
+                }
+                return out;
+              })
+              .catch(function () {
+                out.candidate = liveState;
+                out.candidateSource =
+                  liveState ? "live" : "";
+                return out;
+              });
+          });
+      });
+    })
+    .catch(function () {
+      return {
+        livePayload: null, liveFailed: true,
+        backupLatest: null, backupFailed: true,
+        candidate: null, candidateSource: "",
+        summary: null, deleted: false, fetchFailed: true,
+      };
+    });
+}
+/** Load the server's newest state onto this phone, replacing
+    the stale local copy. Returns the score summary. */
+function adoptServerState(state, source) {
+  if (!state || !match) return "";
+  var local = findSavedMatch(state.matchId) || match;
+  delete state.scorerHandoff;
+  if (typeof state.scorerPinPlain === "string")
+    rememberScorerPin(state.matchId, state.scorerPinPlain);
+  delete state.scorerPinPlain;
+  if (!validScorerPinRecord(state.scorerPin) &&
+      local && validScorerPinRecord(local.scorerPin)) {
+    state.scorerPin = cloneState(local.scorerPin);
+  }
+  match = upsertSavedMatch(state, true);
+  scorerStateCache = { matchId: "", json: "", payload: null };
+  refreshScorerStatePayload(match, null);
+  noteOwnProgress(match.matchId, matchBallProgress(match));
+  noteServerKnown(match.matchId, stateProgress(match));
+  ensureRegisteredPlayers(collectMatchNames(match),
+    { silent: true });
+  if (match.phase === "finished") maybeArchiveMatch(match);
+  saveLocal();
+  var summary = backupScoreSummary(match);
+  serverGate.loadedSummary = summary;
+  ui.notice = "Loaded latest score from server: " + summary;
+  return summary;
+}
+function gateBlockedDetail(decision, localProg, summary) {
+  var serverScore = summary && summary.score
+    ? summary.score : "";
+  if (decision.reason === "offline-stale") {
+    return "Couldn't check the server score (live record + " +
+      "ball-by-ball backup), so scoring stays blocked on " +
+      "this phone — a stale copy must never take over and " +
+      "overwrite the match. This phone shows " +
+      (localProg.score || "an older score") +
+      ". Reconnect, then tap Retry server check.";
+  }
+  if (decision.reason === "server-regressed") {
+    return "The server record for this match is behind what " +
+      "this phone last saw — it may have been overwritten " +
+      "by a stale copy. Scoring is blocked here so the " +
+      "regression isn't cemented; an admin can restore the " +
+      "latest ball backup. Please close or refresh this tab.";
+  }
+  return "The server score" +
+    (serverScore ? " (" + serverScore + ")" : "") +
+    " is ahead of this phone" +
+    (localProg.score ? " (" + localProg.score + ")" : "") +
+    (decision.earlierInnings
+      ? " — this copy is still in an earlier innings"
+      : decision.behindBalls > 2
+        ? " by " + decision.behindBalls + " balls"
+        : "") +
+    ", and the full latest state couldn't be loaded here. " +
+    "This copy is view-only so it cannot overwrite the " +
+    "match. Please close or refresh this tab, or tap " +
+    "Retry server check.";
+}
+/** Run the gate for the open match. cb(result) with
+    {ok, action, reason, payload, lock, adopted, detail}.
+    While checking, the keypad is locked (mode "checking",
+    or the existing watcher mode for auth "watch"). */
+function runServerGate(auth, cb) {
+  cb = cb || function () {};
+  if (!match) { cb({ ok: false, reason: "no-match" }); return; }
+  ensureMatchId(match);
+  var matchId = match.matchId;
+  var key = matchId + ":" + auth;
+  if (serverGate.inFlightKey === key) {
+    serverGate.waiters = serverGate.waiters || [];
+    serverGate.waiters.push(cb);
+    return;
+  }
+  serverGate.inFlightKey = key;
+  serverGate.waiters = [cb];
+  serverGate.matchId = matchId;
+  serverGate.status = "checking";
+  serverGate.auth = auth;
+  serverGate.at = Date.now();
+  serverGate.reason = "";
+  serverGate.detail = "";
+  serverGate.loadedSummary = "";
+  if (auth !== "watch") {
+    scorerLock.matchId = matchId;
+    scorerLock.mode = "checking";
+    scorerLock.holderId = "";
+  }
+  render();
+  var stored = storedLock(matchId);
+  fetchServerCandidate(matchId).then(function (res) {
+    serverGate.inFlightKey = "";
+    var waiters = serverGate.waiters || [];
+    serverGate.waiters = [];
+    var finish = function (result) {
+      waiters.forEach(function (fn) { fn(result); });
+    };
+    if (!match || match.matchId !== matchId) {
+      finish({ ok: false, reason: "switched" });
+      return;
+    }
+    var payload = res.livePayload;
+    var lock = payload && isPlainObject(payload.scorerLock)
+      ? payload.scorerLock : null;
+    if (res.deleted) {
+      serverGate.status = "blocked";
+      serverGate.reason = "deleted";
+      serverGate.detail =
+        "That match was deleted by an admin.";
+      finish({ ok: false, action: "block",
+        reason: "deleted", payload: payload, lock: lock,
+        detail: serverGate.detail });
+      return;
+    }
+    var localProg = stateProgress(match);
+    var candProg = res.candidate
+      ? stateProgress(res.candidate) : null;
+    var decision = serverGateDecision(
+      localProg, candProg, res.summary, {
+        fetchFailed: res.fetchFailed,
+        lastKnownSeq: lastKnownServerSeq(matchId),
+        auth: auth,
+        createdHere: !!serverGate.createdHere[matchId],
+        storedOwner: !!(stored &&
+          stored.mode === "owner" &&
+          stored.holderId === scorerId()),
+      });
+    if (decision.action === "block") {
+      serverGate.status = "blocked";
+      serverGate.reason = decision.reason;
+      serverGate.detail = gateBlockedDetail(
+        decision, localProg, res.summary);
+      serverGate.pendingAuth = auth;
+      /* Demote view-only: this copy must not publish, claim,
+         or checkpoint over the server score. */
+      scorerLock.staleCopy =
+        decision.reason !== "offline-stale";
+      scorerLock.staleMatchId = matchId;
+      if (livePub.pending &&
+          livePub.pending.matchId === matchId)
+        livePub.pending = null;
+      setLockMode(matchId, "spectator",
+        lock && lock.id ? lock.id : scorerId(),
+        lock ? Number(lock.heartbeat) || 0 : Date.now(),
+        false);
+      showToast("👀 Scoring blocked — server check first. " +
+        "This copy is view-only.");
+      render();
+      finish({ ok: false, action: "block",
+        reason: decision.reason, payload: payload,
+        lock: lock, detail: serverGate.detail,
+        behindBalls: decision.behindBalls,
+        earlierInnings: decision.earlierInnings });
+      return;
+    }
+    var adopted = false;
+    if (decision.action === "adopt" && res.candidate) {
+      adoptServerState(res.candidate, res.candidateSource);
+      adopted = true;
+    } else if (candProg) {
+      noteServerKnown(matchId, candProg);
+    }
+    if (res.summary && res.summary.seq > 0)
+      noteServerKnown(matchId, res.summary);
+    serverGate.status = "passed";
+    serverGate.passedForMatchId = matchId;
+    serverGate.reason = decision.reason;
+    if (adopted) {
+      showToast("Loaded latest score from server: " +
+        serverGate.loadedSummary);
+    }
+    finish({ ok: true, action: decision.action,
+      reason: decision.reason, payload: payload,
+      lock: lock, adopted: adopted,
+      loadedSummary: serverGate.loadedSummary });
+  });
+}
+/** After an open/watch gate: reconcile the lock mode. Only a
+    passed gate may land on owner; watchers stay watching. */
+function finishOpenGate(result) {
+  if (!match) return;
+  var matchId = match.matchId;
+  if (!result.ok) {
+    if (result.reason === "deleted") pollScorerLock();
+    else render();
+    return;
+  }
+  var lock = result.lock;
+  var heartbeat = lock ? Number(lock.heartbeat) || 0 : 0;
+  if (serverGate.auth === "watch") {
+    if (lock && lock.released) {
+      setLockMode(matchId, "released", lock.id, heartbeat,
+        lock.id === scorerId());
+      if (lock.id === scorerId())
+        scorerLock.releaseQueued = true;
+    } else if (lock && lock.id &&
+        lock.id !== scorerId()) {
+      setLockMode(matchId, "spectator", lock.id,
+        heartbeat, false);
+    } else if (scorerLock.mode !== "released") {
+      /* Lock gone/ours but this phone was watching: offer
+         Resume (itself gated), never silently claim. */
+      setLockMode(matchId, "released",
+        lock && lock.id ? lock.id : "", heartbeat, false);
+    }
+    render();
+    checkBackupsOnOpen(matchId);
+    return;
+  }
+  if (match.phase === "finished" &&
+      !serverGate.openStoredOwnerFinished) {
+    setLockMode(matchId, "released",
+      lock && lock.id ? lock.id : "", heartbeat,
+      !!(lock && lock.id === scorerId()));
+    render();
+    checkBackupsOnOpen(matchId);
+    return;
+  }
+  if (lock && !lock.released && lock.id &&
+      lock.id !== scorerId()) {
+    setLockMode(matchId, "spectator", lock.id,
+      heartbeat, false);
+    showToast("👀 Other scorer is scoring — " +
+      "you're watching live.");
+    render();
+    checkBackupsOnOpen(matchId);
+    return;
+  }
+  if (lock && lock.released &&
+      match.phase !== "finished") {
+    setLockMode(matchId, "released", lock.id, heartbeat,
+      lock.id === scorerId());
+    if (lock.id === scorerId())
+      scorerLock.releaseQueued = true;
+    render();
+    checkBackupsOnOpen(matchId);
+    return;
+  }
+  setLockMode(matchId, "owner", scorerId(),
+    Date.now(), false);
+  ensureScorerPin(match);
+  noteOwnProgress(matchId, matchBallProgress(match));
+  schedulePublish(true);
+  maybeOpenBowlerSheet();
+  render();
+  checkBackupsOnOpen(matchId);
+  if (restoreTransferSheet) {
+    restoreTransferSheet = false;
+    openTransfer();
+  }
+}
+/** Retry button / reconnect: re-run whatever the gate
+    blocked, with its original authorization. */
+function retryServerGate() {
+  if (!match) return;
+  var auth = serverGate.pendingAuth || "open";
+  if (auth === "pin" || auth === "admin" ||
+      auth === "transfer" || auth === "resume") {
+    var message = serverGate.pendingMessage;
+    var cb = serverGate.pendingCb;
+    serverGate.pendingCb = null;
+    claimScoring(message, { auth: auth, onDone: cb });
+    return;
+  }
+  beginLockCheck();
+}
+window.addEventListener("online", function () {
+  /* Reconnected: a gate blocked only by the failed check
+     retries at once with its original authorization. */
+  if (match && serverGate.matchId === match.matchId &&
+      serverGate.status === "blocked" &&
+      serverGate.reason === "offline-stale") {
+    retryServerGate();
   }
 });
 
@@ -9999,11 +10934,40 @@ function pinTakeoverFormHtml(form, prefix, submitLabel) {
   return h;
 }
 function lockBannerHtml() {
-  if (scorerLock.mode === "checking") {
+  if (scorerLock.mode === "checking" ||
+      (serverGate.matchId === (match && match.matchId) &&
+       serverGate.status === "checking")) {
     return '<section class="lock-banner" role="status">' +
-      "<h2>🔎 Checking who's scoring…</h2>" +
-      "<p>One moment — making sure no other phone is scoring this " +
-      "match before the keypad unlocks.</p></section>";
+      "<h2>🔎 Checking server score…</h2>" +
+      "<p>One moment — fetching the live score and the " +
+      "latest ball-by-ball backup and comparing them with " +
+      "this phone before the keypad unlocks, so a stale " +
+      "copy can never take over and overwrite the match.</p>" +
+      "</section>";
+  }
+  if (serverGate.matchId === (match && match.matchId) &&
+      serverGate.status === "blocked") {
+    var offlineBlock = serverGate.reason === "offline-stale";
+    var bh = '<section class="lock-banner" role="alert">' +
+      (offlineBlock
+        ? "<h2>⚠️ Couldn't check the server — scoring blocked</h2>"
+        : "<h2>👀 Server score is ahead — this copy is " +
+          "view-only</h2>") +
+      "<p>" + esc(serverGate.detail) + "</p>" +
+      '<button type="button" class="btn btn-accent btn-block" ' +
+      'data-act="server-check-retry">' +
+      "↻ Retry server check</button>" +
+      '<button type="button" class="btn btn-ghost btn-block" ' +
+      'data-act="open-backup-restore" data-id="' +
+      esc(match ? match.matchId : "") +
+      '" style="margin-top:8px">' +
+      "🛟 Restore from ball backup (admin)</button>";
+    if (!(match && match.phase === "finished")) {
+      bh += '<div class="pin-form">' +
+        pinTakeoverFormHtml(ui.lockPin, "lockpin",
+          "🏏 Continue scoring on this phone") + "</div>";
+    }
+    return bh + "</section>";
   }
   if (scorerLock.mode === "released") {
     var finishedMatch = match && match.phase === "finished";
@@ -18492,17 +19456,22 @@ function pollLiveTicker() {
 }
 setInterval(pollLiveTicker, 60000);
 
-/** Open any shared match: fetch its published snapshot (full
- *  state), keep whichever copy has more balls, then open it —
- *  the lock check decides watching vs scoring. Falls back to
- *  this phone's copy when the sheet can't be reached. */
+/** Open any shared match: fetch BOTH the live snapshot and
+ *  the latest ball backup (v3.11), load whichever state is
+ *  newest onto this phone, then open it — the server-check
+ *  gate in beginLockCheck decides watching vs scoring and
+ *  re-verifies before any publish. Falls back to this
+ *  phone's copy when the sheet can't be reached (the gate
+ *  then blocks scoring from a stale copy). */
 function openSharedMatch(id) {
   if (!/^[a-z0-9]{6}$/.test(id || "")) return;
   if (ui.openingMatchId === id) return;
   ui.openingMatchId = id;
   ui.notice = "";
   render();
-  fetchLivePayload(id, function (payload, failed) {
+  fetchServerCandidate(id).then(function (res) {
+    var payload = res.livePayload;
+    var failed = res.fetchFailed;
     var finish = function () {
       ui.openingMatchId = "";
       var local = findSavedMatch(id);
@@ -18519,8 +19488,6 @@ function openSharedMatch(id) {
           ". Its full scorecard couldn't be loaded on this " +
           "phone just now; please try opening it again.";
         render();
-        /* Ball backups may hold the full finished state even
-           when the live tab regressed (v3.10 recovery). */
         offerBackupRecoveryIfAhead(id,
           local ? totalEvents(local) : 0);
         return;
@@ -18538,11 +19505,11 @@ function openSharedMatch(id) {
         if (!failed) offerBackupRecoveryIfAhead(id, 0);
       }
     };
-    if (payload && payload.deleted) {
+    if (res.deleted) {
       markDirectoryDeleted(id);
       markArchiveStatus(id, "deleted", {
-        teamA: (payload.match || {}).teamA || "",
-        teamB: (payload.match || {}).teamB || "",
+        teamA: ((payload || {}).match || {}).teamA || "",
+        teamB: ((payload || {}).match || {}).teamB || "",
       });
       applyMatchTombstones();
       ui.openingMatchId = "";
@@ -18552,41 +19519,50 @@ function openSharedMatch(id) {
       render();
       return;
     }
-    var encoded = payload &&
-      typeof payload.scorerState === "string"
-      ? payload.scorerState : "";
-    if (!encoded) { finish(); return; }
-    decodeTransferPayload(encoded).then(function (state) {
-      if (state && state.matchId === id) {
-        delete state.scorerHandoff;
-        var existing = findSavedMatch(id);
-        /* Opening a finished match never un-finishes it
-           (v2.83): a stale in-progress snapshot (equal balls
-           when it ended early, or sheet read lag) does not
-           replace the finished copy on this phone. */
-        if (existing && incomingUnfinishes(existing, state)) {
-          finish();
-          return;
-        }
-        if (payload.status === "finished" &&
-            state.phase !== "finished" &&
-            archiveSaysFinished(id)) {
-          finish(); // stale snapshot; notice above, nothing saved
-          return;
-        }
-        if (!existing ||
-            totalEvents(state) >= totalEvents(existing)) {
-          upsertSavedMatch(state, true);
-          ensureRegisteredPlayers(collectMatchNames(state),
-            { silent: true });
-          if (state.phase === "finished") {
-            maybeArchiveMatch(state);
-          }
-          saveLocal();
-        }
-      }
+    var state = res.candidate;
+    if (!state || state.matchId !== id) { finish(); return; }
+    delete state.scorerHandoff;
+    delete state.scorerPinPlain;
+    var existing = findSavedMatch(id);
+    if (existing && incomingUnfinishes(existing, state) &&
+        stateProgress(state).seq <=
+          stateProgress(existing).seq) {
       finish();
-    }).catch(finish);
+      return;
+    }
+    if (payload && payload.status === "finished" &&
+        state.phase !== "finished" &&
+        archiveSaysFinished(id)) {
+      finish(); // stale snapshot; notice above, nothing saved
+      return;
+    }
+    var adopt = !existing ||
+      serverGateDecision(stateProgress(existing),
+        stateProgress(state), res.summary, {})
+        .action === "adopt" ||
+      totalEvents(state) >= totalEvents(existing);
+    if (adopt) {
+      if (!validScorerPinRecord(state.scorerPin) &&
+          existing &&
+          validScorerPinRecord(existing.scorerPin)) {
+        state.scorerPin = cloneState(existing.scorerPin);
+      }
+      upsertSavedMatch(state, true);
+      ensureRegisteredPlayers(collectMatchNames(state),
+        { silent: true });
+      if (state.phase === "finished") {
+        maybeArchiveMatch(state);
+      }
+      noteServerKnown(id, stateProgress(state));
+      if (existing &&
+          backupFingerprint(existing) !==
+            backupFingerprint(state)) {
+        ui.notice = "Loaded latest score from server: " +
+          backupScoreSummary(state);
+      }
+      saveLocal();
+    }
+    finish();
   });
 }
 
@@ -19854,11 +20830,14 @@ function bowlerBoundaryKey() {
     without it. */
 function enforceBowlerPopup() {
   if (ui.view !== "match" || ui.sheet.kind !== "none") return;
-  /* Locked-out watchers never get it. While the lock is still
-     being checked it shows at once (picking stays blocked until
-     the check lands, and a watcher copy closes then) rather than
-     making the scorer wait on the network between overs. */
-  if (isLockedOut()) return;
+  /* Locked-out watchers never get it, and neither does a copy
+     still passing the server-check gate (v3.11): scoring UI
+     appears only once the latest server score is loaded and
+     this phone is confirmed as scorer. */
+  if (isLockedOut() || scorerLock.mode === "checking") return;
+  if (serverGate.matchId === (match && match.matchId) &&
+      (serverGate.status === "checking" ||
+       serverGate.status === "blocked")) return;
   var key = bowlerBoundaryKey();
   if (!key || ui.bowlerDismissedKey === key) return;
   ui.sheet = { kind: "bowler" };
@@ -22194,7 +23173,8 @@ function matchHtml() {
     " · " + bowlerLimitText(state) +
     (d.dls.active ? " · DLS on" : "") +
     (state.toss ? " · " + esc(teamName(state, state.toss.winnerTeam)) +
-      " won the toss and chose to " + state.toss.decision : "") + "</p>" +
+      " won the toss and chose to " + state.toss.decision : "") +
+    scorerIdPinHtml(state) + "</p>" +
     '<div class="small-actions">' +
     (locked || (state.phase === "finished" &&
         !isAdminUnlocked()) ? "" :
@@ -23011,6 +23991,74 @@ function qrFullHtml() {
     "Turn brightness up if it struggles. Tap anywhere to close.</p></div>";
 }
 
+/* Match ID + scorer PIN in the scorer match-info line
+   (v3.11): ID plain with copy; PIN masked ••••, tap to
+   reveal, auto re-mask after ~10s / on blur / when the app
+   backgrounds. Scorer view ONLY: this markup is rendered
+   solely by matchHtml — the PIN never enters the live
+   payload, live viewer, share image, PDF or commentary
+   (only its salted verifier travels, as before). When this
+   phone holds only the verifier, say so — never fake a
+   reveal. */
+var pinRevealTimer = 0;
+function maskScorerPin() {
+  if (pinRevealTimer) {
+    clearTimeout(pinRevealTimer);
+    pinRevealTimer = 0;
+  }
+  if (ui.pinRevealedFor) {
+    ui.pinRevealedFor = "";
+    if (ui.view === "match") render();
+  }
+}
+window.addEventListener("blur", maskScorerPin);
+document.addEventListener("visibilitychange", function () {
+  if (document.visibilityState !== "visible") maskScorerPin();
+});
+document.addEventListener("focusout", function (e) {
+  /* Only a real focus move away masks: re-rendering after
+     the reveal tap replaces the button and fires focusout
+     with no relatedTarget, which must not re-mask at once. */
+  if (e.relatedTarget && e.target && e.target.getAttribute &&
+      e.target.getAttribute("data-pin-reveal") != null) {
+    maskScorerPin();
+  }
+});
+document.addEventListener("click", function (e) {
+  /* Tap anywhere else (except reveal / copy PIN) re-masks. */
+  if (!ui.pinRevealedFor || !e.target || !e.target.closest)
+    return;
+  if (e.target.closest("[data-pin-reveal]") ||
+      e.target.closest('[data-act="copy-pin-only"]')) return;
+  maskScorerPin();
+});
+function scorerIdPinHtml(state) {
+  if (!state || !state.matchId) return "";
+  var pin = localScorerPin(state.matchId);
+  var revealed = !!pin &&
+    ui.pinRevealedFor === state.matchId;
+  var h = ' · <span class="match-id-pin">Match ID <strong>' +
+    esc(state.matchId) + "</strong> " +
+    '<button type="button" data-act="copy-match-id" ' +
+    'aria-label="Copy Match ID ' + esc(state.matchId) + '">' +
+    (ui.matchIdCopied ? "Copied!" : "⧉ Copy") + "</button>" +
+    " · PIN ";
+  if (pin) {
+    h += '<button type="button" class="pin-reveal" ' +
+      'data-act="toggle-pin-reveal" data-pin-reveal="1" ' +
+      'aria-pressed="' + revealed + '" aria-label="' +
+      (revealed ? "Hide scorer PIN" : "Reveal scorer PIN") +
+      '">' + (revealed ? esc(pin) : "••••") + " 👁</button> " +
+      '<button type="button" data-act="copy-pin-only" ' +
+      'aria-label="Copy scorer PIN">' +
+      (ui.pinOnlyCopied ? "Copied!" : "⧉ Copy PIN") +
+      "</button>";
+  } else {
+    h += "<span>PIN set by match creator — " +
+      "not on this phone</span>";
+  }
+  return h + "</span>";
+}
 function scorerPinBoxHtml() {
   var pin = match ? localScorerPin(match.matchId) : "";
   var h = '<div class="pin-box">' +
@@ -23763,6 +24811,20 @@ function sheetHtml() {
 
 function openTransfer() {
   if (!match) return;
+  /* Never hand over a copy that has not passed the
+     server-check gate (v3.11): the transfer snapshot must
+     be the latest server score, not a stale local branch.
+     A restored transfer sheet reopens after the gate. */
+  if (scorerLock.mode === "checking" ||
+      (serverGate.matchId === match.matchId &&
+       (serverGate.status === "checking" ||
+        serverGate.status === "blocked"))) {
+    restoreTransferSheet = true;
+    showToast("🔎 Checking server score first — transfer " +
+      "opens once the latest score is loaded here.");
+    render();
+    return;
+  }
   /* Handing an ended match to another phone to alter is
      admin-only, like altering it here — and after two days it
      cannot be resumed anywhere, so there is nothing to hand
@@ -26320,6 +27382,7 @@ document.addEventListener("click", function (e) {
       scorerLock.confirmHandback = false; render(); break;
     case "handback-confirm": handBackScoring(); break;
     case "resume-scoring": resumeScoring(false); break;
+    case "server-check-retry": retryServerGate(); break;
     /* Continue scoring with Match ID + PIN (home) and the
        watching-banner PIN takeover. No stale-lock takeover:
        these, a transfer QR/link, and an explicit hand-back
@@ -26387,6 +27450,42 @@ document.addEventListener("click", function (e) {
       }
       break;
     }
+    case "copy-match-id":
+      if (match) {
+        copyText(match.matchId).then(function () {
+          ui.matchIdCopied = true; render();
+          setTimeout(function () {
+            ui.matchIdCopied = false;
+            if (ui.view === "match") render();
+          }, 2000);
+        });
+      }
+      break;
+    case "copy-pin-only": {
+      var pinOnly = match ? localScorerPin(match.matchId) : "";
+      if (pinOnly) {
+        copyText(pinOnly).then(function () {
+          ui.pinOnlyCopied = true; render();
+          setTimeout(function () {
+            ui.pinOnlyCopied = false;
+            if (ui.view === "match") render();
+          }, 2000);
+        });
+      }
+      break;
+    }
+    case "toggle-pin-reveal":
+      if (match && localScorerPin(match.matchId)) {
+        if (ui.pinRevealedFor === match.matchId) {
+          maskScorerPin();
+        } else {
+          ui.pinRevealedFor = match.matchId;
+          if (pinRevealTimer) clearTimeout(pinRevealTimer);
+          pinRevealTimer = setTimeout(maskScorerPin, 10000);
+          render();
+        }
+      }
+      break;
     case "pin-reset":
       ui.confirmPinReset = true; render(); break;
     case "pin-reset-cancel":
@@ -26530,9 +27629,10 @@ function loadTransferred(payload, fromPaste) {
       noteDirectoryMatch(match, false,
         finishedMs ? new Date(finishedMs).toISOString()
           : undefined);
-    } else {
-      noteDirectoryMatch(match, true);
     }
+    /* In-progress: the directory line is noted only after
+       the server check passes (doClaimScoring), so a stale
+       transfer snapshot never lists a regressed score. */
     saveLocal();
     // Hash state wins on first load; clear it so refresh resumes the
     // latest scored state from localStorage, not this snapshot.
@@ -26556,12 +27656,18 @@ function loadTransferred(payload, fromPaste) {
       maybeOpenBowlerSheet();
       render();
     } else {
-      /* Opening a transfer link claims the scoring lock: publish
-         at once so the previous scorer's phone switches to
-         watching live and locks its keypad. */
-      claimScoring("🏏 You're scoring now — the other phone is watching live.");
+      /* Opening a transfer link claims scoring ONLY after
+         the server check (v3.11): transfer state vs live +
+         latest backup, newest wins and is loaded here first.
+         An old transfer link (start-of-match snapshot) opened
+         on a new phone can no longer take over and overwrite
+         the match; offline, the claim blocks with a retry
+         instead of scoring from the stale snapshot. */
+      claimScoring("🏏 You're scoring now — the other phone is watching live.",
+        { auth: "transfer" });
     }
-    checkBackupsOnOpen(match.matchId);
+    /* checkBackupsOnOpen runs after the gate passes
+       (finishOpenGate / doClaimScoring), never before it. */
   }).catch(function () {
     ui.notice = "That transfer link couldn't be read — it may have been cut off " +
       "while sending. Ask the scorer to send a fresh transfer link.";
