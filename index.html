@@ -2131,7 +2131,7 @@ function oversText(legalBalls) {
 
 /* App version — bump BOTH values on every release. Shown in the
    home + scoring footers, the PDF footer and the live payload. */
-var APP_VERSION = "v3.08";
+var APP_VERSION = "v3.09";
 var APP_VERSION_DATE = "Dec 28, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -7211,7 +7211,124 @@ var livePub = {
   lastSize: 0,      // chars in the last snapshot sent
   verifyTimer: 0,
   verifySeq: 0,     // only the newest publish's verification counts
+  /* Stale-copy guard (v3.09): an extra tab/window of the scorer
+     on the same device shares the scorerId (localStorage), so
+     the handoff lock cannot tell it apart from the real scorer
+     tab — a tab left open at 8.0 overs kept republishing 89/1
+     over the live 13.3 overs, flipping the live view and
+     replaying boundary popups. These maps are per-tab memory
+     ONLY (never localStorage, which the stale tab shares with
+     the real one): the newest snapshot sequence queued per
+     match, the furthest ball progress this tab itself has
+     reached, and the furthest progress the server is known to
+     hold. A snapshot more than 2 balls behind the server's
+     known progress — progress this tab never reached itself,
+     so a legitimate undo of our own balls never trips it —
+     is never published; the tab demotes itself to view-only. */
+  seqByMatch: {},        // matchId -> newest queued snapshot seq
+  peakBallsByMatch: {},  // matchId -> furthest balls this tab reached
+  serverBallsByMatch: {},// matchId -> furthest balls seen on server
 };
+
+/** Total legal balls across innings in a published live payload
+ *  (innings[].balls; oversText as fallback for older payloads).
+ *  Null when the payload carries no usable progress. */
+function payloadBallProgress(payload) {
+  if (!payload || !Array.isArray(payload.innings)) return null;
+  var total = 0;
+  for (var i = 0; i < payload.innings.length; i++) {
+    var inn = payload.innings[i] || {};
+    var balls = Number(inn.balls);
+    if (!isFinite(balls) || balls < 0) {
+      var m = /^(\d+)\.(\d)$/.exec(String(inn.oversText || ""));
+      if (!m) return null;
+      balls = Number(m[1]) * 6 + Number(m[2]);
+    }
+    total += Math.round(balls);
+  }
+  return total;
+}
+/** Total legal balls across innings in a local match state. */
+function matchBallProgress(state) {
+  if (!state) return null;
+  try {
+    return deriveMatch(state).innings.reduce(function (n, inn) {
+      return n + (Number(inn.balls) || 0);
+    }, 0);
+  } catch (e) { return null; }
+}
+/** Remember the furthest progress the server holds for a match
+ *  (max, so a lagging read can never un-know a newer score). */
+function noteServerProgress(matchId, payload) {
+  if (!matchId || !payload) return null;
+  var balls = payloadBallProgress(payload);
+  if (balls == null) return null;
+  var known = livePub.serverBallsByMatch[matchId];
+  if (known == null || balls > known) {
+    livePub.serverBallsByMatch[matchId] = balls;
+  }
+  return balls;
+}
+/** Remember the furthest progress this tab itself has reached,
+ *  so undoing our own balls is never mistaken for a stale copy. */
+function noteOwnProgress(matchId, balls) {
+  if (!matchId || balls == null) return;
+  var peak = livePub.peakBallsByMatch[matchId];
+  if (peak == null || balls > peak) {
+    livePub.peakBallsByMatch[matchId] = balls;
+  }
+}
+/** True when a snapshot is a stale copy's: more than 2 balls
+ *  behind the server's known progress, at progress this tab
+ *  never reached itself. Undoing 1 ball (or any of our own
+ *  balls) stays publishable. */
+function isStaleSnapshot(matchId, snapshotBalls) {
+  if (!matchId || snapshotBalls == null) return false;
+  var known = livePub.serverBallsByMatch[matchId];
+  if (known == null) return false;
+  var peak = livePub.peakBallsByMatch[matchId] || 0;
+  return known - snapshotBalls > 2 && known > peak;
+}
+/** This tab is a stale copy: stop publishing for good, mirror
+ *  the latest score, and go view-only with a close-this-tab
+ *  notice. The match data on the server is never touched.
+ *  Explicit PIN/transfer takeover (claimScoring) is the only
+ *  way back to scoring from here. */
+function demoteStaleCopy(matchId, serverPayload) {
+  if (livePub.pending && livePub.pending.matchId === matchId) {
+    livePub.pending = null;
+  }
+  if (!match || match.matchId !== matchId) return;
+  var already = scorerLock.staleCopy &&
+    scorerLock.staleMatchId === matchId &&
+    scorerLock.mode === "spectator";
+  scorerLock.staleCopy = true;
+  scorerLock.staleMatchId = matchId;
+  livePub.failed = false;
+  livePub.verifySeq += 1; // cancel any pending verification
+  if (livePub.timer) { clearTimeout(livePub.timer); livePub.timer = 0; }
+  if (livePub.retryTimer) {
+    clearTimeout(livePub.retryTimer); livePub.retryTimer = 0;
+  }
+  if (livePub.verifyTimer) {
+    clearTimeout(livePub.verifyTimer); livePub.verifyTimer = 0;
+  }
+  var lock = serverPayload && isPlainObject(serverPayload.scorerLock)
+    ? serverPayload.scorerLock : null;
+  setLockMode(matchId, "spectator",
+    lock && lock.id ? lock.id : scorerId(),
+    lock ? Number(lock.heartbeat) || 0 : Date.now(), false);
+  if (!already) {
+    showToast("\u{1F440} Another scorer copy is ahead \u2014 " +
+      "this tab is view-only. Please close this tab.");
+  }
+  if (serverPayload) {
+    applyRemotePayload(serverPayload, function () { render(); });
+  } else {
+    pollScorerLock(); // mirror the latest score right away
+  }
+  render();
+}
 function liveStatusClass() {
   if (livePub.failed && !livePub.stopped && !isLockedOut())
     return "is-failed";
@@ -7220,6 +7337,11 @@ function liveStatusClass() {
 }
 function liveStatusText() {
   if (isLockedOut()) {
+    if (scorerLock.staleCopy &&
+        scorerLock.mode === "spectator") {
+      return "👀 Another scorer copy is ahead — this tab is " +
+        "view-only, please close it";
+    }
     return scorerLock.mode === "released"
       ? "🟡 Scoring handed back — tap Resume scoring to take over"
       : "👀 Other scorer is scoring — you're watching live";
@@ -7257,6 +7379,8 @@ function liveStatusHtml() {
    sheet: copy the link again, or stop / resume sharing. */
 function liveIndicatorLabel() {
   if (isLockedOut()) {
+    if (scorerLock.staleCopy &&
+        scorerLock.mode === "spectator") return "● View-only";
     return scorerLock.mode === "released" ? "● Handed back" : "● Watching";
   }
   if (livePub.stopped) return "○ Live off";
@@ -7436,7 +7560,11 @@ function schedulePublish(immediate) {
     livePub.verifySeq += 1;
   }
   try {
-    livePub.pending = { matchId: match.matchId, state: liveStateJson(match) };
+    var seq = (livePub.seqByMatch[match.matchId] || 0) + 1;
+    livePub.seqByMatch[match.matchId] = seq;
+    livePub.pending = {
+      matchId: match.matchId, state: liveStateJson(match), seq: seq,
+    };
   } catch (e) { return; /* publishing must never break scoring */ }
   livePub.status = BRIDGE_URL ? "publishing" : "offline";
   if (livePub.timer) { clearTimeout(livePub.timer); livePub.timer = 0; }
@@ -7464,13 +7592,22 @@ function flushPublish() {
     return;
   }
   var payload = livePub.pending;
+  /* Latest wins: a snapshot superseded by a newer queued or
+     published one for the same match is dropped, never sent
+     or retried over the newer score. */
+  if (payload.seq &&
+      (livePub.seqByMatch[payload.matchId] || 0) > payload.seq) {
+    livePub.pending = null;
+    return;
+  }
+  var isRelease = false;
   if (match && payload.matchId === match.matchId &&
       (isLockedOut() || scorerLock.mode === "checking")) {
     var queuedLock = null;
     try { queuedLock = JSON.parse(payload.state).scorerLock; }
     catch (e) { queuedLock = null; }
-    var isRelease = queuedLock && queuedLock.released &&
-      queuedLock.id === scorerId();
+    isRelease = !!(queuedLock && queuedLock.released &&
+      queuedLock.id === scorerId());
     if (!isRelease) { livePub.pending = null; return; }
   }
   /* Belt-and-braces size guard: liveStateJson already caps the
@@ -7484,6 +7621,7 @@ function flushPublish() {
         matchId: payload.matchId,
         state: trimLivePayload(JSON.parse(payload.state),
           LIVE_PAYLOAD_BUDGET),
+        seq: payload.seq,
       };
     } catch (e) { /* unparseable: verification below will flag it */ }
   }
@@ -7494,10 +7632,73 @@ function flushPublish() {
     sentUpdatedAt =
       Date.parse(sentParsed.updatedAt || "") || 0;
   } catch (e) { sentUpdatedAt = 0; }
+  var snapshotBalls = payloadBallProgress(sentParsed);
+  noteOwnProgress(payload.matchId, snapshotBalls);
+  /* Stale-copy guard (v3.09), known-progress half: if the
+     server is already known to be more than 2 balls ahead of
+     this snapshot at progress this tab never reached, this
+     tab is a stale copy — drop the snapshot and go view-only
+     instead of flipping the live view back. */
+  if (isStaleSnapshot(payload.matchId, snapshotBalls)) {
+    livePub.pending = null;
+    demoteStaleCopy(payload.matchId, null);
+    return;
+  }
   livePub.lastSize = payload.state.length;
   livePub.pending = null;
   livePub.inFlight = true;
   setLiveStatus("publishing");
+  /* Stale-copy guard, fresh-read half: read the server's
+     current progress (the viewer's own gviz path) before
+     every publish/heartbeat — no exceptions, pagehide
+     included: a closing stale tab must not get one last
+     overwrite in. (Autosave already holds the match locally,
+     so if unload beats the guard read the next open
+     republishes; nothing is lost.) A read failure never
+     blocks the real scorer — offline scoring publishes as
+     before and the known-progress guard + lock poll still
+     stand watch. */
+  var guardStartedAt = Date.now();
+  fetchLivePayload(payload.matchId, function (serverPayload,
+      readFailed) {
+    if (Date.now() - guardStartedAt > 20000 &&
+        !(livePub.pending &&
+          livePub.pending.matchId === payload.matchId &&
+          (livePub.pending.seq || 0) > (payload.seq || 0))) {
+      /* The tab was frozen/backgrounded mid-read (bfcache):
+         the read is too old to trust — the server may have
+         moved on while we slept. Re-guard from scratch. */
+      livePub.inFlight = false;
+      if (!livePub.pending) livePub.pending = payload;
+      flushPublish();
+      return;
+    }
+    if (livePub.pending &&
+        livePub.pending.matchId === payload.matchId &&
+        (livePub.pending.seq || 0) > (payload.seq || 0)) {
+      /* A newer snapshot queued while the guard read ran:
+         drop this superseded one and send the newest (which
+         runs its own guard read). */
+      livePub.inFlight = false;
+      flushPublish();
+      return;
+    }
+    if (!readFailed && serverPayload &&
+        isStaleSnapshot(payload.matchId, snapshotBalls)) {
+      livePub.inFlight = false;
+      demoteStaleCopy(payload.matchId, serverPayload);
+      return;
+    }
+    if (match && payload.matchId === match.matchId &&
+        isLockedOut() && !isRelease) {
+      /* Demoted (stale copy) or locked out while reading. */
+      livePub.inFlight = false;
+      return;
+    }
+    postPublish(payload, sentUpdatedAt, sentParsed);
+  });
+}
+function postPublish(payload, sentUpdatedAt, sentParsed) {
   fetch(BRIDGE_URL, {
     method: "POST",
     mode: "no-cors",
@@ -7529,7 +7730,17 @@ function flushPublish() {
     }
   }).catch(function () {
     livePub.inFlight = false;
-    if (!livePub.pending) livePub.pending = payload;
+    /* Latest wins on retry too: only requeue this snapshot
+       when nothing newer has been queued or published since;
+       a superseded snapshot is dropped for good. */
+    var superseded = payload.seq &&
+      (livePub.seqByMatch[payload.matchId] || 0) > payload.seq;
+    if (livePub.pending) {
+      flushPublish();
+      return;
+    }
+    if (superseded) return;
+    livePub.pending = payload;
     livePub.attempts += 1;
     livePub.failed = true;
     setLiveStatus("offline");
@@ -7642,6 +7853,17 @@ function verifyFinishedPublish(payload, sentUpdatedAt,
     }
     if (readFailed) return; // couldn't read: don't blame it
     if (!republished) {
+      /* Latest wins (v3.09): never republish this exact final
+         snapshot if a newer snapshot for the match has been
+         queued or published since (reopened / rescored), or
+         the server is already balls ahead of it. */
+      if ((payload.seq &&
+            (livePub.seqByMatch[payload.matchId] || 0) >
+              payload.seq) ||
+          isStaleSnapshot(payload.matchId,
+            payloadBallProgress(sentParsed))) {
+        return;
+      }
       /* Live tab still not finished: republish the exact
          final snapshot once, then read back again. */
       fetch(BRIDGE_URL, {
@@ -7696,6 +7918,8 @@ window.addEventListener("online", function () {
   pollScorerLock();
 });
 window.addEventListener("pagehide", function () {
+  /* Same guarded path as every publish: a closing stale tab
+     never overwrites the newer live score. */
   if (livePub.pending && BRIDGE_URL && !livePub.inFlight) flushPublish();
 });
 
@@ -7750,6 +7974,14 @@ var scorerLock = {
   confirmHandback: false,
   lastAppliedPayload: "",
   pollInFlight: false,
+  /* Stale-copy demotion (v3.09), per-tab memory only: this
+     tab was more than 2 balls behind the server and stopped
+     publishing. Sticky until an explicit PIN/transfer
+     takeover (claimScoring) — the lock poll must not hand
+     scoring back just because the lock id is ours (extra
+     tabs on one device share the scorerId). */
+  staleCopy: false,
+  staleMatchId: "",
 };
 var scorerStateCache = { matchId: "", json: "", payload: null };
 var cachedScorerId = "";
@@ -7778,6 +8010,11 @@ function lockIsStale() {
 }
 function persistLock() {
   if (!scorerLock.matchId || scorerLock.mode === "checking") return;
+  /* A stale tab's demotion is per-tab only: persisting it to
+     shared localStorage would briefly lock the real scorer
+     tab too when it reloads. */
+  if (scorerLock.staleCopy &&
+      scorerLock.staleMatchId === scorerLock.matchId) return;
   try {
     var all = {};
     try { all = JSON.parse(localStorage.getItem(LOCK_STORE_KEY) || "{}"); }
@@ -8167,6 +8404,11 @@ function claimScoring(message) {
   if (!match) return;
   ensureMatchId(match);
   ensureScorerPin(match); // older match: PIN minted on takeover
+  /* Explicit takeover is the one way out of a stale-copy
+     demotion; the latest state was fetched before claiming. */
+  scorerLock.staleCopy = false;
+  scorerLock.staleMatchId = "";
+  noteOwnProgress(match.matchId, matchBallProgress(match));
   setLockMode(match.matchId, "owner", scorerId(), Date.now(), false);
   if (livePub.stopped && livePub.stoppedFor === match.matchId) {
     livePub.stopped = false; livePub.stoppedFor = "";
@@ -8270,6 +8512,12 @@ function fetchLivePayload(matchId, cb) {
   function finish(payload, failed) {
     if (done) return;
     done = true;
+    /* Every read of a match tab feeds the stale-copy guard's
+       known server progress (lock poll, publish guard read,
+       publish verification alike). */
+    if (payload && /^[a-z0-9]{6}$/.test(matchId)) {
+      noteServerProgress(matchId, payload);
+    }
     clearTimeout(timer);
     try { delete window[callbackName]; }
     catch (e) { window[callbackName] = undefined; }
@@ -8407,6 +8655,36 @@ function pollScorerLock() {
     }
     var lock = payload && isPlainObject(payload.scorerLock)
       ? payload.scorerLock : null;
+    /* Stale-copy guard (v3.09): a tab that could publish
+       (owner, or checking with our own lock id — an extra tab
+       on this device) but sits more than 2 balls behind the
+       server at progress it never reached is a stale copy.
+       Demote it to view-only before its next heartbeat can
+       flip the live view back. Watchers (spectator/released)
+       never publish, so they are never demoted for lagging;
+       a released lock mirrors the latest state first below. */
+    var localBalls = matchBallProgress(match);
+    noteOwnProgress(matchId, localBalls);
+    var couldPublish = prevMode === "owner" ||
+      (prevMode === "checking" && lock && lock.id === scorerId());
+    if (couldPublish && !(lock && lock.released) &&
+        isStaleSnapshot(matchId, localBalls)) {
+      demoteStaleCopy(matchId, payload);
+      return;
+    }
+    if (scorerLock.staleCopy &&
+        scorerLock.staleMatchId === matchId &&
+        lock && lock.id && !lock.released) {
+      /* Already demoted: stay view-only and keep mirroring,
+         even though the lock id is ours. Only an explicit
+         PIN/transfer takeover scores from this tab again. */
+      applyRemotePayload(payload, function () {
+        setLockMode(matchId, "spectator", lock.id,
+          Number(lock.heartbeat) || 0, false);
+        render();
+      });
+      return;
+    }
     if (!lock || !lock.id) {
       /* Nothing published yet, or an older scorer version without
          the lock. A watcher stays watching (score line still
@@ -8422,7 +8700,9 @@ function pollScorerLock() {
           schedulePublish(true);
         }
         render();
-      } else if (prevMode === "spectator" || prevMode === "released") {
+      } else if (prevMode === "spectator" || prevMode === "released" ||
+          (scorerLock.staleCopy &&
+            scorerLock.staleMatchId === matchId)) {
         applyRemotePayload(payload, function () { render(); });
       }
       return;
@@ -8630,8 +8910,20 @@ function lockBannerHtml() {
         : "") + "</section>";
   }
   var stale = lockIsStale();
+  var staleCopy = scorerLock.staleCopy &&
+    scorerLock.staleMatchId === (match && match.matchId);
   var h = '<section class="lock-banner" role="status">' +
-    "<h2>👀 Other scorer is scoring — you're view-only</h2>" +
+    (staleCopy
+      ? "<h2>👀 Another scorer copy is ahead — this tab is view-only</h2>" +
+        "<p>This tab was showing an older score, so it has stopped " +
+        "publishing to protect the live score. <strong>Please close " +
+        "this tab</strong> and keep scoring in the other copy — the " +
+        "score above updates here automatically meanwhile. To score " +
+        "from this tab instead, enter this match's scorer PIN below " +
+        "(Match ID <strong>" + esc(match ? match.matchId : "") +
+        "</strong> — the PIN is in Transfer scoring on the scoring " +
+        "phone). Admins can take over with the shared admin PIN.</p>"
+      : "<h2>👀 Other scorer is scoring — you're view-only</h2>" +
     "<p>The score updates here automatically as they score. Scoring " +
     "is locked on this phone so nobody takes over by accident. " +
     "To continue scoring here, scan their transfer QR code, or " +
@@ -8640,7 +8932,7 @@ function lockBannerHtml() {
     "Transfer scoring on their phone). Admins can take over " +
     "with the shared admin PIN. When they tap <strong>End " +
     "scoring / Hand back</strong>, a <strong>Resume " +
-    "scoring</strong> button appears here instead.</p>";
+    "scoring</strong> button appears here instead.</p>");
   if (scorerLock.remoteSummary || lockAgoText()) {
     h += '<p class="lock-meta tnum">' +
       esc(scorerLock.remoteSummary) +
@@ -9740,7 +10032,12 @@ var archiveCache = {};     // matchId -> finished-match archive
 var archiveIndex = [];     // [{matchId,date,result,updatedAt,status}]
 var matchDirectory = [];   // every match, shared: [{matchId,teamA,teamB,
                            // phase,summary,result,date,updatedAt,deleted}]
-var syncQueue = [];        // [{kind,key,state,attempts,queuedAt}]
+var syncQueue = [];        // [{kind,key,state,attempts,queuedAt,seq}]
+var syncFinishedSeq = {};  // "kind:key" -> newest seq finished sending
+                           // (latest-wins retry guard, v3.09)
+var syncSeqCounter = 0;    // monotonic queue sequence; never resets
+                           // when the queue drains, or an old
+                           // verify could match a newer entry
 var restoredQueueEntryKeys = {}; // "kind:key" queued before this
                            // session (the real unsynced queue)
 var adminRegistry = [];    // one shared record [{id,name:"Admin",
@@ -10324,6 +10621,7 @@ function sanitizePlayersData(v) {
         state: typeof e.state === "string" ? e.state : null,
         attempts: Number(e.attempts) || 0,
         queuedAt: typeof e.queuedAt === "string" ? e.queuedAt : "",
+        seq: Number(e.seq) || 0,
       };
     });
   return data;
@@ -11372,16 +11670,26 @@ function seedRegistryFromMatches() {
 
 function queueSync(kind, key, state) {
   var existing = null;
+  var seq = 0;
   syncQueue.forEach(function (e) {
     if (e.kind === kind && e.key === key) existing = e;
+    if ((Number(e.seq) || 0) > seq) seq = Number(e.seq) || 0;
   });
+  /* Latest wins (v3.09): every queueing stamps a higher
+     sequence, so a retry/verify of an older snapshot can
+     tell it has been superseded and drop itself instead of
+     overwriting the newer one. Same kind+key still coalesces
+     into one entry carrying the newest state. */
+  seq = Math.max(seq, syncSeqCounter) + 1;
+  syncSeqCounter = seq;
   if (existing) {
     if (state != null) existing.state = state;
     existing.queuedAt = new Date().toISOString();
+    existing.seq = seq;
   } else {
     existing = {
       kind: kind, key: key, state: state || null,
-      attempts: 0, queuedAt: new Date().toISOString(),
+      attempts: 0, queuedAt: new Date().toISOString(), seq: seq,
     };
     syncQueue.push(existing);
   }
@@ -11455,7 +11763,7 @@ function syncStatusText() {
 
 /** Read-back check a few seconds after a write (gviz can lag):
     if the sheet doesn't hold what we sent, queue it once more. */
-function verifySyncWrite(entry, sentUpdatedAt) {
+function verifySyncWrite(entry, sentUpdatedAt, sentSeq) {
   setTimeout(function () {
     fetchSheetTab(entry.key).then(function (res) {
       if (res.failed) return; // couldn't read: not a write failure
@@ -11469,6 +11777,15 @@ function verifySyncWrite(entry, sentUpdatedAt) {
         if (ui.view === "players" || ui.view === "home") render();
         return;
       }
+      /* Latest wins: if a newer snapshot for the same
+         kind+key was queued or finished after this one, this
+         old snapshot must never be requeued over it. */
+      var superseded = syncQueue.some(function (e) {
+        return e.kind === entry.kind && e.key === entry.key &&
+          (Number(e.seq) || 0) > (sentSeq || 0);
+      }) || (syncFinishedSeq[entry.kind + ":" + entry.key] || 0) >
+        (sentSeq || 0);
+      if (superseded) return;
       if (entry.attempts < 2) {
         var requeued = queueSync(entry.kind, entry.key, entry.state);
         requeued.attempts = entry.attempts + 1;
@@ -11480,19 +11797,41 @@ function verifySyncWrite(entry, sentUpdatedAt) {
     });
   }, 6000);
 }
-function finishSyncEntry(entry, sentUpdatedAt) {
+function finishSyncEntry(entry, sentUpdatedAt, sentSeq) {
+  if (sentSeq == null) sentSeq = entry.seq || 0;
   lastSyncWriteAtByKind[entry.kind] = Date.now();
   lastSyncWriteAtByKind[entry.kind + ":" + entry.key] = Date.now();
-  syncQueue = syncQueue.filter(function (e) { return e !== entry; });
+  var finishedKey = entry.kind + ":" + entry.key;
+  if ((syncFinishedSeq[finishedKey] || 0) < sentSeq) {
+    syncFinishedSeq[finishedKey] = sentSeq;
+  }
   syncInFlight = false;
+  if ((entry.seq || 0) !== sentSeq) {
+    /* A newer snapshot was queued while this one was in
+       flight: keep the entry (it now carries the newest
+       state) and send that next. The superseded snapshot
+       gets no verify/requeue of its own. */
+    setPlayerSync("syncing");
+    saveLocal();
+    flushSyncQueue();
+    return;
+  }
+  syncQueue = syncQueue.filter(function (e) { return e !== entry; });
   setPlayerSync(syncQueue.length ? "syncing" : "synced");
   saveLocal();
-  if (sentUpdatedAt) verifySyncWrite(entry, sentUpdatedAt);
+  if (sentUpdatedAt) verifySyncWrite(entry, sentUpdatedAt, sentSeq);
   flushSyncQueue();
 }
-function failSyncEntry(entry) {
+function failSyncEntry(entry, sentSeq) {
   syncInFlight = false;
-  entry.attempts += 1;
+  /* The retry sends the entry's current (newest) state, so a
+     snapshot superseded in flight retries as the latest one
+     with a fresh attempt count. */
+  if (sentSeq != null && (entry.seq || 0) !== sentSeq) {
+    entry.attempts = 0;
+  } else {
+    entry.attempts += 1;
+  }
   setPlayerSync("offline");
   saveLocal();
   setTimeout(flushSyncQueue, Math.min(60000,
@@ -11501,12 +11840,13 @@ function failSyncEntry(entry) {
 function flushSyncQueue() {
   if (syncInFlight || !syncQueue.length || !BRIDGE_URL) return;
   var entry = syncQueue[0];
+  var sentSeq = entry.seq || 0;
   syncInFlight = true;
   setPlayerSync("syncing");
   if (entry.kind === "registry") {
     /* Read-merge-write: another phone may have added players. */
     fetchSheetTab("_players").then(function (res) {
-      if (res.failed) { failSyncEntry(entry); return; }
+      if (res.failed) { failSyncEntry(entry, sentSeq); return; }
       if (res.payload) {
         mergeRegistryData(res.payload.players,
           res.payload.aliases, res.payload.idAliases,
@@ -11515,14 +11855,14 @@ function flushSyncQueue() {
       var payload = registryPayload();
       bridgePost("_players", JSON.stringify(payload))
         .then(function () {
-          finishSyncEntry(entry, payload.updatedAt);
+          finishSyncEntry(entry, payload.updatedAt, sentSeq);
         })
-        .catch(function () { failSyncEntry(entry); });
+        .catch(function () { failSyncEntry(entry, sentSeq); });
     });
   } else if (entry.kind === "admins") {
     /* Read-merge-write: the shared PIN may have changed. */
     fetchSheetTab("_admins").then(function (res) {
-      if (res.failed) { failSyncEntry(entry); return; }
+      if (res.failed) { failSyncEntry(entry, sentSeq); return; }
       adminsLoaded = true;
       adminsLoadFailed = false;
       adminsCheckedAt = Date.now();
@@ -11541,45 +11881,48 @@ function flushSyncQueue() {
       var payload = adminsPayload();
       bridgePost("_admins", JSON.stringify(payload))
         .then(function () {
-          finishSyncEntry(entry, payload.updatedAt);
+          finishSyncEntry(entry, payload.updatedAt, sentSeq);
         })
-        .catch(function () { failSyncEntry(entry); });
+        .catch(function () { failSyncEntry(entry, sentSeq); });
     });
   } else if (entry.kind === "index") {
     fetchSheetTab("_index").then(function (res) {
-      if (res.failed) { failSyncEntry(entry); return; }
+      if (res.failed) { failSyncEntry(entry, sentSeq); return; }
       if (res.payload) mergeArchiveIndex(res.payload.matches);
       var payload = indexPayload();
       bridgePost("_index", JSON.stringify(payload))
         .then(function () {
-          finishSyncEntry(entry, payload.updatedAt);
+          finishSyncEntry(entry, payload.updatedAt, sentSeq);
         })
-        .catch(function () { failSyncEntry(entry); });
+        .catch(function () { failSyncEntry(entry, sentSeq); });
     });
   } else if (entry.kind === "matches") {
     fetchSheetTab("_matches").then(function (res) {
-      if (res.failed) { failSyncEntry(entry); return; }
+      if (res.failed) { failSyncEntry(entry, sentSeq); return; }
       if (res.payload) mergeMatchDirectory(res.payload.matches);
       var payload = directoryPayload();
       bridgePost("_matches", JSON.stringify(payload))
         .then(function () {
-          finishSyncEntry(entry, payload.updatedAt);
+          finishSyncEntry(entry, payload.updatedAt, sentSeq);
         })
-        .catch(function () { failSyncEntry(entry); });
+        .catch(function () { failSyncEntry(entry, sentSeq); });
     });
   } else { /* archive snapshot, or live-tab clear on delete */
-    bridgePost(entry.key, entry.state || "{}")
+    var sentState = entry.state;
+    bridgePost(entry.key, sentState || "{}")
       .then(function () {
         var archive = entry.kind === "archive"
           ? archiveCache[entry.key.replace(/^arc-/, "")] : null;
         var sentAt = "";
         try {
-          sentAt = JSON.parse(entry.state || "{}").updatedAt || "";
+          sentAt = JSON.parse(sentState || "{}").updatedAt || "";
         } catch (e) { sentAt = ""; }
-        if (archive) archive.syncedUpdatedAt = archive.updatedAt;
-        finishSyncEntry(entry, sentAt);
+        if (archive && (entry.seq || 0) === sentSeq) {
+          archive.syncedUpdatedAt = archive.updatedAt;
+        }
+        finishSyncEntry(entry, sentAt, sentSeq);
       })
-      .catch(function () { failSyncEntry(entry); });
+      .catch(function () { failSyncEntry(entry, sentSeq); });
   }
 }
 
