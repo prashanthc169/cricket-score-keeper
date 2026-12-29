@@ -2177,7 +2177,7 @@ function oversText(legalBalls) {
 }
 
 /* App version — bump BOTH values on every release, together with
-   version.json (data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjE3IiwKICAiZGF0ZSI6ICJEZWMgMjksIDIwMjYiCn0K here; published beside
+   version.json (data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjE4IiwKICAiZGF0ZSI6ICJEZWMgMjksIDIwMjYiCn0K here; published beside
    index.html on GitHub Pages) and the service-worker CACHE.
    Shown in the home + scoring footers, the PDF footer and the
    live payload. The v3.13 always-latest gate compares this
@@ -2185,7 +2185,7 @@ function oversText(legalBalls) {
    and from v3.14 every bridge (API) call carries it top-level
    as appVersion so the API itself can reject an outdated
    phone (see the API version gate below). */
-var APP_VERSION = "v3.17";
+var APP_VERSION = "v3.18";
 var APP_VERSION_DATE = "Dec 29, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -2596,12 +2596,13 @@ function privacySheetHtml() {
     'shared Google Sheet (via Google Apps Script) so every ' +
     'phone sees the same scorebook, and a copy is kept in ' +
     'this browser\u2019s local storage so scoring survives a ' +
-    'refresh and works offline. Every ball also writes a ' +
-    'backup checkpoint of the match to a separate backup ' +
-    'Google Sheet (with a one-line log of every match), kept ' +
-    'for seven days after the match finishes and is archived, ' +
-    'so a score can be restored if a live record is ever ' +
-    'overwritten. A random device ID in local ' +
+    'refresh and works offline. Every scoring action also ' +
+    'writes a backup checkpoint and appends one row to the ' +
+    'match\u2019s append-only action log in a separate backup ' +
+    'Google Sheet; logs cannot be erased for at least 30 ' +
+    'days from the game date, so the entire game can be ' +
+    'restored from the log if a live record is ever ' +
+    'damaged or overwritten. A random device ID in local ' +
     'storage marks which phone is scoring.</p>' +
     '<h3>Live and transfer links</h3>' +
     '<p>Live and transfer links carry the match score, so ' +
@@ -8190,6 +8191,300 @@ window.addEventListener("pagehide", function () {
 });
 
 
+
+/* --------------------------------- action log + cell chunking (v3.18)
+   Every scoring action appends ONE NEW ROW to the match's
+   append-only action-log tab in the backup sheet
+   (log-<matchId>, PPE: log-ppe-<matchId>) alongside its
+   ball-by-ball checkpoint post, so the entire game can be
+   restored from any log row even if the live record and the
+   checkpoint index are both damaged. Columns:
+     seq | timestamp | matchId | appVersion | innings | over |
+     ball | action | detail | score | wickets |
+     state1 | state2 | state3 | state4 | state5 | ...
+   The full match-state JSON is split into <=30,000-char
+   chunks across the state columns (more state columns are
+   added, header included, when a state needs them), so no
+   cell in the log — or in a checkpoint / index tab, which
+   use the same state1..stateN column layout in one data
+   row under a header row — ever approaches the sheet
+   single-cell character limit. Log rows are never
+   overwritten or erased for at least 30 days from the game
+   date; cleanup may only tombstone a log after that month
+   (see actionLogCleanupAllowed and the cleanup section).
+
+   Backup-bridge contract for these fields (the bridge runs
+   on Google's servers; this client only sends):
+     body.actionLog  array of row arrays (one row per action)
+     body.logTab     "log-<matchId>" / "log-ppe-<matchId>"
+     body.logHeader  the column header for that row
+     body.stateColumns / body.stateHeader
+                     checkpoint/index payload split across
+                     columns (header row + one data row)
+   The bridge APPENDS each actionLog row as a new row in
+   logTab (creating it with logHeader first when new, and
+   extending the header when a row needs more state
+   columns), writes every cell as plain text, and never
+   overwrites or deletes an existing log row. A retry of a
+   post that already landed must not duplicate the row:
+   the bridge skips a row whose seq + timestamp already
+   exist in the tab (append-only idempotency, not an
+   overwrite). body.logOnly posts carry only an actionLog
+   row (catch-up for a checkpoint that already landed);
+   body.logTombstone is the post-30-day cleanup signal and
+   must be refused by the bridge for younger logs. */
+
+/* action-log-pure:start */
+var STATE_CELL_MAX_CHARS = 30000;
+var ACTION_LOG_RETENTION_DAYS = 30;
+var ACTION_LOG_RETENTION_MS =
+  ACTION_LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+var ACTION_LOG_BASE_COLUMNS = [
+  "seq", "timestamp", "matchId", "appVersion", "innings",
+  "over", "ball", "action", "detail", "score", "wickets",
+];
+/** Split a string into <=maxChars chunks (default 30,000),
+    never splitting a UTF-16 surrogate pair across cells. */
+function chunkStateString(text, maxChars) {
+  var str = String(text == null ? "" : text);
+  var max = Math.max(1, Math.floor(Number(maxChars) ||
+    STATE_CELL_MAX_CHARS));
+  if (!str) return [""];
+  var chunks = [];
+  var i = 0;
+  while (i < str.length) {
+    var end = Math.min(str.length, i + max);
+    if (end < str.length) {
+      var code = str.charCodeAt(end - 1);
+      if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+    }
+    chunks.push(str.slice(i, end));
+    i = end;
+  }
+  return chunks;
+}
+function reassembleStateChunks(chunks) {
+  return (chunks || []).map(function (c) {
+    return c == null ? "" : String(c);
+  }).join("");
+}
+/** Column layout for one checkpoint / index payload: a
+    state1..stateN header row + one data row of chunks. */
+function stateColumnsFor(text) {
+  var chunks = chunkStateString(text);
+  return {
+    header: chunks.map(function (_, i) {
+      return "state" + (i + 1);
+    }),
+    columns: chunks,
+  };
+}
+function actionLogTabFor(matchId, isPpe) {
+  return (isPpe ? "log-ppe-" : "log-") + matchId;
+}
+/** Log header: base columns + at least state1..state4,
+    more state columns when the state JSON needs them. */
+function actionLogHeaderForCount(stateChunkCount) {
+  var n = Math.max(4, Math.floor(Number(stateChunkCount) || 0));
+  var header = ACTION_LOG_BASE_COLUMNS.slice();
+  for (var i = 1; i <= n; i++) header.push("state" + i);
+  return header;
+}
+function actionLogCell(value) {
+  return String(value == null ? "" : value)
+    .slice(0, STATE_CELL_MAX_CHARS);
+}
+/** One append-only log row (array, header order) carrying
+    the full match-state JSON chunked across state columns.
+    Every cell is <=30,000 chars by construction. */
+function buildActionLogRowFromParts(parts, stateJson) {
+  parts = parts || {};
+  var chunks = chunkStateString(stateJson);
+  var header = actionLogHeaderForCount(chunks.length);
+  var row = [
+    Math.max(0, Math.round(Number(parts.seq) || 0)),
+    actionLogCell(parts.timestamp),
+    actionLogCell(parts.matchId),
+    actionLogCell(parts.appVersion),
+    Math.max(0, Math.round(Number(parts.innings) || 0)),
+    Math.max(0, Math.round(Number(parts.over) || 0)),
+    Math.max(0, Math.round(Number(parts.ball) || 0)),
+    actionLogCell(parts.action || "update"),
+    actionLogCell(parts.detail),
+    actionLogCell(parts.score),
+    Math.max(0, Math.round(Number(parts.wickets) || 0)),
+  ];
+  for (var i = 0; i < header.length -
+      ACTION_LOG_BASE_COLUMNS.length; i++) {
+    row.push(chunks[i] || "");
+  }
+  return { header: header, row: row };
+}
+/** gviz may hand a timestamp back as an ISO string or as
+    "Date(2026,11,29,14,0,0)" (month 0-based) when the sheet
+    parsed it as a date; normalise both to ISO. */
+function parseActionLogTimestamp(value) {
+  var text = String(value == null ? "" : value).trim();
+  var m = /^Date\((\d+),(\d+),(\d+)(?:,(\d+),(\d+),(\d+))?\)$/
+    .exec(text);
+  if (m) {
+    var d = new Date(Date.UTC(Number(m[1]), Number(m[2]),
+      Number(m[3]), Number(m[4] || 0), Number(m[5] || 0),
+      Number(m[6] || 0)));
+    return isNaN(d.getTime()) ? text : d.toISOString();
+  }
+  return text;
+}
+/** Parse a log tab's 2-D cell values (header row first)
+    into row objects. Meta-only reads (columns A:K) parse
+    with empty stateChunks; a full-row read reassembles the
+    exact state JSON from its state columns. */
+function parseActionLogRows(rows) {
+  /* Keep original indexes: rowNumber is the sheet row, so
+     blank rows must not shift it. */
+  var grid = (rows || []).map(function (r) {
+    return Array.isArray(r) ? r : [];
+  });
+  var firstNonEmpty = -1;
+  grid.forEach(function (r, i) {
+    if (firstNonEmpty === -1 && r.some(function (c) {
+      return c != null && String(c) !== "";
+    })) firstNonEmpty = i;
+  });
+  if (firstNonEmpty === -1) return [];
+  var rowOffset = firstNonEmpty;
+  if (firstNonEmpty > 0) {
+    grid = grid.slice(firstNonEmpty);
+  }
+  var first = grid[0].map(function (c) {
+    return String(c == null ? "" : c).trim();
+  });
+  var hasHeader = first.indexOf("seq") !== -1 &&
+    first.indexOf("action") !== -1;
+  var header = hasHeader ? first
+    : actionLogHeaderForCount(4);
+  var col = {};
+  header.forEach(function (name, i) { col[name] = i; });
+  var stateCols = header
+    .map(function (name, i) {
+      var m = /^state(\d+)$/.exec(name);
+      return m ? { n: Number(m[1]), i: i } : null;
+    })
+    .filter(Boolean)
+    .sort(function (a, b) { return a.n - b.n; });
+  var out = [];
+  for (var r = hasHeader ? 1 : 0; r < grid.length; r++) {
+    var cells = grid[r];
+    var get = function (name) {
+      var i = col[name];
+      return i == null || cells[i] == null ? "" : cells[i];
+    };
+    var chunks = stateCols.map(function (sc) {
+      return cells[sc.i] == null ? "" : String(cells[sc.i]);
+    });
+    var seq = Math.round(Number(get("seq")) || 0);
+    var timestamp = parseActionLogTimestamp(get("timestamp"));
+    var action = String(get("action") || "");
+    if (!seq && !timestamp && !action) continue;
+    out.push({
+      /* Sheet row number (1-based, header is row 1) so a
+         restore can fetch exactly this row in full. */
+      rowNumber: rowOffset + r + 1,
+      seq: seq,
+      timestamp: timestamp,
+      matchId: String(get("matchId") || ""),
+      appVersion: String(get("appVersion") || ""),
+      innings: Math.round(Number(get("innings")) || 0),
+      over: Math.round(Number(get("over")) || 0),
+      ball: Math.round(Number(get("ball")) || 0),
+      action: action,
+      detail: String(get("detail") || ""),
+      score: String(get("score") || ""),
+      wickets: Math.round(Number(get("wickets")) || 0),
+      stateChunks: chunks,
+      stateJson: reassembleStateChunks(chunks),
+      id: seq + "|" + timestamp + "|" + action,
+    });
+  }
+  return out;
+}
+/** Retention guard: a game's log may only be tombstoned
+    once the game is at least 30 days old. Unknown game
+    dates are kept, never cleaned. */
+function actionLogCleanupAllowed(gameMs, nowMs) {
+  var game = Number(gameMs) || 0;
+  var now = Number(nowMs) || Date.now();
+  if (!isFinite(game) || game <= 0) return false;
+  return now - game >= ACTION_LOG_RETENTION_MS;
+}
+/** PPE harness: row shape, >30k chunking, restore
+    reassembly and the 30-day retention guard. Pure — safe
+    to run anywhere, touches no sheet and no match. */
+function actionLogSelfTest() {
+  var checks = {};
+  var bigState = JSON.stringify({
+    matchId: "abc123",
+    pad: new Array(130001).join("x"),
+    note: "restore-me",
+  });
+  var built = buildActionLogRowFromParts({
+    seq: 42, timestamp: "2026-12-29T00:00:00.000Z",
+    matchId: "abc123", appVersion: "v3.18", innings: 2,
+    over: 4, ball: 3, action: "wicket",
+    detail: "test wicket", score: "Team A 100/2 (4.3 ov)",
+    wickets: 2,
+  }, bigState);
+  checks.rowShape = built.row.length === built.header.length &&
+    built.header.slice(0, ACTION_LOG_BASE_COLUMNS.length)
+      .join("|") === ACTION_LOG_BASE_COLUMNS.join("|") &&
+    built.header[built.header.length - 1] ===
+      "state" + (built.header.length -
+        ACTION_LOG_BASE_COLUMNS.length);
+  checks.chunking = built.row.every(function (cell) {
+    return String(cell).length <= STATE_CELL_MAX_CHARS;
+  }) && built.header.length >
+    ACTION_LOG_BASE_COLUMNS.length + 4;
+  var parsed = parseActionLogRows([built.header, built.row]);
+  checks.reassembly = parsed.length === 1 &&
+    parsed[0].stateJson === bigState &&
+    JSON.parse(parsed[0].stateJson).note === "restore-me" &&
+    parsed[0].seq === 42 && parsed[0].action === "wicket";
+  var day = 24 * 60 * 60 * 1000;
+  var now = Date.UTC(2027, 0, 30);
+  checks.retentionGuard =
+    !actionLogCleanupAllowed(now - 29 * day, now) &&
+    !actionLogCleanupAllowed(0, now) &&
+    actionLogCleanupAllowed(now - 30 * day, now) &&
+    actionLogCleanupAllowed(now - 31 * day, now);
+  var checkpoint = stateColumnsFor(bigState);
+  checks.checkpointColumns =
+    checkpoint.columns.every(function (cell) {
+      return cell.length <= STATE_CELL_MAX_CHARS;
+    }) && reassembleStateChunks(checkpoint.columns) ===
+      bigState &&
+    checkpoint.header[0] === "state1";
+  return {
+    ok: Object.keys(checks).every(function (k) {
+      return checks[k];
+    }),
+    checks: checks,
+  };
+}
+/* action-log-pure:end */
+if (typeof window !== "undefined") {
+  window.FunCricketActionLog = {
+    chunkStateString: chunkStateString,
+    reassembleStateChunks: reassembleStateChunks,
+    stateColumnsFor: stateColumnsFor,
+    actionLogTabFor: actionLogTabFor,
+    actionLogHeaderForCount: actionLogHeaderForCount,
+    buildActionLogRowFromParts: buildActionLogRowFromParts,
+    parseActionLogRows: parseActionLogRows,
+    actionLogCleanupAllowed: actionLogCleanupAllowed,
+    selfTest: actionLogSelfTest,
+  };
+}
+
 /* ------------------------------------- ball-by-ball backup (v3.10)
    Why: match ye7vfg's live record was overwritten to 0/0 by a
    stale v3.08 copy after the innings break; only a manual
@@ -8243,31 +8538,41 @@ window.addEventListener("pagehide", function () {
    same fingerprint, or a cleanup tombstone is never
    overwritten; the index only ever gains entries (cleaned
    keys are tombstoned in the index and never re-added).
-   Scoring never waits: checkpoints go through a serial
-   fire-and-forget queue with retry/backoff, latest-wins per
-   checkpoint key. The queue is in-memory on purpose — a
-   persisted queue of full-state snapshots could blow the
-   localStorage quota and break the match autosave itself;
-   instead, reopening a match catch-up-checkpoints its
-   current state whenever the index is behind it, so an
-   offline spell still ends with the latest score backed up.
-   Retention: checkpoints are kept until the match is
-   finished + archived AND the checkpoint is over 7 days old,
-   then an admin "Clean old backups" (or the automatic
-   at-most-weekly check on app open) tombstones them. The
-   bridge cannot delete sheet tabs, so cleaning blanks a
-   checkpoint tab by overwriting it with a small tombstone
-   payload (the bridge clears leftover chunk rows) — the tab
-   remains, the backup data does not. Live / in-progress
-   match backups and archives/stats are never cleaned. */
+   Scoring never waits: checkpoints and action-log rows go
+   through one serial fire-and-forget queue with
+   retry/backoff, latest-wins per checkpoint key. Unsent
+   log rows are persisted on the phone and re-queued on
+   reopen (catch-up), and reopening a match also
+   catch-up-checkpoints its current state whenever the
+   index is behind it, so an offline spell still ends with
+   the latest score backed up and logged.
+   Retention (v3.18): action logs cannot be erased for at
+   least 30 days from the game date. Checkpoints and logs
+   are kept until the match is finished + archived AND
+   over 30 days old, then an admin "Clean old backups"
+   (or the automatic at-most-weekly check on app open)
+   may tombstone them — the weekly check always skips
+   log tabs / rows younger than 30 days. The bridge
+   cannot delete sheet tabs, so cleaning blanks a
+   checkpoint tab with a small tombstone payload (the
+   bridge clears leftover rows/columns) — the tab remains,
+   the backup data does not. Live / in-progress match
+   backups and archives/stats are never cleaned. */
 
-var BACKUP_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+/* 30 days: logs (and the checkpoints beside them) cannot
+   be erased for at least a month from the game date. The
+   automatic cleanup CHECK still runs at most weekly. */
+var BACKUP_RETENTION_MS = ACTION_LOG_RETENTION_MS;
+var BACKUP_CLEANUP_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 /* Separate backup sheet + bridge (v3.12). The sheet is
    anyone-with-link reader so gviz reads work exactly like
-   the team sheet; the bridge accepts only bak- / bakidx-
-   tabs, writes the chunked payload to
-   that tab, and upserts the MatchLog row from the log
-   object on every checkpoint / index post. */
+   the team sheet; the bridge accepts bak- / bakidx- /
+   log- tabs, writes the payload across state1..stateN
+   columns in one data row under a header row (v3.18; no
+   cell over 30,000 chars), appends each actionLog row as
+   a new row in the match's log tab, and upserts the
+   MatchLog row from the log object on every checkpoint /
+   index post. */
 var BACKUP_SHEET_ID =
   "1SB81CvjmMnyiQN-f10NO3nH6ngVn7YMx2yeaLJOgLVI";
 var BACKUP_BRIDGE_URL =
@@ -8289,6 +8594,249 @@ var backupStatusByMatch = {};  // matchId -> {seq,score,at,state}
 var backupRecoveryOffered = {}; // matchId -> seq already offered
 var backupCheckInFlightFor = "";
 var backupAutoCleanupDone = false;
+var ACTION_LOG_PENDING_KEY = envStorageKey(
+  "fun-cricket-action-log-pending-v1");
+var actionLogPending = null; // loaded lazily from localStorage
+var actionLogResumeDone = false;
+
+function backupLogTabFor(matchId) {
+  return actionLogTabFor(matchId, IS_PPE);
+}
+/** Unsent action-log rows, persisted on this phone so an
+    offline spell / refresh / tab-kill never loses a log:
+    on reopen they are re-queued and appended (catch-up).
+    Each entry: {id, matchId, logTab, header, row}. */
+function loadActionLogPending() {
+  if (actionLogPending) return actionLogPending;
+  actionLogPending = [];
+  try {
+    var raw = localStorage.getItem(ACTION_LOG_PENDING_KEY);
+    var parsed = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) {
+      actionLogPending = parsed.filter(function (e) {
+        return e && typeof e.id === "string" &&
+          /^[a-z0-9]{6}$/.test(e.matchId || "") &&
+          e.logTab === backupLogTabFor(e.matchId) &&
+          Array.isArray(e.header) && Array.isArray(e.row) &&
+          e.row.length === e.header.length &&
+          e.row.every(function (cell) {
+            return String(cell == null ? "" : cell).length <=
+              STATE_CELL_MAX_CHARS;
+          });
+      });
+    }
+  } catch (e) { actionLogPending = []; }
+  return actionLogPending;
+}
+function persistActionLogPending() {
+  var list = loadActionLogPending();
+  try {
+    if (!list.length) {
+      localStorage.removeItem(ACTION_LOG_PENDING_KEY);
+      return;
+    }
+    localStorage.setItem(ACTION_LOG_PENDING_KEY,
+      JSON.stringify(list));
+  } catch (e) {
+    /* Quota: full-state rows are large. Keep the newest row
+       per match (the game stays restorable from it) and as
+       many recent rows as fit, rather than breaking the
+       match autosave that shares this storage. The
+       in-memory queue still sends everything this session. */
+    var trimmed = list.slice();
+    while (trimmed.length > 1) {
+      trimmed.shift();
+      try {
+        localStorage.setItem(ACTION_LOG_PENDING_KEY,
+          JSON.stringify(trimmed));
+        return;
+      } catch (e2) { /* keep trimming */ }
+    }
+    try {
+      localStorage.removeItem(ACTION_LOG_PENDING_KEY);
+    } catch (e3) { /* private mode */ }
+  }
+}
+function rememberPendingActionLog(entry) {
+  var list = loadActionLogPending();
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].id === entry.id) {
+      list[i] = entry;
+      persistActionLogPending();
+      return entry;
+    }
+  }
+  list.push(entry);
+  persistActionLogPending();
+  return entry;
+}
+function forgetPendingActionLog(id) {
+  if (!id) return;
+  var list = loadActionLogPending();
+  var next = list.filter(function (e) { return e.id !== id; });
+  if (next.length !== list.length) {
+    actionLogPending = next;
+    persistActionLogPending();
+  }
+}
+/** Re-queue every unsent log row on reopen (serial queue,
+    same retry/backoff as checkpoints; scoring never waits
+    on it). The bridge dedupes by seq + timestamp, so a row
+    that landed just before a refresh is not duplicated. */
+function resumePendingActionLogs() {
+  if (actionLogResumeDone) return;
+  actionLogResumeDone = true;
+  loadActionLogPending().slice().forEach(function (entry) {
+    enqueueBackupJob({
+      type: "actionLog", key: entry.logTab,
+      matchId: entry.matchId, pendingId: entry.id,
+      actionLog: entry, attempts: 0,
+    });
+  });
+}
+/** Read a backup-sheet tab as a 2-D grid via gviz JSONP
+    (exact tab name; the backup bridge keeps hyphens).
+    Resolves {rows, failed}; a missing tab is empty rows,
+    not a failure, exactly like fetchLivePayload. */
+function fetchBackupSheetRows(tab, range) {
+  return new Promise(function (resolve) {
+    var callbackName = "__cricketLogCb" + Date.now() + "_" +
+      Math.floor(Math.random() * 1e9);
+    var script = document.createElement("script");
+    var done = false;
+    var timer = setTimeout(function () {
+      finish([], true);
+    }, 10000);
+    function finish(rows, failed) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { delete window[callbackName]; }
+      catch (e) { window[callbackName] = undefined; }
+      if (script.parentNode)
+        script.parentNode.removeChild(script);
+      resolve({ rows: rows, failed: !!failed });
+    }
+    window[callbackName] = function (resp) {
+      if (!resp || resp.status === "error") {
+        finish([], false);
+        return;
+      }
+      var rows = [];
+      try {
+        (resp.table && resp.table.rows || [])
+          .forEach(function (row) {
+            var cells = (row && row.c || []).map(function (cell) {
+              if (!cell) return "";
+              var v = cell.v != null ? cell.v : cell.f;
+              return v == null ? "" : v;
+            });
+            rows.push(cells);
+          });
+      } catch (e) { rows = []; }
+      finish(rows, false);
+    };
+    script.onerror = function () { finish([], true); };
+    script.src = "https://docs.google.com/spreadsheets/d/" +
+      BACKUP_SHEET_ID +
+      "/gviz/tq?tqx=out:json;responseHandler:" + callbackName +
+      "&headers=0&sheet=" + encodeURIComponent(tab) +
+      "&range=" + encodeURIComponent(range || "A1:ZZ2") +
+      "&_=" + Date.now();
+    document.head.appendChild(script);
+  });
+}
+/** Log rows for a match, meta columns only (A:K — seq …
+    wickets) so listing / auto-recovery never downloads
+    every full state. Restore fetches one row in full. */
+function fetchActionLogMeta(matchId) {
+  return fetchBackupSheetRows(backupLogTabFor(matchId),
+    "A1:K10000").then(function (res) {
+    if (res.failed) return { rows: [], failed: true };
+    /* gviz falls back to the first tab for a missing tab:
+       only rows naming this match are really its log. */
+    var rows = parseActionLogRows(res.rows).filter(function (r) {
+      return r.matchId === matchId;
+    });
+    return { rows: rows, failed: false };
+  });
+}
+/** One full log row (all state columns) by sheet row
+    number, reassembled into the exact state JSON. */
+function fetchActionLogRow(matchId, rowNumber) {
+  var n = Math.max(2, Math.round(Number(rowNumber) || 0));
+  return Promise.all([
+    fetchBackupSheetRows(backupLogTabFor(matchId), "A1:ZZ1"),
+    fetchBackupSheetRows(backupLogTabFor(matchId),
+      "A" + n + ":ZZ" + n),
+  ]).then(function (parts) {
+    if (parts[0].failed || parts[1].failed)
+      return { row: null, failed: true };
+    var grid = [];
+    if (parts[0].rows.length) grid.push(parts[0].rows[0]);
+    /* Pad so parseActionLogRows reports the true row number. */
+    while (grid.length < n - 1) grid.push([]);
+    if (parts[1].rows.length) grid.push(parts[1].rows[0]);
+    var rows = parseActionLogRows(grid).filter(function (r) {
+      return r.matchId === matchId && r.rowNumber === n;
+    });
+    return { row: rows[0] || null, failed: false };
+  });
+}
+function latestActionLogRow(rows) {
+  var best = null;
+  (rows || []).forEach(function (r) {
+    if (!best || r.seq > best.seq ||
+        (r.seq === best.seq &&
+          String(r.timestamp || "") >
+            String(best.timestamp || ""))) best = r;
+  });
+  return best;
+}
+/** Build + persist the append-only log entry for one
+    action. The state copy carries no scorer PIN / handoff
+    (same rule as checkpoints: never widen PIN exposure),
+    so a log restore copies the current verifier or mints
+    a fresh PIN on claim, exactly like a checkpoint. */
+function buildActionLogEntry(state, seq, action, detail, atIso) {
+  var clean = cloneState(state);
+  delete clean.scorerHandoff;
+  delete clean.scorerPin;
+  delete clean.scorerPinPlain;
+  clean.backupSeq = seq;
+  var inningsNo = (state.innings || []).length || 1;
+  var balls = 0, wickets = 0;
+  try {
+    var d = deriveMatch(state);
+    var cur = d.innings[d.innings.length - 1];
+    if (cur) {
+      inningsNo = cur.number || inningsNo;
+      balls = cur.balls || 0;
+      wickets = cur.wickets || 0;
+    }
+  } catch (e) { /* score summary below still describes it */ }
+  var built = buildActionLogRowFromParts({
+    seq: seq,
+    timestamp: atIso,
+    matchId: state.matchId,
+    appVersion: APP_VERSION,
+    innings: inningsNo,
+    over: Math.floor(balls / 6),
+    ball: balls % 6,
+    action: action || "update",
+    detail: detail || "",
+    score: backupScoreSummary(state),
+    wickets: wickets,
+  }, JSON.stringify(clean));
+  return {
+    id: state.matchId + ":" + seq + ":" + atIso + ":" +
+      (action || "update"),
+    matchId: state.matchId,
+    logTab: backupLogTabFor(state.matchId),
+    header: built.header,
+    row: built.row,
+  };
+}
 
 function backupCheckpointKey(matchId, seq, fp) {
   return (IS_PPE ? "bak-ppe-" : "bak-") + matchId + "-" +
@@ -8323,33 +8871,82 @@ function backupLogFor(matchId, meta, atIso) {
     matchMeta[matchId] && matchMeta[matchId].createdAt) || "";
   return {
     matchId: matchId,
-    teams: (IS_PPE ? "[PPE] " : "") +
+    teams: actionLogCell((IS_PPE ? "[PPE] " : "") +
       (meta.teamA || "Team A") + " vs " +
-      (meta.teamB || "Team B"),
+      (meta.teamB || "Team B")),
     date: String(created || meta.at || atIso || "")
       .slice(0, 10),
-    score: meta.score || "",
+    score: actionLogCell(meta.score || ""),
     balls: meta.balls || 0,
-    result: meta.result || "",
+    result: actionLogCell(meta.result || ""),
     updatedAt: atIso || meta.at || new Date().toISOString(),
   };
 }
 /** POST one backup tab to the backup bridge (never the
     main bridge), with the MatchLog object when given.
     Cleanup tombstones pass no log: blanking an old
-    checkpoint must not regress the match's log row. */
-function backupBridgePost(tabId, stateString, log) {
+    checkpoint must not regress the match's log row.
+    v3.18: the payload also travels split across columns
+    (body.stateColumns + body.stateHeader, each chunk
+    <=30,000 chars — the bridge writes header row + one
+    data row, never a large cell; `state` stays for a
+    bridge that has not picked up columns yet), and a
+    checkpoint post carries its append-only action-log
+    row alongside (body.actionLog array + body.logTab +
+    body.logHeader — the bridge appends it as a NEW row
+    in the log tab, never overwriting an existing row). */
+function backupBridgePost(tabId, stateString, log,
+    actionLogEntry) {
   /* Top-level appVersion (v3.14) on checkpoint, index and
      cleanup-tombstone posts alike: the backup bridge
      rejects a missing/older version exactly like the main
-     bridge. (The payload inside `state` carries it too,
-     but the API checks this top-level field.) */
+     bridge. (The payload in the state columns carries
+     it too, but the API checks this top-level field.) */
   var body = {
     token: BACKUP_BRIDGE_TOKEN, matchId: tabId,
     appVersion: APP_VERSION,
-    state: stateString,
   };
+  var split = stateColumnsFor(stateString || "");
+  body.stateColumns = split.columns;
+  body.stateHeader = split.header;
   if (log) body.log = log;
+  if (actionLogEntry) {
+    body.actionLog = [actionLogEntry.row];
+    body.logTab = actionLogEntry.logTab;
+    body.logHeader = actionLogEntry.header;
+  }
+  return postBridge(BACKUP_BRIDGE_URL, body);
+}
+/** Append one action-log row on its own (catch-up: the
+    checkpoint already landed, or the row was persisted
+    unsent on this phone and the app reopened). Same
+    append-only bridge contract; dedupe by seq+timestamp
+    makes a retry safe. */
+function backupBridgePostActionLog(entry) {
+  var body = {
+    token: BACKUP_BRIDGE_TOKEN, matchId: entry.logTab,
+    appVersion: APP_VERSION,
+    logOnly: true,
+    actionLog: [entry.row],
+    logTab: entry.logTab,
+    logHeader: entry.header,
+  };
+  return postBridge(BACKUP_BRIDGE_URL, body);
+}
+/** Post-30-day log cleanup signal. Only ever sent for a
+    finished + archived game older than the retention
+    guard; the bridge must refuse it for younger logs. */
+function backupBridgePostLogTombstone(matchId, gameMs) {
+  var logTab = backupLogTabFor(matchId);
+  var body = {
+    token: BACKUP_BRIDGE_TOKEN, matchId: logTab,
+    appVersion: APP_VERSION,
+    logTombstone: true,
+    logTab: logTab,
+    retentionDays: ACTION_LOG_RETENTION_DAYS,
+    gameAt: gameMs ? new Date(gameMs).toISOString() : "",
+    cleanedAt: new Date().toISOString(),
+  };
   return postBridge(BACKUP_BRIDGE_URL, body);
 }
 /** Read one backup tab from the backup sheet, falling back
@@ -8363,24 +8960,65 @@ function backupBridgePost(tabId, stateString, log) {
     trust the older copy. opts.fallback === false skips
     the team-sheet read (checkpoint read-before-write: a
     brand-new tab is empty there by construction, and an
-    identical old checkpoint is the same state anyway). */
+    identical old checkpoint is the same state anyway).
+    v3.18 layout first: header row state1..stateN + one
+    data row, reassembled across columns. Pre-v3.18 tabs
+    (payload chunked down column A) fall through to the
+    old column-A read unchanged. */
 function fetchBackupTab(key, opts) {
   /* The backup bridge keeps the exact bak-… tab name
      (hyphens included), unlike the main bridge which
      strips them — read the backup sheet by exact name,
      the team-sheet fallback by the stripped name. */
-  return fetchSheetTab(key, BACKUP_SHEET_ID, true)
-    .then(function (res) {
-      if (res.payload ||
-          (opts && opts.fallback === false)) return res;
-      return fetchSheetTab(legacyBackupKey(key))
-        .then(function (old) {
-          if (old.payload) {
-            return { payload: old.payload,
-              failed: !!res.failed };
+  return fetchBackupSheetRows(key, "A1:ZZ2")
+    .then(function (wide) {
+      if (!wide.failed && wide.rows.length) {
+        var header = (wide.rows[0] || []).map(function (c) {
+          return String(c == null ? "" : c).trim();
+        });
+        if (header[0] === "state1") {
+          var chunks = [];
+          for (var i = 0; i < header.length; i++) {
+            if (!/^state\d+$/.test(header[i])) break;
+            var cell = (wide.rows[1] || [])[i];
+            chunks.push(cell == null ? "" : String(cell));
           }
-          return { payload: null,
-            failed: !!(res.failed || old.failed) };
+          try {
+            var payload = JSON.parse(
+              reassembleStateChunks(chunks));
+            var payloadId = payload
+              ? String(payload.matchId || "") : "";
+            if (payload && (payloadId === key ||
+                payloadId === sheetTabName(key))) {
+              return { payload: payload, failed: false };
+            }
+            /* A state-column tab naming another match is
+               the gviz first-tab fallback for a missing
+               tab, not this tab: fall through to the old
+               column-A / legacy reads below. */
+          } catch (e) {
+            /* Unreadable column state: report failed so no
+               caller overwrites it on a guess. */
+            return { payload: null, failed: true };
+          }
+        }
+      }
+      if (wide.failed && opts && opts.fallback === false) {
+        return { payload: null, failed: true };
+      }
+      return fetchSheetTab(key, BACKUP_SHEET_ID, true)
+        .then(function (res) {
+          if (res.payload ||
+              (opts && opts.fallback === false)) return res;
+          return fetchSheetTab(legacyBackupKey(key))
+            .then(function (old) {
+              if (old.payload) {
+                return { payload: old.payload,
+                  failed: !!res.failed };
+              }
+              return { payload: null,
+                failed: !!(res.failed || old.failed) };
+            });
         });
     });
 }
@@ -8450,14 +9088,15 @@ function setBackupStatus(matchId, meta, state) {
 function backupStatusText(matchId) {
   var s = backupStatusByMatch[matchId];
   if (!s) {
-    return "🛟 Ball-by-ball backup on — every ball is " +
-      "checkpointed to the backup sheet.";
+    return "🛟 Ball-by-ball backup on — every scoring " +
+      "action is checkpointed and appended to the action " +
+      "log in the backup sheet (kept at least 30 days).";
   }
   var when = s.at ? new Date(s.at).toLocaleTimeString([], {
     hour: "numeric", minute: "2-digit", second: "2-digit",
   }) : "";
   if (s.state === "saved") {
-    return "🛟 Backup saved · checkpoint #" + s.seq +
+    return "🛟 Backup + action log saved · #" + s.seq +
       (s.score ? " · " + s.score : "") +
       (when ? " · " + when : "");
   }
@@ -8477,28 +9116,98 @@ function refreshBackupStatusDom(matchId) {
   } catch (e) { /* status line is a nicety */ }
 }
 
-/** Decide whether this update checkpoints, and stamp the
-    sequence into `next` before autosave. Returns a job
-    descriptor for dispatchBallBackup, or null. Triggers:
-    match creation, any event-count change (ball / wide /
-    no-ball / wicket / penalty / retire / swap / declare /
-    settings / undo / redo), innings start, phase change
-    (innings break, finish, resume, end early) and End-match
-    finalize. Bowler picks and shot-map saves alone do not
-    checkpoint — the next ball's checkpoint carries them,
-    and reopening catch-up-checkpoints the current state. */
+/** Human detail for a setup / toss action log row. */
+function setupActionDetail(state) {
+  var parts = [(state.teamA || "Team A") + " vs " +
+    (state.teamB || "Team B")];
+  if (state.toss && (state.toss.winnerTeam === "A" ||
+      state.toss.winnerTeam === "B")) {
+    parts.push(teamName(state, state.toss.winnerTeam) +
+      " won the toss" +
+      (state.toss.result ? " (" + state.toss.result + ")" : "") +
+      (state.toss.decision
+        ? " and chose to " + state.toss.decision : ""));
+  }
+  var inn = (state.innings || [])[0];
+  if (inn && inn.openers && inn.openers.length) {
+    parts.push(displayName(inn.openers[0]) + " & " +
+      displayName(inn.openers[1]) + " to bat" +
+      (state.currentBowler
+        ? ", " + displayName(state.currentBowler) + " to bowl"
+        : ""));
+  }
+  if (state.oversPerInnings)
+    parts.push(state.oversPerInnings + " overs a side");
+  return "Match setup — " + parts.join(" · ");
+}
+/** Normalise a history/checkpoint kind into the action
+    column value, refining a ball by its last event so
+    wides, no-balls and wickets are named in the log. */
+function actionLogActionFor(kind, state) {
+  var map = {
+    start: "setup", innings: "innings-start",
+    bowler: "bowler-change", swap: "batsman-change",
+  };
+  if (kind === "ball" && state) {
+    var inn = (state.innings || [])[
+      (state.innings || []).length - 1];
+    var ev = inn && inn.events && inn.events.length
+      ? inn.events[inn.events.length - 1] : null;
+    if (ev && ev.wicket) return "wicket";
+    if (ev && ev.extraType === "wide") return "wide";
+    if (ev && ev.extraType === "noball") return "no-ball";
+  }
+  return map[kind] || kind || "update";
+}
+/** Decide whether this update checkpoints + logs, and stamp
+    the sequence into `next` before autosave. Returns a job
+    descriptor for dispatchBallBackup, or null. v3.18:
+    EVERY scoring action is logged — match creation
+    (toss/setup), every ball (legal / wide / no-ball /
+    wicket / runs), undo / redo, batsman change (wicket /
+    retire / strike swap), bowler change (pick / retire),
+    penalty, declare, settings, shot-map save, innings
+    break / start, finish / finalize / end early / resume.
+    Takeover, hand-back and restore log through
+    queueBallBackup directly (they are not update() calls).
+    The detail is the action's own history line where one
+    exists, so the log reads like the scoring history. */
 function prepareBallBackup(prev, next) {
   if (backupSuppressAuto || !next || !next.matchId) return null;
   var kind = null;
+  var detail = "";
+  var hist = historyLogOf(next);
+  var prevHist = prev ? historyLogOf(prev) : [];
+  var lastHist = hist.length ? hist[hist.length - 1] : null;
+  var prevLastHist = prevHist.length
+    ? prevHist[prevHist.length - 1] : null;
+  var histGrew = !!lastHist && (hist.length > prevHist.length ||
+    !prevLastHist || lastHist.at !== prevLastHist.at ||
+    lastHist.text !== prevLastHist.text);
+  if (histGrew) detail = lastHist.text || "";
   if (!prev) {
     kind = totalEvents(next) > 0 ? "catch-up" : "start";
+    if (kind === "start") detail = setupActionDetail(next);
+    else if (!detail)
+      detail = "Catch-up checkpoint — " +
+        backupScoreSummary(next);
+  } else if ((next.finalizedAt || null) !==
+        (prev.finalizedAt || null) && next.finalizedAt) {
+    kind = "finalize";
+    if (!detail)
+      detail = "Match finalized — " + (next.result || "");
   } else if (totalEvents(next) !== totalEvents(prev)) {
-    var hist = historyLogOf(next);
-    var prevHist = historyLogOf(prev);
-    kind = hist.length > prevHist.length
-      ? (hist[hist.length - 1].kind || "ball") : "ball";
+    kind = histGrew ? (lastHist.kind || "ball") : "ball";
     if (totalEvents(next) < totalEvents(prev) &&
         kind !== "undo") kind = "undo";
+    if (next.phase !== prev.phase &&
+        next.phase === "finished")
+      detail += (detail ? " · " : "") + "Match finished — " +
+        (next.result || backupScoreSummary(next));
+    else if (next.phase !== prev.phase &&
+        next.phase === "inningsBreak")
+      detail += (detail ? " · " : "") + "Innings break — " +
+        backupScoreSummary(next);
   } else if ((next.innings || []).length !==
       (prev.innings || []).length) {
     kind = "innings";
@@ -8506,14 +9215,46 @@ function prepareBallBackup(prev, next) {
     kind = next.phase === "finished" ? "finish"
       : next.phase === "inningsBreak" ? "innings-break"
       : "resume";
-  } else if ((next.finalizedAt || null) !==
-      (prev.finalizedAt || null)) {
-    kind = "finalize";
+    if (!detail)
+      detail = (kind === "finish"
+        ? "Match finished — " + (next.result || "")
+        : kind === "innings-break"
+          ? "Innings break — " + backupScoreSummary(next)
+          : "Match resumed — " + backupScoreSummary(next));
   } else if (JSON.stringify(next.ended || null) !==
       JSON.stringify(prev.ended || null)) {
     kind = "end";
+    if (!detail)
+      detail = "Match ended — " + (next.result || "");
+  } else if (histGrew) {
+    /* No event-count change but a scoring action happened:
+       bowler pick, settings without an event, resume… */
+    kind = lastHist.kind || "update";
+  } else if ((next.currentBowler || null) !==
+      (prev.currentBowler || null)) {
+    kind = "bowler";
+    detail = next.currentBowler
+      ? displayName(next.currentBowler) + " to bowl — " +
+        backupScoreSummary(next)
+      : "Bowler change pending — " + backupScoreSummary(next);
+  } else if (JSON.stringify(next.toss || null) !==
+        JSON.stringify(prev.toss || null) ||
+      next.teamA !== prev.teamA || next.teamB !== prev.teamB) {
+    kind = "start";
+    detail = setupActionDetail(next);
+  } else if (backupFingerprint(next) !==
+      backupFingerprint(prev)) {
+    /* Shot-map save or any other state change through
+       update(): still an action, still logged. Timing-only
+       and history-only changes are excluded by the
+       fingerprint, so a bare re-render never logs. */
+    kind = "update";
+    detail = "Match updated — " + backupScoreSummary(next);
   }
   if (!kind) return null;
+  if (!detail)
+    detail = backupKindLabel(kind) + " — " +
+      backupScoreSummary(next);
   var base = Math.max(Number(prev && prev.backupSeq) || 0,
     Number(next.backupSeq) || 0);
   if (base === 0 && totalEvents(next) > 1)
@@ -8523,37 +9264,60 @@ function prepareBallBackup(prev, next) {
   var snapshot = cloneState(next);
   delete snapshot.scorerHandoff;
   return { snapshot: snapshot, seq: seq, kind: kind,
-    at: new Date().toISOString() };
+    detail: detail, at: new Date().toISOString() };
 }
 function dispatchBallBackup(job) {
   if (!job) return;
-  /* API version gate (v3.14): checkpoints would only be
-     rejected; skip queueing them (the catch-up checkpoint
-     after the refresh covers the latest state). */
-  if (typeof apiVersionGate !== "undefined" &&
-      apiVersionGate.blocked) return;
   /* A copy that has not passed the server-check gate (v3.11)
-     never checkpoints either — its stale branch must not
-     enter the backup index. */
+     never checkpoints or logs either — its stale branch
+     must not enter the backup index or the action log. */
   if (serverGate.matchId === job.snapshot.matchId &&
       (serverGate.status === "checking" ||
        serverGate.status === "blocked")) return;
-  queueBallBackup(job.snapshot, job.seq, job.kind, job.at)
+  /* API version gate (v3.14): while blocked the queue is
+     paused and nothing is sent, but the action is still
+     queued and its log row persisted on this phone, so
+     the refresh onto the latest version sends it as
+     catch-up instead of losing the action from the log. */
+  queueBallBackup(job.snapshot, job.seq, job.kind, job.at,
+    job.detail)
     .catch(function () { /* queue retries; never break scoring */ });
 }
-/** Encode + enqueue one checkpoint and its index entry.
-    Resolves once queued (not once landed). */
-function queueBallBackup(state, seq, kind, atIso) {
+/** Log a takeover / hand-back (not update() calls): stamp
+    a fresh sequence, checkpoint and append the action-log
+    row with the exact current game state. Fire-and-forget;
+    the row is persisted unsent until it lands. */
+function queueClaimActionLog(kind, detail) {
+  if (!match || !match.matchId) return;
+  var seq = (Number(match.backupSeq) || 0) + 1;
+  match.backupSeq = seq;
+  upsertSavedMatch(match, false);
+  saveLocal();
+  queueBallBackup(cloneState(match), seq, kind, null,
+    detail + " — " + backupScoreSummary(match))
+    .catch(function () { /* queue retries */ });
+}
+/** Encode + enqueue one checkpoint, its append-only
+    action-log row (persisted unsent until it lands) and
+    its index entry. Resolves once queued (not landed).
+    Scoring never waits on any of it. */
+function queueBallBackup(state, seq, kind, atIso, detail) {
   if (!state || !state.matchId) return Promise.resolve(null);
   var at = atIso || new Date().toISOString();
   var meta = backupMetaFor(state, seq, kind, at);
   setBackupStatus(state.matchId, meta, "queued");
+  var action = actionLogActionFor(kind, state);
+  var entry = buildActionLogEntry(state, seq, action,
+    detail || (backupKindLabel(kind) + " — " +
+      backupScoreSummary(state)), at);
+  rememberPendingActionLog(entry);
   var clean = cloneState(state);
   delete clean.scorerHandoff;
   /* Never widen PIN exposure: the checkpoint state carries
      no scorer-PIN verifier (restore copies the current
      match's verifier, or mints a fresh PIN on claim). */
   delete clean.scorerPin;
+  delete clean.scorerPinPlain;
   clean.backupSeq = seq;
   return encodeTransferPayload(clean).then(function (encoded) {
     var payload = {
@@ -8578,6 +9342,7 @@ function queueBallBackup(state, seq, kind, atIso) {
       type: "checkpoint", key: meta.key,
       matchId: state.matchId, meta: meta, log: log,
       payload: JSON.stringify(payload), attempts: 0,
+      actionLog: entry, pendingId: entry.id,
     });
     enqueueBackupJob({
       type: "index", key: backupIndexKey(state.matchId),
@@ -8585,6 +9350,15 @@ function queueBallBackup(state, seq, kind, atIso) {
       attempts: 0,
     });
     return meta;
+  }).catch(function (err) {
+    /* Encoding failed: the log row alone still preserves
+       the whole game, so queue it on its own. */
+    enqueueBackupJob({
+      type: "actionLog", key: entry.logTab,
+      matchId: state.matchId, pendingId: entry.id,
+      actionLog: entry, attempts: 0,
+    });
+    throw err;
   });
 }
 function enqueueBackupJob(job) {
@@ -8598,12 +9372,23 @@ function enqueueBackupJob(job) {
      mutated — a fresh job queues behind it instead. */
   for (var i = 0; i < backupQueue.length; i++) {
     var e = backupQueue[i];
-    if (e.inFlight || e.type !== job.type || e.key !== job.key)
+    if (e.inFlight || e.type !== job.type) continue;
+    /* Action-log rows share one log tab per match: dedupe
+       by the row's own pending id, never by tab — every
+       action is its own new row. */
+    if (job.type === "actionLog") {
+      if (e.pendingId === job.pendingId) return e.promise;
       continue;
+    }
+    if (e.key !== job.key) continue;
     if (job.type === "checkpoint") {
+      if (e.pendingId && e.pendingId !== job.pendingId)
+        forgetPendingActionLog(e.pendingId);
       e.meta = job.meta;
       e.log = job.log;
       e.payload = job.payload;
+      e.actionLog = job.actionLog;
+      e.pendingId = job.pendingId;
       e.attempts = 0;
       scheduleBackupFlush(0);
       return e.promise;
@@ -8624,7 +9409,8 @@ function enqueueBackupJob(job) {
       scheduleBackupFlush(0);
       return e.promise;
     }
-    if (job.type === "clean" || job.type === "indexClean") {
+    if (job.type === "clean" || job.type === "indexClean" ||
+        job.type === "logClean") {
       return e.promise; // same tombstone already queued
     }
   }
@@ -8658,6 +9444,7 @@ function flushBackupQueue() {
     });
     if (job.type === "checkpoint" && job.meta)
       setBackupStatus(job.matchId, job.meta, "saved");
+    if (job.pendingId) forgetPendingActionLog(job.pendingId);
     job.resolve(result);
     scheduleBackupFlush(0);
   }).catch(function (err) {
@@ -8667,7 +9454,7 @@ function flushBackupQueue() {
     if (job.type === "checkpoint" && job.meta)
       setBackupStatus(job.matchId, job.meta, "retrying");
     var droppable = job.type === "clean" ||
-      job.type === "indexClean";
+      job.type === "indexClean" || job.type === "logClean";
     if (droppable && job.attempts >= 3) {
       backupQueue = backupQueue.filter(function (e) {
         return e !== job;
@@ -8755,22 +9542,33 @@ function runBackupJob(job) {
       .then(function (res) {
       if (res.failed) throw new Error("backup read failed");
       var existing = res.payload;
+      var blocked = "";
       if (existing) {
         /* Monotonic protection: a tombstone, the same state,
            more events, or a newer stamp already in this tab
            is never overwritten by this (stale) write. */
         if (existing.kind === "backup-tombstone" ||
-            existing.deleted) return "tombstoned";
-        if (existing.fp && existing.fp === job.meta.fp)
-          return "already-saved";
-        if ((Number(existing.events) || 0) > job.meta.events ||
+            existing.deleted) blocked = "tombstoned";
+        else if (existing.fp && existing.fp === job.meta.fp)
+          blocked = "already-saved";
+        else if ((Number(existing.events) || 0) >
+              job.meta.events ||
             (Number(existing.seq) || 0) > job.meta.seq ||
             String(existing.updatedAt || "") >
               String(job.meta.updatedAt || "")) {
-          return "kept-newer";
+          blocked = "kept-newer";
         }
       }
-      return backupBridgePost(job.key, job.payload, job.log)
+      if (blocked) {
+        /* The checkpoint tab needs no write, but this
+           action's log row must still be appended (the
+           bridge dedupes a row that already landed). */
+        if (!job.actionLog) return blocked;
+        return backupBridgePostActionLog(job.actionLog)
+          .then(function () { return blocked; });
+      }
+      return backupBridgePost(job.key, job.payload, job.log,
+        job.actionLog)
         .then(function () { return "saved"; });
     });
   }
@@ -8846,9 +9644,25 @@ function runBackupJob(job) {
         .then(function () { return "cleaned"; });
     });
   }
+  if (job.type === "actionLog") {
+    /* Append-only catch-up row; serial queue + retry like
+       checkpoints, never blocks scoring. */
+    return backupBridgePostActionLog(job.actionLog)
+      .then(function () { return "logged"; });
+  }
+  if (job.type === "logClean") {
+    /* Retention guard, re-checked at send time: a log
+       younger than 30 days from the game date is never
+       tombstoned, whatever queued this job. */
+    if (!actionLogCleanupAllowed(job.gameMs, Date.now()))
+      return Promise.resolve("kept-young");
+    return backupBridgePostLogTombstone(job.matchId,
+      job.gameMs).then(function () { return "log-cleaned"; });
+  }
   return Promise.resolve("ignored");
 }
 window.addEventListener("online", function () {
+  resumePendingActionLogs();
   scheduleBackupFlush(0);
 });
 window.addEventListener("pagehide", function () {
@@ -8908,28 +9722,64 @@ function checkBackupsOnOpen(matchId) {
       return;
     }
     var localSeq = Number(match.backupSeq) || 0;
-    var localFp = backupFingerprint(match);
-    var behind = !latest
-      ? (localEvents > 0 || match.phase === "finished")
-      : latest.seq < localSeq ||
-        latest.events < localEvents ||
-        (latest.seq === localSeq && latest.fp !== localFp);
-    if (!behind) return;
-    /* Catch-up checkpoints are the scorer's job: a watcher
-       mirroring the latest state must not stamp new seqs
-       into the index, and a demoted stale copy never does. */
-    if (isLockedOut()) return;
-    if (scorerLock.mode === "checking") return;
-    var seq = Math.max(localSeq, latest ? latest.seq : 0,
-      localEvents);
-    if (latest && seq === latest.seq && latest.fp !== localFp)
-      seq += 1;
-    if (seq === 0) seq = 1;
-    match.backupSeq = seq;
-    upsertSavedMatch(match, false);
-    saveLocal();
-    queueBallBackup(cloneState(match), seq, "catch-up")
-      .catch(function () {});
+    /* Latest action-log row (v3.18): if the log is well
+       ahead of this phone and of the checkpoint index, the
+       live record was damaged / overwritten — offer the
+       admin restore from the log, whose latest row holds
+       the entire game. Meta columns only, no full states. */
+    fetchActionLogMeta(matchId).then(function (logRes) {
+      if (!match || match.matchId !== matchId) return;
+      var latestLog = !logRes.failed
+        ? latestActionLogRow(logRes.rows) : null;
+      var knownSeq = Math.max(localSeq,
+        latest ? latest.seq : 0);
+      if (latestLog &&
+          (latestLog.seq > knownSeq + 2 ||
+            (localEvents === 0 && latestLog.seq > 1 &&
+              knownSeq <= 1)) &&
+          backupRecoveryOffered[matchId] !== latestLog.seq &&
+          ui.sheet.kind === "none" && ui.view === "match") {
+        backupRecoveryOffered[matchId] = latestLog.seq;
+        openBackupRestore(matchId, {
+          recovery: true, index: res,
+          logRows: logRes.rows, latestLog: latestLog,
+        });
+        return;
+      }
+      var localFp = backupFingerprint(match);
+      var behind = !latest
+        ? (localEvents > 0 || match.phase === "finished")
+        : latest.seq < localSeq ||
+          latest.events < localEvents ||
+          (latest.seq === localSeq && latest.fp !== localFp);
+      if (!behind) return;
+      /* A checkpoint / log row for this match is already
+         queued (e.g. the takeover row just stamped): it
+         carries this state, no duplicate catch-up row. */
+      if (backupQueue.some(function (job) {
+        return job.matchId === matchId &&
+          (job.type === "checkpoint" ||
+            job.type === "actionLog");
+      })) return;
+      /* Catch-up checkpoints are the scorer's job: a watcher
+         mirroring the latest state must not stamp new seqs
+         into the index, and a demoted stale copy never does. */
+      if (isLockedOut()) return;
+      if (scorerLock.mode === "checking") return;
+      var seq = Math.max(localSeq, latest ? latest.seq : 0,
+        localEvents);
+      if (latest && seq === latest.seq &&
+          latest.fp !== localFp)
+        seq += 1;
+      if (seq === 0) seq = 1;
+      match.backupSeq = seq;
+      upsertSavedMatch(match, false);
+      saveLocal();
+      queueBallBackup(cloneState(match), seq, "catch-up",
+        null, "Catch-up checkpoint on reopen — " +
+          backupScoreSummary(match))
+        .catch(function () {});
+    });
   });
 }
 
@@ -8939,13 +9789,33 @@ function checkBackupsOnOpen(matchId) {
     of a dead end. Returns true when the check was started. */
 function offerBackupRecoveryIfAhead(matchId, localEvents) {
   fetchBackupIndex(matchId, function (res) {
-    if (res.failed || !res.latest) return;
-    if (res.latest.events <= (localEvents || 0) + 2 &&
-        (localEvents || 0) > 0) return;
-    if (backupRecoveryOffered[matchId] === res.latest.seq)
+    if (!res.failed && res.latest &&
+        !(res.latest.events <= (localEvents || 0) + 2 &&
+          (localEvents || 0) > 0) &&
+        backupRecoveryOffered[matchId] !== res.latest.seq) {
+      backupRecoveryOffered[matchId] = res.latest.seq;
+      openBackupRestore(matchId, { recovery: true, index: res });
       return;
-    backupRecoveryOffered[matchId] = res.latest.seq;
-    openBackupRestore(matchId, { recovery: true, index: res });
+    }
+    /* No usable checkpoint ahead: the append-only action
+       log may still hold the entire game (v3.18). */
+    fetchActionLogMeta(matchId).then(function (logRes) {
+      if (logRes.failed) return;
+      var latestLog = latestActionLogRow(logRes.rows);
+      if (!latestLog) return;
+      var ahead = (localEvents || 0) === 0
+        ? latestLog.seq > 1
+        : latestLog.seq > (localEvents || 0) + 2;
+      if (!ahead ||
+          backupRecoveryOffered[matchId] === latestLog.seq)
+        return;
+      backupRecoveryOffered[matchId] = latestLog.seq;
+      openBackupRestore(matchId, {
+        recovery: true,
+        index: res.failed ? null : res,
+        logRows: logRes.rows, latestLog: latestLog,
+      });
+    });
   });
   return true;
 }
@@ -8961,7 +9831,13 @@ function openBackupRestore(matchId, opts) {
     failed: false,
     checkpoints: opts.index ? opts.index.checkpoints : [],
     latest: opts.index ? opts.index.latest : null,
+    logRows: opts.logRows || [],
+    latestLog: opts.latestLog ||
+      latestActionLogRow(opts.logRows || []),
+    logLoading: !opts.logRows,
+    logFailed: false,
     confirmKey: "",
+    confirmLogRow: 0,
     busy: false,
     error: "",
     status: "",
@@ -8971,6 +9847,22 @@ function openBackupRestore(matchId, opts) {
   loadAdmins(); // gate needs the shared PIN; re-renders sheet
   render();
   if (!opts.index) refreshBackupRestoreList();
+  else if (!opts.logRows) refreshBackupLogList();
+}
+/** Action-log rows for the restore sheet (meta columns). */
+function refreshBackupLogList() {
+  var b = ui.backup;
+  if (!b) return;
+  b.logLoading = true;
+  b.logFailed = false;
+  fetchActionLogMeta(b.matchId).then(function (res) {
+    if (!ui.backup || ui.backup.matchId !== b.matchId) return;
+    ui.backup.logLoading = false;
+    ui.backup.logFailed = res.failed;
+    ui.backup.logRows = res.rows;
+    ui.backup.latestLog = latestActionLogRow(res.rows);
+    if (ui.sheet.kind === "backupRestore") render();
+  });
 }
 function refreshBackupRestoreList() {
   var b = ui.backup;
@@ -8978,6 +9870,7 @@ function refreshBackupRestoreList() {
   b.loading = true;
   b.failed = false;
   render();
+  refreshBackupLogList();
   fetchBackupIndex(b.matchId, function (res) {
     if (!ui.backup || ui.backup.matchId !== b.matchId) return;
     ui.backup.loading = false;
@@ -9000,6 +9893,12 @@ function backupKindLabel(kind) {
     resume: "resumed", start: "match start",
     "catch-up": "catch-up", restore: "restore",
     "pre-restore": "pre-restore snapshot",
+    bowler: "bowler change", "bowler-change": "bowler change",
+    "batsman-change": "batsman change",
+    wide: "wide", "no-ball": "no-ball",
+    setup: "toss / setup", "innings-start": "innings start",
+    takeover: "scoring takeover", handback: "scoring hand-back",
+    update: "match update",
   };
   return labels[kind] || kind || "ball";
 }
@@ -9017,13 +9916,16 @@ function backupRestoreSheetHtml() {
   var body = '<p class="fd" style="font-size:19px;font-weight:900;' +
     'margin:4px 0 0">' + esc(info.teamA) + " vs " +
     esc(info.teamB) + "</p>" +
-    '<p class="small dim" style="margin:6px 0 0">Every ball ' +
-    "scored writes a backup checkpoint to the separate " +
-    "backup sheet. " +
-    "Restoring brings back the exact score, batsmen, bowlers " +
-    "and commentary at that checkpoint and republishes the " +
-    "live link. The current state is checkpointed first, so " +
-    "a restore can itself be undone from this list.</p>";
+    '<p class="small dim" style="margin:6px 0 0">Every ' +
+    "scoring action writes a backup checkpoint and appends " +
+    "one new row to this match's action log in the separate " +
+    "backup sheet — the log is append-only and cannot be " +
+    "erased for at least 30 days from the game date. " +
+    "Restoring from a checkpoint or any log row brings back " +
+    "the exact score, batsmen, bowlers and commentary at " +
+    "that point and republishes the live link. The current " +
+    "state is checkpointed and logged first, so a restore " +
+    "can itself be undone from these lists.</p>";
   if (b.recovery && b.latest) {
     body += '<div class="delete-confirm" role="alert" ' +
       'style="margin-top:12px"><p>🛟 Backup found ahead of ' +
@@ -9035,6 +9937,21 @@ function backupRestoreSheetHtml() {
       "currently shows far less — the live record may have " +
       "been overwritten by a stale copy. An admin can restore " +
       "the latest backup below.</p></div>";
+  }
+  if (b.recovery && b.latestLog &&
+      (!b.latest || b.latestLog.seq > b.latest.seq)) {
+    body += '<div class="delete-confirm" role="alert" ' +
+      'style="margin-top:12px"><p>🛟 Action log found ahead ' +
+      "of this score</p>" +
+      '<p class="small dim" style="margin:6px 0 0;font-weight:400">' +
+      "The latest log row is #" + b.latestLog.seq + " — " +
+      esc(b.latestLog.action || "") + " · " +
+      esc(b.latestLog.score || "") + " (" +
+      esc(fmtBackupTime(b.latestLog.timestamp)) +
+      "), but this match currently shows far less — the " +
+      "live record may have been damaged or overwritten. " +
+      "An admin can restore the entire game from that log " +
+      "row below.</p></div>";
   }
   if (b.error) {
     body += '<p class="err" role="alert">' + esc(b.error) + "</p>";
@@ -9133,8 +10050,112 @@ function backupRestoreSheetHtml() {
       'data-act="backup-refresh" style="margin-top:10px">' +
       "↻ Refresh list</button>";
   }
+  body += actionLogRestoreHtml(b);
   body += backupCleanHtml();
   return sheetShell("Restore from backup (admin only)", body);
+}
+/** Append-only action-log section of the restore sheet:
+    every scoring action as its own row (seq / time /
+    action / score), newest first, each restorable. */
+function actionLogRestoreHtml(b) {
+  var h = '<div style="margin-top:18px;border-top:1px solid ' +
+    'var(--border);padding-top:14px">' +
+    '<h3 style="margin:0;font-size:16px">🧾 Action log ' +
+    "(append-only)</h3>" +
+    '<p class="small dim" style="margin:6px 0 0">One new ' +
+    "row per scoring action — ball, wide, no-ball, wicket, " +
+    "undo / redo, batsman / bowler change, retire, innings " +
+    "break / start, toss / setup, finish / finalize, " +
+    "takeover and restore — each holding the full game " +
+    "state across its state columns, so the entire game " +
+    "can be restored from any row. Log rows cannot be " +
+    "erased for at least 30 days from the game date.</p>";
+  if (b.logLoading) {
+    return h + '<p class="small dim" style="margin:10px 0 0" ' +
+      'role="status">Loading action log…</p></div>';
+  }
+  if (b.logFailed) {
+    return h + '<p class="small" style="margin:10px 0 0">' +
+      "Couldn't read the action log — check the connection " +
+      "and try again.</p>" +
+      '<button type="button" class="btn btn-ghost" ' +
+      'data-act="backup-refresh" style="margin-top:10px">' +
+      "↻ Try again</button></div>";
+  }
+  if (!b.logRows.length) {
+    return h + '<p class="small dim" style="margin:10px 0 0">' +
+      "No action-log rows for this match yet. They are " +
+      "appended for every scoring action from v3.18 on.</p>" +
+      "</div>";
+  }
+  var confirmRow = null;
+  b.logRows.forEach(function (r) {
+    if (r.rowNumber === b.confirmLogRow) confirmRow = r;
+  });
+  if (confirmRow) {
+    var current = (match && match.matchId === b.matchId)
+      ? match : findSavedMatch(b.matchId);
+    h += '<div class="delete-confirm" role="alert" ' +
+      'style="margin-top:14px"><p>Restore log row #' +
+      confirmRow.seq + "?</p>" +
+      '<p class="small dim tnum" style="margin:6px 0 0;' +
+      'font-weight:400">Log: ' +
+      esc(confirmRow.score || "") + " · " +
+      esc(backupKindLabel(confirmRow.action)) + " · " +
+      esc(fmtBackupTime(confirmRow.timestamp)) +
+      (confirmRow.detail
+        ? "<br>" + esc(confirmRow.detail) : "") +
+      "<br>Current: " +
+      esc(current ? backupScoreSummary(current)
+        : "no copy on this phone") +
+      "<br>The current state is checkpointed and logged " +
+      "first, then the entire game from this log row " +
+      "becomes the match, scoring is claimed on this " +
+      "phone (admin restore) and the live link is " +
+      "republished.</p>" +
+      '<div class="action-row" style="margin-top:12px">' +
+      '<button type="button" class="btn btn-accent" ' +
+      'data-act="backup-log-confirm" data-row="' +
+      confirmRow.rowNumber + '"' +
+      (b.busy ? " disabled" : "") + ">" +
+      (b.busy ? "Restoring…" : "Yes, restore from this log row") +
+      "</button>" +
+      '<button type="button" class="btn btn-ghost" ' +
+      'data-act="backup-restore-cancel"' +
+      (b.busy ? " disabled" : "") + ">Keep current score" +
+      "</button></div></div>";
+  }
+  var rows = b.logRows.slice().reverse().map(function (r) {
+    var isLatest = b.latestLog &&
+      r.rowNumber === b.latestLog.rowNumber;
+    return '<li><span class="bseq">#' + r.seq + "</span>" +
+      '<span class="bmain"><strong class="tnum">' +
+      esc(r.score || backupKindLabel(r.action)) + "</strong>" +
+      (isLatest ? ' <span class="status-pill live">Latest</span>'
+        : "") +
+      '<span class="small dim" style="display:block">' +
+      esc(backupKindLabel(r.action)) +
+      (r.innings ? " · Inn " + r.innings + " · " + r.over +
+        "." + r.ball + " ov" : "") +
+      " · " + esc(fmtBackupTime(r.timestamp)) + "</span>" +
+      (r.detail
+        ? '<span class="small dim" style="display:block">' +
+          esc(r.detail) + "</span>" : "") +
+      "</span>" +
+      '<button type="button" class="btn btn-ghost" ' +
+      'data-act="backup-log-pick" data-row="' + r.rowNumber +
+      '"' + (b.busy ? " disabled" : "") +
+      ">Restore</button></li>";
+  }).join("");
+  h += '<p class="small dim" style="margin:14px 0 0">' +
+    b.logRows.length + " log row" +
+    (b.logRows.length === 1 ? "" : "s") +
+    ", newest first.</p>" +
+    '<ul class="backup-list">' + rows + "</ul>" +
+    '<button type="button" class="btn btn-ghost" ' +
+    'data-act="backup-refresh" style="margin-top:10px">' +
+    "↻ Refresh list</button></div>";
+  return h;
 }
 /** Clean-old-backups controls, shared by the restore sheet
     and the admin gate. Two-step confirm, count reported. */
@@ -9142,19 +10163,23 @@ function backupCleanHtml() {
   var h = '<div style="margin-top:18px;border-top:1px solid ' +
     'var(--border);padding-top:14px">' +
     '<h3 style="margin:0;font-size:16px">🧹 Clean old backups</h3>' +
-    '<p class="small dim" style="margin:6px 0 0">Checkpoints ' +
-    "are kept for 7 days after a match finishes and is " +
-    "archived, then they can be removed. Backups of live / " +
+    '<p class="small dim" style="margin:6px 0 0">Action ' +
+    "logs cannot be erased for at least 30 days from the " +
+    "game date. Checkpoints and logs are kept until a " +
+    "match has finished, is archived and is over 30 days " +
+    "old, then they can be removed. Backups of live / " +
     "in-progress matches, and archives / career stats, are " +
     "never touched. The sheet bridge cannot delete tabs, so " +
     "cleaning blanks each old checkpoint tab with a " +
     "tombstone — the tab remains, the backup data does not. " +
-    "This also runs automatically, at most once a week, " +
-    "when the app opens.</p>";
+    "The cleanup check also runs automatically, at most " +
+    "once a week, when the app opens, and always skips " +
+    "logs younger than 30 days.</p>";
   if (ui.backupCleanConfirm) {
     h += '<div class="delete-confirm" role="alert">' +
-      "<p>Remove backup checkpoints older than 7 days for " +
-      "finished, archived matches?</p>" +
+      "<p>Remove backup checkpoints and action logs older " +
+      "than 30 days for finished, archived matches? Logs " +
+      "younger than 30 days are never removed.</p>" +
       '<div class="action-row" style="margin-top:12px">' +
       '<button type="button" class="btn btn-wicket" ' +
       'data-act="backup-clean-confirm"' +
@@ -9180,9 +10205,7 @@ function backupCleanHtml() {
   return h + "</div>";
 }
 
-/** Admin restore: snapshot current first, then the checkpoint
-    becomes the match, republishes live, and re-archives if
-    finished (or withdraws the archive if restored live). */
+/** Admin restore from a checkpoint tab. */
 function restoreFromBackup(key) {
   var b = ui.backup;
   if (!b || b.busy) return;
@@ -9217,45 +10240,124 @@ function restoreFromBackup(key) {
     }
     return decodeTransferPayload(res.payload.scorerState);
   }).then(function (restored) {
-    if (!restored) return;
-    if (restored.matchId !== matchId) {
-      throw new Error("checkpoint-mismatch");
-    }
-    delete restored.scorerHandoff;
-    var current = (match && match.matchId === matchId)
-      ? match : findSavedMatch(matchId);
-    var base = Math.max(
-      b.latest ? b.latest.seq : 0,
-      current ? (Number(current.backupSeq) || 0) : 0,
-      meta.seq);
-    var jobs = [];
-    var restoreSeq = base + 1;
-    if (current &&
-        backupFingerprint(current) !==
-          backupFingerprint(restored)) {
-      /* Snapshot current before restore — the restore itself
-         is undoable from the checkpoint list. */
-      var preSnapshot = cloneState(current);
-      delete preSnapshot.scorerHandoff;
-      jobs.push(queueBallBackup(preSnapshot, base + 1,
-        "pre-restore"));
-      restoreSeq = base + 2;
-    }
-    restored.backupSeq = restoreSeq;
-    if (!restored.scorerPin && current && current.scorerPin)
-      restored.scorerPin = cloneState(current.scorerPin);
-    pushHistory(restored, "restore",
-      "Restored from ball backup checkpoint #" + meta.seq +
-      " (" + (meta.score || "") + ") by admin" +
-      scoreSuffix(restored,
-        restored.innings.length - 1));
-    jobs.push(queueBallBackup(cloneState(restored), restoreSeq,
-      "restore"));
-    return Promise.all(jobs).then(function () {
-      return restored;
+    if (!restored) return null;
+    return applyRestoredBackupState(restored, {
+      seq: meta.seq, score: meta.score || "",
+      label: "ball backup checkpoint #" + meta.seq,
+      toast: "Restored checkpoint #" + meta.seq,
     });
-  }).then(function (restored) {
-    if (!restored) return;
+  }).catch(function () {
+    if (!ui.backup || ui.backup.matchId !== matchId) return;
+    ui.backup.busy = false;
+    ui.backup.status = "";
+    ui.backup.error = "That checkpoint couldn't be loaded — " +
+      "nothing was changed. Check the connection, refresh " +
+      "the list and try again.";
+    render();
+  });
+}
+/** Admin restore from one append-only action-log row: fetch
+    the row in full, reassemble its state columns into the
+    exact match-state JSON, and restore the entire game. */
+function restoreFromActionLog(rowNumber) {
+  var b = ui.backup;
+  if (!b || b.busy) return;
+  if (!isAdminUnlocked()) {
+    b.error = "Restoring from the action log is admin-only — " +
+      "unlock with the shared admin PIN first.";
+    render();
+    return;
+  }
+  var meta = null;
+  b.logRows.forEach(function (r) {
+    if (r.rowNumber === rowNumber) meta = r;
+  });
+  if (!meta) {
+    b.error = "That log row is no longer in the list — " +
+      "refresh and pick again.";
+    render();
+    return;
+  }
+  var matchId = b.matchId;
+  b.busy = true;
+  b.error = "";
+  b.status = "Loading log row #" + meta.seq + "…";
+  render();
+  fetchActionLogRow(matchId, rowNumber).then(function (res) {
+    if (!ui.backup || ui.backup.matchId !== matchId) return null;
+    if (res.failed || !res.row || !res.row.stateJson) {
+      throw new Error("log-row-unreadable");
+    }
+    var restored = parseMatchState(res.row.stateJson);
+    if (!restored || restored.matchId !== matchId) {
+      throw new Error("log-row-mismatch");
+    }
+    return applyRestoredBackupState(restored, {
+      seq: res.row.seq, score: res.row.score || meta.score || "",
+      label: "action log row #" + res.row.seq + " (" +
+        backupKindLabel(res.row.action) + ")",
+      toast: "Restored from log row #" + res.row.seq,
+    });
+  }).catch(function () {
+    if (!ui.backup || ui.backup.matchId !== matchId) return;
+    ui.backup.busy = false;
+    ui.backup.status = "";
+    ui.backup.error = "That log row couldn't be loaded — " +
+      "nothing was changed. Check the connection, refresh " +
+      "the list and try again.";
+    render();
+  });
+}
+/** Shared admin-restore tail (checkpoint or log row):
+    snapshot current first (checkpoint + log row, so the
+    restore itself is undoable), then the restored state
+    becomes the match, scoring is claimed on this phone,
+    the live link republishes, and a finished result
+    re-archives (or the archive withdraws if restored
+    live). The restore action itself is logged. */
+function applyRestoredBackupState(restored, source) {
+  var b = ui.backup;
+  var matchId = b.matchId;
+  if (!restored || restored.matchId !== matchId) {
+    return Promise.reject(new Error("restore-mismatch"));
+  }
+  delete restored.scorerHandoff;
+  delete restored.scorerPinPlain;
+  var current = (match && match.matchId === matchId)
+    ? match : findSavedMatch(matchId);
+  var base = Math.max(
+    b.latest ? b.latest.seq : 0,
+    b.latestLog ? b.latestLog.seq : 0,
+    current ? (Number(current.backupSeq) || 0) : 0,
+    source.seq || 0);
+  var jobs = [];
+  var restoreSeq = base + 1;
+  if (current &&
+      backupFingerprint(current) !==
+        backupFingerprint(restored)) {
+    /* Snapshot current before restore — the restore itself
+       is undoable from the checkpoint / log lists. */
+    var preSnapshot = cloneState(current);
+    delete preSnapshot.scorerHandoff;
+    jobs.push(queueBallBackup(preSnapshot, base + 1,
+      "pre-restore", null,
+      "Pre-restore snapshot before restoring " +
+        source.label + " — " + backupScoreSummary(current)));
+    restoreSeq = base + 2;
+  }
+  restored.backupSeq = restoreSeq;
+  if (!restored.scorerPin && current && current.scorerPin)
+    restored.scorerPin = cloneState(current.scorerPin);
+  pushHistory(restored, "restore",
+    "Restored from " + source.label +
+    " (" + (source.score || "") + ") by admin" +
+    scoreSuffix(restored,
+      restored.innings.length - 1));
+  jobs.push(queueBallBackup(cloneState(restored), restoreSeq,
+    "restore", null,
+    "Restored from " + source.label + " by admin — " +
+      backupScoreSummary(restored)));
+  return Promise.all(jobs).then(function () {
     /* A deleted match restored by admin comes back fully:
        clear the archive tombstone so the finished result
        re-archives, and un-delete the directory line below. */
@@ -9274,7 +10376,7 @@ function restoreFromBackup(key) {
     scorerLock.staleMatchId = "";
     setLockMode(matchId, "owner", scorerId(), Date.now(), false);
     /* Admin restore is the one deliberate exception to the
-       v3.11 gate: the restored checkpoint may be older than
+       v3.11 gate: the restored state may be older than
        the server score by design, and the admin PIN +
        confirm is the authority. One publish bypasses the
        guard; scoring after it is gate-passed as owner. */
@@ -9310,26 +10412,21 @@ function restoreFromBackup(key) {
     schedulePublish(true); // republish the restored live score
     saveLocal();
     ui.backup = null;
-    showToast("🛟 Restored checkpoint #" + meta.seq + " — " +
-      (meta.score || backupScoreSummary(restored)) +
+    showToast("🛟 " + source.toast + " — " +
+      (source.score || backupScoreSummary(restored)) +
       ". Live link republishing.");
     render();
-  }).catch(function () {
-    if (!ui.backup || ui.backup.matchId !== matchId) return;
-    ui.backup.busy = false;
-    ui.backup.status = "";
-    ui.backup.error = "That checkpoint couldn't be loaded — " +
-      "nothing was changed. Check the connection, refresh " +
-      "the list and try again.";
-    render();
+    return restored;
   });
 }
 
 /* --------------------------------------------------- cleanup */
-/** Finished + archived matches whose finish is over 7 days
-    old — the only matches whose checkpoints may be cleaned.
-    Unknown finish time, a live/in-progress directory line, or
-    an in-progress copy on this phone all keep the backups. */
+/** Finished + archived matches whose finish is over 30 days
+    old — the only matches whose checkpoints and action
+    logs may be cleaned (logs cannot be erased for at
+    least a month from the game date). Unknown finish
+    time, a live/in-progress directory line, or an
+    in-progress copy on this phone all keep the backups. */
 function backupCleanupCandidates(nowMs) {
   var cutoff = nowMs - BACKUP_RETENTION_MS;
   var byId = {};
@@ -9366,27 +10463,58 @@ function backupCleanupCandidates(nowMs) {
   }).sort(function (a, b) { return byId[a] - byId[b]; })
     .slice(0, 50);
 }
-/** Tombstone every >7-day checkpoint of finished+archived
-    matches. Resolves {removed, failed, matches}. */
+/** Earliest known finish time for a match (game date for
+    the 30-day log-retention guard), or 0 when unknown. */
+function backupFinishedMs(matchId) {
+  var best = 0;
+  var consider = function (iso) {
+    var ms = Date.parse(iso || "");
+    if (isFinite(ms) && ms > 0 && (!best || ms < best))
+      best = ms;
+  };
+  archiveIndex.forEach(function (e) {
+    if (e.matchId === matchId && e.status === "finished")
+      consider(e.updatedAt);
+  });
+  var a = archiveCache[matchId];
+  if (a && a.status === "finished")
+    consider(a.finishedAt || a.updatedAt);
+  return best;
+}
+/** Tombstone every >30-day checkpoint of finished+archived
+    matches, and their action log only once the game is
+    at least 30 days old and no younger checkpoint (hence
+    no younger log row) remains. The weekly cleanup always
+    skips log tabs / rows younger than 30 days.
+    Resolves {removed, logsRemoved, failed, matches}. */
 function cleanOldBackups() {
   var nowMs = Date.now();
   var cutoffMs = nowMs - BACKUP_RETENTION_MS;
   var candidates = backupCleanupCandidates(nowMs);
-  var removed = 0, failed = 0, touched = 0;
+  var removed = 0, logsRemoved = 0, failed = 0, touched = 0;
   var chain = Promise.resolve();
   candidates.forEach(function (matchId) {
     chain = chain.then(function () {
       return new Promise(function (resolve) {
         fetchBackupIndex(matchId, function (res) {
-          if (res.failed || !res.checkpoints.length) {
-            resolve();
-            return;
-          }
+          if (res.failed) { resolve(); return; }
           var old = res.checkpoints.filter(function (m) {
             var ms = Date.parse(m.at || m.updatedAt || "");
             return isFinite(ms) && ms <= cutoffMs;
           });
-          if (!old.length) { resolve(); return; }
+          var young = res.checkpoints.filter(function (m) {
+            var ms = Date.parse(m.at || m.updatedAt || "");
+            return !isFinite(ms) || ms > cutoffMs;
+          });
+          var gameMs = backupFinishedMs(matchId);
+          /* Log tombstone only after the month, and only
+             when no younger checkpoint/log row remains. */
+          var mayCleanLog = !young.length &&
+            actionLogCleanupAllowed(gameMs, nowMs);
+          if (!old.length && !mayCleanLog) {
+            resolve();
+            return;
+          }
           touched += 1;
           var jobs = old.map(function (m) {
             return enqueueBackupJob({
@@ -9398,21 +10526,61 @@ function cleanOldBackups() {
             }).catch(function () { failed += 1; });
           });
           Promise.all(jobs).then(function () {
-            return enqueueBackupJob({
-              type: "indexClean",
-              key: backupIndexKey(matchId),
-              matchId: matchId, metas: [],
-              cleanedKeys: old.map(function (m) { return m.key; }),
-              attempts: 0,
-            }).catch(function () { failed += 1; });
+            var tail = Promise.resolve();
+            if (old.length) {
+              tail = tail.then(function () {
+                return enqueueBackupJob({
+                  type: "indexClean",
+                  key: backupIndexKey(matchId),
+                  matchId: matchId, metas: [],
+                  cleanedKeys: old.map(function (m) {
+                    return m.key;
+                  }),
+                  attempts: 0,
+                }).catch(function () { failed += 1; });
+              });
+            }
+            if (mayCleanLog) {
+              tail = tail.then(function () {
+                /* Row-level guard too: a log whose newest
+                   row is younger than 30 days (a recent
+                   restore / takeover on an old game) is
+                   never tombstoned. */
+                return fetchActionLogMeta(matchId)
+                  .then(function (logRes) {
+                    if (logRes.failed) {
+                      failed += 1;
+                      return null;
+                    }
+                    var latestLog =
+                      latestActionLogRow(logRes.rows);
+                    var latestMs = latestLog
+                      ? Date.parse(latestLog.timestamp || "")
+                      : 0;
+                    if (latestMs && latestMs > cutoffMs)
+                      return null;
+                    return enqueueBackupJob({
+                      type: "logClean",
+                      key: backupLogTabFor(matchId),
+                      matchId: matchId, gameMs: gameMs,
+                      attempts: 0,
+                    }).then(function (result) {
+                      if (result === "log-cleaned")
+                        logsRemoved += 1;
+                    }).catch(function () { failed += 1; });
+                  });
+              });
+            }
+            return tail;
           }).then(resolve, resolve);
         });
       });
     });
   });
   return chain.then(function () {
-    return { removed: removed, failed: failed,
-      matches: touched, candidates: candidates.length };
+    return { removed: removed, logsRemoved: logsRemoved,
+      failed: failed, matches: touched,
+      candidates: candidates.length };
   });
 }
 function runBackupCleanup(manual) {
@@ -9432,6 +10600,11 @@ function runBackupCleanup(manual) {
     var text = "🧹 Cleaned " + result.removed +
       " old backup checkpoint" +
       (result.removed === 1 ? "" : "s") +
+      (result.logsRemoved
+        ? " and " + result.logsRemoved + " action log" +
+          (result.logsRemoved === 1 ? "" : "s") +
+          " over 30 days old"
+        : "") +
       (result.matches
         ? " from " + result.matches + " finished match" +
           (result.matches === 1 ? "" : "es")
@@ -9467,7 +10640,7 @@ function maybeAutoCleanupBackups() {
   try {
     last = Number(localStorage.getItem(BACKUP_CLEANUP_KEY)) || 0;
   } catch (e) { last = 0; }
-  if (Date.now() - last < BACKUP_RETENTION_MS) return;
+  if (Date.now() - last < BACKUP_CLEANUP_INTERVAL_MS) return;
   runBackupCleanup(false);
 }
 
@@ -10145,6 +11318,8 @@ function doClaimScoring(message, gateResult) {
   }
   noteDirectoryMatch(match, true);
   schedulePublish(true, { claim: true });
+  queueClaimActionLog("takeover", "Scoring takeover (" +
+    (serverGate.auth || "claim") + ")");
   var loaded = gateResult && gateResult.adopted &&
     gateResult.loadedSummary
     ? "Loaded latest score from server: " +
@@ -10170,6 +11345,7 @@ function handBackScoring() {
     livePub.stopped = false; livePub.stoppedFor = "";
   }
   schedulePublish(true); // the one allowed locked-out publish
+  queueClaimActionLog("handback", "Scoring handed back");
   showToast("✋ Scoring handed back — the other phone can resume now.");
   render();
 }
@@ -11909,7 +13085,7 @@ function installSheetHtml() {
         pushes as usual so nothing scored/registered offline
         is lost.
    Always latest before scoring (v3.13): version.json, published
-   beside index.html on every release (data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjE3IiwKICAiZGF0ZSI6ICJEZWMgMjksIDIwMjYiCn0K on
+   beside index.html on every release (data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjE4IiwKICAiZGF0ZSI6ICJEZWMgMjksIDIwMjYiCn0K on
    assets-only hosts), names the latest version. Before a new
    match, a takeover/claim, a transfer open, or resuming/opening
    as scorer, ensureLatestBeforeScoring fetches it cache-busted
@@ -12056,7 +13232,7 @@ function versionGateDecision(opts) {
 }
 function versionManifestUrl() {
   var url = new URL(PWA.rootHost
-    ? "version.json" : "data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjE3IiwKICAiZGF0ZSI6ICJEZWMgMjksIDIwMjYiCn0K", location.href);
+    ? "version.json" : "data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjE4IiwKICAiZGF0ZSI6ICJEZWMgMjksIDIwMjYiCn0K", location.href);
   url.searchParams.set("ts", String(Date.now()));
   return url.href;
 }
@@ -12858,7 +14034,7 @@ function setupPwa() {
     5 * 60 * 1000);
 
   /* Service worker: root sw.js on GitHub Pages (scope = this scorer,
-     precached shell, fully offline after first load); data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHZlcnNpb24uanNvbiAodjMuMTMgYWx3YXlzLWxhdGVzdCBnYXRlKTogbmV0d29yay1vbmx5LAogICAgICAgbm8tc3RvcmUsIG5ldmVyIHByZWNhY2hlZCBhbmQgbm8gY2FjaGUgZmFsbGJhY2sg4oCUIGEKICAgICAgIGNhY2hlZCBtYW5pZmVzdCB3b3VsZCB0ZWxsIGFuIG9sZCBwaG9uZSBpdCBpcyBjdXJyZW50LAogICAgICAgYW5kIGFuIG9mZmxpbmUgZmFsbGJhY2sgd291bGQgZmFrZSBhIHBhc3NlZCBjaGVjawogICAgIC0gc3RhdGljIGFzc2V0cyArIHdlYiBmb250czogY2FjaGUtZmlyc3Qgd2l0aCBiYWNrZ3JvdW5kIHJlZnJlc2gKICAgQnVtcCBDQUNIRSB3aGVuIHNoaXBwaW5nIGEgc2NvcmVyIHVwZGF0ZS4gKi8KdmFyIENBQ0hFID0gImZ1bi1jcmlja2V0LXYzOCI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCi8qIEZldGNoIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZS4gRmFsbHMgYmFjayB0byBhIHBsYWluIGZldGNoCiAgIHdoZXJlIHRoZSBjYWNoZSBtb2RlIGlzIHVuc3VwcG9ydGVkLCBzbyBhIG5hdmlnYXRpb24gY2FuCiAgIG5ldmVyIGZhaWwganVzdCBiZWNhdXNlIG5vLXN0b3JlIHdhcyByZWplY3RlZC4gKi8KZnVuY3Rpb24gZmV0Y2hOb1N0b3JlKHVybCkgewogIHZhciByZXF1ZXN0OwogIHRyeSB7CiAgICByZXF1ZXN0ID0gZmV0Y2godXJsLCB7IGNhY2hlOiAibm8tc3RvcmUiLCBjcmVkZW50aWFsczogInNhbWUtb3JpZ2luIiB9KTsKICB9IGNhdGNoIChlKSB7CiAgICByZXR1cm4gZmV0Y2godXJsKTsKICB9CiAgcmV0dXJuIHJlcXVlc3QuY2F0Y2goZnVuY3Rpb24gKGVycikgewogICAgcmV0dXJuIGZldGNoKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyB0aHJvdyBlcnI7IH0pOwogIH0pOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmUsIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZTogYSBzaW5nbGUKICAgICAgICAgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90IHNpbmsgdGhlIHdob2xlIG9mZmxpbmUKICAgICAgICAgc2hlbGwsIGFuZCBhIHN0YWxlIEhUVFAtY2FjaGVkIHBhZ2UgbXVzdCBuZXZlciBiZQogICAgICAgICBwcmVjYWNoZWQgYXMgdGhlIG5ldyB2ZXJzaW9uLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKG5ldyBSZXF1ZXN0KHVybCwgeyBjYWNoZTogInJlbG9hZCIgfSkpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdCwgSFRUUCBjYWNoZSBieXBhc3NlZDogdGhlIGxhdGVzdCBwYWdlIChhbmQKICAgICAgIGFueSB0cmFuc2Zlci1saW5rIGhhc2gsIHdoaWNoIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspCiAgICAgICBhbHdheXMgd2lucyBvbmxpbmU7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMgb25seSB0aGUKICAgICAgIG9mZmxpbmUgZmFsbGJhY2suIE5hdmlnYXRpb24gcHJlbG9hZCBpcyBza2lwcGVkIGZvciBhbgogICAgICAgVXBkYXRlLW5vdyByZWxvYWQgc28gbm90aGluZyBwcmUtZmV0Y2hlZCBjYW4gYW5zd2VyIGl0LiAqLwogICAgdmFyIGlzVXBkYXRlUmVsb2FkID0gdXJsLnNlYXJjaFBhcmFtcy5oYXMoInVwZCIpIHx8CiAgICAgIHVybC5zZWFyY2hQYXJhbXMuaGFzKCJmcmVzaCIpOwogICAgdmFyIHByZWxvYWQgPSBpc1VwZGF0ZVJlbG9hZAogICAgICA/IFByb21pc2UucmVzb2x2ZShudWxsKQogICAgICA6IChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKTsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBwcmVsb2FkCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHByZWxvYWRlZCkgewogICAgICAgICAgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaE5vU3RvcmUocmVxLnVybCk7CiAgICAgICAgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5vLXN0b3JlIG5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyCiAgICAgdGhlIGNhbm9uaWNhbCBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaE5vU3RvcmUocmVxLnVybCkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgIH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIHZlcnNpb24uanNvbjogbmV0d29yay1vbmx5IChzZWUgaGVhZGVyKS4gT2ZmbGluZSBpdCBtdXN0CiAgICAgZmFpbCwgc28gdGhlIGdhdGUgYmxvY2tzIG5ldyBzY29yaW5nIHdpdGggYSByZXRyeSBpbnN0ZWFkCiAgICAgb2YgdHJ1c3RpbmcgYSBzdGFsZSBtYW5pZmVzdC4gKi8KICBpZiAoc2FtZU9yaWdpbiAmJiAvXC92ZXJzaW9uXC5qc29uJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aChmZXRjaE5vU3RvcmUocmVxLnVybCkpOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=
+     precached shell, fully offline after first load); data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHZlcnNpb24uanNvbiAodjMuMTMgYWx3YXlzLWxhdGVzdCBnYXRlKTogbmV0d29yay1vbmx5LAogICAgICAgbm8tc3RvcmUsIG5ldmVyIHByZWNhY2hlZCBhbmQgbm8gY2FjaGUgZmFsbGJhY2sg4oCUIGEKICAgICAgIGNhY2hlZCBtYW5pZmVzdCB3b3VsZCB0ZWxsIGFuIG9sZCBwaG9uZSBpdCBpcyBjdXJyZW50LAogICAgICAgYW5kIGFuIG9mZmxpbmUgZmFsbGJhY2sgd291bGQgZmFrZSBhIHBhc3NlZCBjaGVjawogICAgIC0gc3RhdGljIGFzc2V0cyArIHdlYiBmb250czogY2FjaGUtZmlyc3Qgd2l0aCBiYWNrZ3JvdW5kIHJlZnJlc2gKICAgQnVtcCBDQUNIRSB3aGVuIHNoaXBwaW5nIGEgc2NvcmVyIHVwZGF0ZS4gKi8KdmFyIENBQ0hFID0gImZ1bi1jcmlja2V0LXYzOSI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCi8qIEZldGNoIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZS4gRmFsbHMgYmFjayB0byBhIHBsYWluIGZldGNoCiAgIHdoZXJlIHRoZSBjYWNoZSBtb2RlIGlzIHVuc3VwcG9ydGVkLCBzbyBhIG5hdmlnYXRpb24gY2FuCiAgIG5ldmVyIGZhaWwganVzdCBiZWNhdXNlIG5vLXN0b3JlIHdhcyByZWplY3RlZC4gKi8KZnVuY3Rpb24gZmV0Y2hOb1N0b3JlKHVybCkgewogIHZhciByZXF1ZXN0OwogIHRyeSB7CiAgICByZXF1ZXN0ID0gZmV0Y2godXJsLCB7IGNhY2hlOiAibm8tc3RvcmUiLCBjcmVkZW50aWFsczogInNhbWUtb3JpZ2luIiB9KTsKICB9IGNhdGNoIChlKSB7CiAgICByZXR1cm4gZmV0Y2godXJsKTsKICB9CiAgcmV0dXJuIHJlcXVlc3QuY2F0Y2goZnVuY3Rpb24gKGVycikgewogICAgcmV0dXJuIGZldGNoKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyB0aHJvdyBlcnI7IH0pOwogIH0pOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmUsIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZTogYSBzaW5nbGUKICAgICAgICAgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90IHNpbmsgdGhlIHdob2xlIG9mZmxpbmUKICAgICAgICAgc2hlbGwsIGFuZCBhIHN0YWxlIEhUVFAtY2FjaGVkIHBhZ2UgbXVzdCBuZXZlciBiZQogICAgICAgICBwcmVjYWNoZWQgYXMgdGhlIG5ldyB2ZXJzaW9uLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKG5ldyBSZXF1ZXN0KHVybCwgeyBjYWNoZTogInJlbG9hZCIgfSkpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdCwgSFRUUCBjYWNoZSBieXBhc3NlZDogdGhlIGxhdGVzdCBwYWdlIChhbmQKICAgICAgIGFueSB0cmFuc2Zlci1saW5rIGhhc2gsIHdoaWNoIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspCiAgICAgICBhbHdheXMgd2lucyBvbmxpbmU7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMgb25seSB0aGUKICAgICAgIG9mZmxpbmUgZmFsbGJhY2suIE5hdmlnYXRpb24gcHJlbG9hZCBpcyBza2lwcGVkIGZvciBhbgogICAgICAgVXBkYXRlLW5vdyByZWxvYWQgc28gbm90aGluZyBwcmUtZmV0Y2hlZCBjYW4gYW5zd2VyIGl0LiAqLwogICAgdmFyIGlzVXBkYXRlUmVsb2FkID0gdXJsLnNlYXJjaFBhcmFtcy5oYXMoInVwZCIpIHx8CiAgICAgIHVybC5zZWFyY2hQYXJhbXMuaGFzKCJmcmVzaCIpOwogICAgdmFyIHByZWxvYWQgPSBpc1VwZGF0ZVJlbG9hZAogICAgICA/IFByb21pc2UucmVzb2x2ZShudWxsKQogICAgICA6IChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKTsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBwcmVsb2FkCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHByZWxvYWRlZCkgewogICAgICAgICAgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaE5vU3RvcmUocmVxLnVybCk7CiAgICAgICAgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5vLXN0b3JlIG5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyCiAgICAgdGhlIGNhbm9uaWNhbCBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaE5vU3RvcmUocmVxLnVybCkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgIH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIHZlcnNpb24uanNvbjogbmV0d29yay1vbmx5IChzZWUgaGVhZGVyKS4gT2ZmbGluZSBpdCBtdXN0CiAgICAgZmFpbCwgc28gdGhlIGdhdGUgYmxvY2tzIG5ldyBzY29yaW5nIHdpdGggYSByZXRyeSBpbnN0ZWFkCiAgICAgb2YgdHJ1c3RpbmcgYSBzdGFsZSBtYW5pZmVzdC4gKi8KICBpZiAoc2FtZU9yaWdpbiAmJiAvXC92ZXJzaW9uXC5qc29uJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aChmZXRjaE5vU3RvcmUocmVxLnVybCkpOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=
      with the page directory as scope on assets/-only hosts. If the
      preferred copy is missing, fall back to the other layout. */
   if ("serviceWorker" in navigator &&
@@ -12869,12 +14045,12 @@ function setupPwa() {
     var registration = PWA.rootHost
       ? navigator.serviceWorker.register("sw.js",
           { updateViaCache: "none" })
-      : navigator.serviceWorker.register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHZlcnNpb24uanNvbiAodjMuMTMgYWx3YXlzLWxhdGVzdCBnYXRlKTogbmV0d29yay1vbmx5LAogICAgICAgbm8tc3RvcmUsIG5ldmVyIHByZWNhY2hlZCBhbmQgbm8gY2FjaGUgZmFsbGJhY2sg4oCUIGEKICAgICAgIGNhY2hlZCBtYW5pZmVzdCB3b3VsZCB0ZWxsIGFuIG9sZCBwaG9uZSBpdCBpcyBjdXJyZW50LAogICAgICAgYW5kIGFuIG9mZmxpbmUgZmFsbGJhY2sgd291bGQgZmFrZSBhIHBhc3NlZCBjaGVjawogICAgIC0gc3RhdGljIGFzc2V0cyArIHdlYiBmb250czogY2FjaGUtZmlyc3Qgd2l0aCBiYWNrZ3JvdW5kIHJlZnJlc2gKICAgQnVtcCBDQUNIRSB3aGVuIHNoaXBwaW5nIGEgc2NvcmVyIHVwZGF0ZS4gKi8KdmFyIENBQ0hFID0gImZ1bi1jcmlja2V0LXYzOCI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCi8qIEZldGNoIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZS4gRmFsbHMgYmFjayB0byBhIHBsYWluIGZldGNoCiAgIHdoZXJlIHRoZSBjYWNoZSBtb2RlIGlzIHVuc3VwcG9ydGVkLCBzbyBhIG5hdmlnYXRpb24gY2FuCiAgIG5ldmVyIGZhaWwganVzdCBiZWNhdXNlIG5vLXN0b3JlIHdhcyByZWplY3RlZC4gKi8KZnVuY3Rpb24gZmV0Y2hOb1N0b3JlKHVybCkgewogIHZhciByZXF1ZXN0OwogIHRyeSB7CiAgICByZXF1ZXN0ID0gZmV0Y2godXJsLCB7IGNhY2hlOiAibm8tc3RvcmUiLCBjcmVkZW50aWFsczogInNhbWUtb3JpZ2luIiB9KTsKICB9IGNhdGNoIChlKSB7CiAgICByZXR1cm4gZmV0Y2godXJsKTsKICB9CiAgcmV0dXJuIHJlcXVlc3QuY2F0Y2goZnVuY3Rpb24gKGVycikgewogICAgcmV0dXJuIGZldGNoKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyB0aHJvdyBlcnI7IH0pOwogIH0pOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmUsIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZTogYSBzaW5nbGUKICAgICAgICAgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90IHNpbmsgdGhlIHdob2xlIG9mZmxpbmUKICAgICAgICAgc2hlbGwsIGFuZCBhIHN0YWxlIEhUVFAtY2FjaGVkIHBhZ2UgbXVzdCBuZXZlciBiZQogICAgICAgICBwcmVjYWNoZWQgYXMgdGhlIG5ldyB2ZXJzaW9uLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKG5ldyBSZXF1ZXN0KHVybCwgeyBjYWNoZTogInJlbG9hZCIgfSkpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdCwgSFRUUCBjYWNoZSBieXBhc3NlZDogdGhlIGxhdGVzdCBwYWdlIChhbmQKICAgICAgIGFueSB0cmFuc2Zlci1saW5rIGhhc2gsIHdoaWNoIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspCiAgICAgICBhbHdheXMgd2lucyBvbmxpbmU7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMgb25seSB0aGUKICAgICAgIG9mZmxpbmUgZmFsbGJhY2suIE5hdmlnYXRpb24gcHJlbG9hZCBpcyBza2lwcGVkIGZvciBhbgogICAgICAgVXBkYXRlLW5vdyByZWxvYWQgc28gbm90aGluZyBwcmUtZmV0Y2hlZCBjYW4gYW5zd2VyIGl0LiAqLwogICAgdmFyIGlzVXBkYXRlUmVsb2FkID0gdXJsLnNlYXJjaFBhcmFtcy5oYXMoInVwZCIpIHx8CiAgICAgIHVybC5zZWFyY2hQYXJhbXMuaGFzKCJmcmVzaCIpOwogICAgdmFyIHByZWxvYWQgPSBpc1VwZGF0ZVJlbG9hZAogICAgICA/IFByb21pc2UucmVzb2x2ZShudWxsKQogICAgICA6IChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKTsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBwcmVsb2FkCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHByZWxvYWRlZCkgewogICAgICAgICAgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaE5vU3RvcmUocmVxLnVybCk7CiAgICAgICAgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5vLXN0b3JlIG5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyCiAgICAgdGhlIGNhbm9uaWNhbCBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaE5vU3RvcmUocmVxLnVybCkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgIH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIHZlcnNpb24uanNvbjogbmV0d29yay1vbmx5IChzZWUgaGVhZGVyKS4gT2ZmbGluZSBpdCBtdXN0CiAgICAgZmFpbCwgc28gdGhlIGdhdGUgYmxvY2tzIG5ldyBzY29yaW5nIHdpdGggYSByZXRyeSBpbnN0ZWFkCiAgICAgb2YgdHJ1c3RpbmcgYSBzdGFsZSBtYW5pZmVzdC4gKi8KICBpZiAoc2FtZU9yaWdpbiAmJiAvXC92ZXJzaW9uXC5qc29uJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aChmZXRjaE5vU3RvcmUocmVxLnVybCkpOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=",
+      : navigator.serviceWorker.register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHZlcnNpb24uanNvbiAodjMuMTMgYWx3YXlzLWxhdGVzdCBnYXRlKTogbmV0d29yay1vbmx5LAogICAgICAgbm8tc3RvcmUsIG5ldmVyIHByZWNhY2hlZCBhbmQgbm8gY2FjaGUgZmFsbGJhY2sg4oCUIGEKICAgICAgIGNhY2hlZCBtYW5pZmVzdCB3b3VsZCB0ZWxsIGFuIG9sZCBwaG9uZSBpdCBpcyBjdXJyZW50LAogICAgICAgYW5kIGFuIG9mZmxpbmUgZmFsbGJhY2sgd291bGQgZmFrZSBhIHBhc3NlZCBjaGVjawogICAgIC0gc3RhdGljIGFzc2V0cyArIHdlYiBmb250czogY2FjaGUtZmlyc3Qgd2l0aCBiYWNrZ3JvdW5kIHJlZnJlc2gKICAgQnVtcCBDQUNIRSB3aGVuIHNoaXBwaW5nIGEgc2NvcmVyIHVwZGF0ZS4gKi8KdmFyIENBQ0hFID0gImZ1bi1jcmlja2V0LXYzOSI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCi8qIEZldGNoIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZS4gRmFsbHMgYmFjayB0byBhIHBsYWluIGZldGNoCiAgIHdoZXJlIHRoZSBjYWNoZSBtb2RlIGlzIHVuc3VwcG9ydGVkLCBzbyBhIG5hdmlnYXRpb24gY2FuCiAgIG5ldmVyIGZhaWwganVzdCBiZWNhdXNlIG5vLXN0b3JlIHdhcyByZWplY3RlZC4gKi8KZnVuY3Rpb24gZmV0Y2hOb1N0b3JlKHVybCkgewogIHZhciByZXF1ZXN0OwogIHRyeSB7CiAgICByZXF1ZXN0ID0gZmV0Y2godXJsLCB7IGNhY2hlOiAibm8tc3RvcmUiLCBjcmVkZW50aWFsczogInNhbWUtb3JpZ2luIiB9KTsKICB9IGNhdGNoIChlKSB7CiAgICByZXR1cm4gZmV0Y2godXJsKTsKICB9CiAgcmV0dXJuIHJlcXVlc3QuY2F0Y2goZnVuY3Rpb24gKGVycikgewogICAgcmV0dXJuIGZldGNoKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyB0aHJvdyBlcnI7IH0pOwogIH0pOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmUsIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZTogYSBzaW5nbGUKICAgICAgICAgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90IHNpbmsgdGhlIHdob2xlIG9mZmxpbmUKICAgICAgICAgc2hlbGwsIGFuZCBhIHN0YWxlIEhUVFAtY2FjaGVkIHBhZ2UgbXVzdCBuZXZlciBiZQogICAgICAgICBwcmVjYWNoZWQgYXMgdGhlIG5ldyB2ZXJzaW9uLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKG5ldyBSZXF1ZXN0KHVybCwgeyBjYWNoZTogInJlbG9hZCIgfSkpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdCwgSFRUUCBjYWNoZSBieXBhc3NlZDogdGhlIGxhdGVzdCBwYWdlIChhbmQKICAgICAgIGFueSB0cmFuc2Zlci1saW5rIGhhc2gsIHdoaWNoIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspCiAgICAgICBhbHdheXMgd2lucyBvbmxpbmU7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMgb25seSB0aGUKICAgICAgIG9mZmxpbmUgZmFsbGJhY2suIE5hdmlnYXRpb24gcHJlbG9hZCBpcyBza2lwcGVkIGZvciBhbgogICAgICAgVXBkYXRlLW5vdyByZWxvYWQgc28gbm90aGluZyBwcmUtZmV0Y2hlZCBjYW4gYW5zd2VyIGl0LiAqLwogICAgdmFyIGlzVXBkYXRlUmVsb2FkID0gdXJsLnNlYXJjaFBhcmFtcy5oYXMoInVwZCIpIHx8CiAgICAgIHVybC5zZWFyY2hQYXJhbXMuaGFzKCJmcmVzaCIpOwogICAgdmFyIHByZWxvYWQgPSBpc1VwZGF0ZVJlbG9hZAogICAgICA/IFByb21pc2UucmVzb2x2ZShudWxsKQogICAgICA6IChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKTsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBwcmVsb2FkCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHByZWxvYWRlZCkgewogICAgICAgICAgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaE5vU3RvcmUocmVxLnVybCk7CiAgICAgICAgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5vLXN0b3JlIG5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyCiAgICAgdGhlIGNhbm9uaWNhbCBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaE5vU3RvcmUocmVxLnVybCkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgIH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIHZlcnNpb24uanNvbjogbmV0d29yay1vbmx5IChzZWUgaGVhZGVyKS4gT2ZmbGluZSBpdCBtdXN0CiAgICAgZmFpbCwgc28gdGhlIGdhdGUgYmxvY2tzIG5ldyBzY29yaW5nIHdpdGggYSByZXRyeSBpbnN0ZWFkCiAgICAgb2YgdHJ1c3RpbmcgYSBzdGFsZSBtYW5pZmVzdC4gKi8KICBpZiAoc2FtZU9yaWdpbiAmJiAvXC92ZXJzaW9uXC5qc29uJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aChmZXRjaE5vU3RvcmUocmVxLnVybCkpOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=",
           { scope: "./", updateViaCache: "none" });
     registration.then(watchSwRegistration).catch(function () {
       if (!PWA.rootHost) return; /* no offline shell; autosave still applies */
       return navigator.serviceWorker
-        .register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHZlcnNpb24uanNvbiAodjMuMTMgYWx3YXlzLWxhdGVzdCBnYXRlKTogbmV0d29yay1vbmx5LAogICAgICAgbm8tc3RvcmUsIG5ldmVyIHByZWNhY2hlZCBhbmQgbm8gY2FjaGUgZmFsbGJhY2sg4oCUIGEKICAgICAgIGNhY2hlZCBtYW5pZmVzdCB3b3VsZCB0ZWxsIGFuIG9sZCBwaG9uZSBpdCBpcyBjdXJyZW50LAogICAgICAgYW5kIGFuIG9mZmxpbmUgZmFsbGJhY2sgd291bGQgZmFrZSBhIHBhc3NlZCBjaGVjawogICAgIC0gc3RhdGljIGFzc2V0cyArIHdlYiBmb250czogY2FjaGUtZmlyc3Qgd2l0aCBiYWNrZ3JvdW5kIHJlZnJlc2gKICAgQnVtcCBDQUNIRSB3aGVuIHNoaXBwaW5nIGEgc2NvcmVyIHVwZGF0ZS4gKi8KdmFyIENBQ0hFID0gImZ1bi1jcmlja2V0LXYzOCI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCi8qIEZldGNoIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZS4gRmFsbHMgYmFjayB0byBhIHBsYWluIGZldGNoCiAgIHdoZXJlIHRoZSBjYWNoZSBtb2RlIGlzIHVuc3VwcG9ydGVkLCBzbyBhIG5hdmlnYXRpb24gY2FuCiAgIG5ldmVyIGZhaWwganVzdCBiZWNhdXNlIG5vLXN0b3JlIHdhcyByZWplY3RlZC4gKi8KZnVuY3Rpb24gZmV0Y2hOb1N0b3JlKHVybCkgewogIHZhciByZXF1ZXN0OwogIHRyeSB7CiAgICByZXF1ZXN0ID0gZmV0Y2godXJsLCB7IGNhY2hlOiAibm8tc3RvcmUiLCBjcmVkZW50aWFsczogInNhbWUtb3JpZ2luIiB9KTsKICB9IGNhdGNoIChlKSB7CiAgICByZXR1cm4gZmV0Y2godXJsKTsKICB9CiAgcmV0dXJuIHJlcXVlc3QuY2F0Y2goZnVuY3Rpb24gKGVycikgewogICAgcmV0dXJuIGZldGNoKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyB0aHJvdyBlcnI7IH0pOwogIH0pOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmUsIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZTogYSBzaW5nbGUKICAgICAgICAgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90IHNpbmsgdGhlIHdob2xlIG9mZmxpbmUKICAgICAgICAgc2hlbGwsIGFuZCBhIHN0YWxlIEhUVFAtY2FjaGVkIHBhZ2UgbXVzdCBuZXZlciBiZQogICAgICAgICBwcmVjYWNoZWQgYXMgdGhlIG5ldyB2ZXJzaW9uLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKG5ldyBSZXF1ZXN0KHVybCwgeyBjYWNoZTogInJlbG9hZCIgfSkpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdCwgSFRUUCBjYWNoZSBieXBhc3NlZDogdGhlIGxhdGVzdCBwYWdlIChhbmQKICAgICAgIGFueSB0cmFuc2Zlci1saW5rIGhhc2gsIHdoaWNoIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspCiAgICAgICBhbHdheXMgd2lucyBvbmxpbmU7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMgb25seSB0aGUKICAgICAgIG9mZmxpbmUgZmFsbGJhY2suIE5hdmlnYXRpb24gcHJlbG9hZCBpcyBza2lwcGVkIGZvciBhbgogICAgICAgVXBkYXRlLW5vdyByZWxvYWQgc28gbm90aGluZyBwcmUtZmV0Y2hlZCBjYW4gYW5zd2VyIGl0LiAqLwogICAgdmFyIGlzVXBkYXRlUmVsb2FkID0gdXJsLnNlYXJjaFBhcmFtcy5oYXMoInVwZCIpIHx8CiAgICAgIHVybC5zZWFyY2hQYXJhbXMuaGFzKCJmcmVzaCIpOwogICAgdmFyIHByZWxvYWQgPSBpc1VwZGF0ZVJlbG9hZAogICAgICA/IFByb21pc2UucmVzb2x2ZShudWxsKQogICAgICA6IChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKTsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBwcmVsb2FkCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHByZWxvYWRlZCkgewogICAgICAgICAgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaE5vU3RvcmUocmVxLnVybCk7CiAgICAgICAgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5vLXN0b3JlIG5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyCiAgICAgdGhlIGNhbm9uaWNhbCBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaE5vU3RvcmUocmVxLnVybCkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgIH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIHZlcnNpb24uanNvbjogbmV0d29yay1vbmx5IChzZWUgaGVhZGVyKS4gT2ZmbGluZSBpdCBtdXN0CiAgICAgZmFpbCwgc28gdGhlIGdhdGUgYmxvY2tzIG5ldyBzY29yaW5nIHdpdGggYSByZXRyeSBpbnN0ZWFkCiAgICAgb2YgdHJ1c3RpbmcgYSBzdGFsZSBtYW5pZmVzdC4gKi8KICBpZiAoc2FtZU9yaWdpbiAmJiAvXC92ZXJzaW9uXC5qc29uJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aChmZXRjaE5vU3RvcmUocmVxLnVybCkpOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=",
+        .register("data:application/javascript;base64,LyogRnVuIENyaWNrZXQgc2VydmljZSB3b3JrZXIuCiAgIExpdmVzIGF0IHRoZSBzaXRlIHJvb3Qgb24gR2l0SHViIFBhZ2VzIChyZWdpc3RlcmVkIGFzICJzdy5qcyIsIHNvIGl0cwogICBzY29wZSBpcyB0aGUgd2hvbGUgc2NvcmVyKSBhbmQgYXMgYXNzZXRzL3N3LmpzIG9uIGhvc3RzIHRoYXQgb25seQogICBzZXJ2ZSBhbiBhc3NldHMvIGZvbGRlciDigJQgdGhlIHNoZWxsIHBhdGhzIGJlbG93IGFkYXB0IHRvIHdoaWNoZXZlcgogICBjb3B5IGlzIHJ1bm5pbmcuIFN0cmF0ZWd5OgogICAgIC0gYXBwIHNoZWxsIChwYWdlLCBtYW5pZmVzdCwgaWNvbnMpOiBwcmVjYWNoZWQgb24gaW5zdGFsbCwKICAgICAgIGZldGNoZWQgYnlwYXNzaW5nIHRoZSBIVFRQIGNhY2hlIHNvIGFuIG9sZCBwYWdlIGNhbiBuZXZlcgogICAgICAgYmUgcHJlY2FjaGVkIGFzIHRoZSBuZXcgc2hlbGwKICAgICAtIG5hdmlnYXRpb25zOiBuZXR3b3JrLWZpcnN0IHdpdGggY2FjaGUgIm5vLXN0b3JlIiAoSFRUUAogICAgICAgY2FjaGUgYnlwYXNzZWQgZW50aXJlbHkpLCBjYWNoZWQgcGFnZSBvbmx5IHdoZW4gb2ZmbGluZSwKICAgICAgIHNvIHNjb3JlciB1cGRhdGVzIGFuZCBmcmVzaCB0cmFuc2ZlciBsaW5rcyBhbHdheXMgd2luCiAgICAgICBvbmxpbmUgYW5kIHRoZSBhcHAgc3RpbGwgb3BlbnMgd2l0aCBubyBzaWduYWwuIEFuCiAgICAgICBVcGRhdGUtbm93IHJlbG9hZCAoP3VwZD3igKYmZnJlc2g9MSkgYWxzbyBza2lwcyBuYXZpZ2F0aW9uCiAgICAgICBwcmVsb2FkLCBhbmQgdGhlIHBhZ2UgY2xlYXJzIGV2ZXJ5IGNhY2hlIGJlZm9yZSBpdC4KICAgICAtIGluZGV4Lmh0bWwgZmV0Y2hlcyAodGhlIHBhZ2UncyBBUFBfVkVSU0lPTiB1cGRhdGUgY2hlY2spOgogICAgICAgbm8tc3RvcmUgbmV0d29yay1maXJzdCwgc28gdGhlIGNoZWNrIHNlZXMgdGhlIHJlbGVhc2Ugb24KICAgICAgIHRoZSBzZXJ2ZXIsIG5ldmVyIHRoZSBwcmVjYWNoZWQgb2xkIHBhZ2UKICAgICAtIHZlcnNpb24uanNvbiAodjMuMTMgYWx3YXlzLWxhdGVzdCBnYXRlKTogbmV0d29yay1vbmx5LAogICAgICAgbm8tc3RvcmUsIG5ldmVyIHByZWNhY2hlZCBhbmQgbm8gY2FjaGUgZmFsbGJhY2sg4oCUIGEKICAgICAgIGNhY2hlZCBtYW5pZmVzdCB3b3VsZCB0ZWxsIGFuIG9sZCBwaG9uZSBpdCBpcyBjdXJyZW50LAogICAgICAgYW5kIGFuIG9mZmxpbmUgZmFsbGJhY2sgd291bGQgZmFrZSBhIHBhc3NlZCBjaGVjawogICAgIC0gc3RhdGljIGFzc2V0cyArIHdlYiBmb250czogY2FjaGUtZmlyc3Qgd2l0aCBiYWNrZ3JvdW5kIHJlZnJlc2gKICAgQnVtcCBDQUNIRSB3aGVuIHNoaXBwaW5nIGEgc2NvcmVyIHVwZGF0ZS4gKi8KdmFyIENBQ0hFID0gImZ1bi1jcmlja2V0LXYzOSI7CgpmdW5jdGlvbiBzaGVsbFVybHMoKSB7CiAgdmFyIHNjb3BlID0gc2VsZi5yZWdpc3RyYXRpb24uc2NvcGU7IC8vIHBhZ2UgZGlyZWN0b3J5LCBlbmRzIHdpdGggIi8iCiAgdmFyIGluQXNzZXRzID0gL1wvYXNzZXRzXC9zd1wuanMkLy50ZXN0KHNlbGYubG9jYXRpb24ucGF0aG5hbWUpOwogIHZhciBiYXNlID0gaW5Bc3NldHMgPyBzY29wZSArICJhc3NldHMvIiA6IHNjb3BlOwogIHJldHVybiBbCiAgICBzY29wZSwKICAgIHNjb3BlICsgImluZGV4Lmh0bWwiLAogICAgaW5Bc3NldHMgPyBiYXNlICsgIm1hbmlmZXN0LndlYm1hbmlmZXN0IiA6IHNjb3BlICsgIm1hbmlmZXN0Lmpzb24iLAogICAgYmFzZSArICJpY29uLTE4MC5wbmciLAogICAgYmFzZSArICJpY29uLTE5Mi5wbmciLAogICAgYmFzZSArICJpY29uLTUxMi5wbmciLAogICAgYmFzZSArICJtYXNrYWJsZS01MTIucG5nIgogIF07Cn0KCi8qIEZldGNoIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZS4gRmFsbHMgYmFjayB0byBhIHBsYWluIGZldGNoCiAgIHdoZXJlIHRoZSBjYWNoZSBtb2RlIGlzIHVuc3VwcG9ydGVkLCBzbyBhIG5hdmlnYXRpb24gY2FuCiAgIG5ldmVyIGZhaWwganVzdCBiZWNhdXNlIG5vLXN0b3JlIHdhcyByZWplY3RlZC4gKi8KZnVuY3Rpb24gZmV0Y2hOb1N0b3JlKHVybCkgewogIHZhciByZXF1ZXN0OwogIHRyeSB7CiAgICByZXF1ZXN0ID0gZmV0Y2godXJsLCB7IGNhY2hlOiAibm8tc3RvcmUiLCBjcmVkZW50aWFsczogInNhbWUtb3JpZ2luIiB9KTsKICB9IGNhdGNoIChlKSB7CiAgICByZXR1cm4gZmV0Y2godXJsKTsKICB9CiAgcmV0dXJuIHJlcXVlc3QuY2F0Y2goZnVuY3Rpb24gKGVycikgewogICAgcmV0dXJuIGZldGNoKHVybCkuY2F0Y2goZnVuY3Rpb24gKCkgeyB0aHJvdyBlcnI7IH0pOwogIH0pOwp9CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImluc3RhbGwiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBldmVudC53YWl0VW50aWwoCiAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgLyogQWRkIGZpbGVzIG9uZSBieSBvbmUsIGJ5cGFzc2luZyB0aGUgSFRUUCBjYWNoZTogYSBzaW5nbGUKICAgICAgICAgbWlzc2luZyBvcHRpb25hbCBmaWxlIG11c3Qgbm90IHNpbmsgdGhlIHdob2xlIG9mZmxpbmUKICAgICAgICAgc2hlbGwsIGFuZCBhIHN0YWxlIEhUVFAtY2FjaGVkIHBhZ2UgbXVzdCBuZXZlciBiZQogICAgICAgICBwcmVjYWNoZWQgYXMgdGhlIG5ldyB2ZXJzaW9uLiAqLwogICAgICByZXR1cm4gUHJvbWlzZS5hbGwoc2hlbGxVcmxzKCkubWFwKGZ1bmN0aW9uICh1cmwpIHsKICAgICAgICByZXR1cm4gY2FjaGUuYWRkKG5ldyBSZXF1ZXN0KHVybCwgeyBjYWNoZTogInJlbG9hZCIgfSkpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiBvcHRpb25hbCAqLyB9KTsKICAgICAgfSkpOwogICAgfSkudGhlbihmdW5jdGlvbiAoKSB7IHJldHVybiBzZWxmLnNraXBXYWl0aW5nKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoImFjdGl2YXRlIiwgZnVuY3Rpb24gKGV2ZW50KSB7CiAgZXZlbnQud2FpdFVudGlsKAogICAgY2FjaGVzLmtleXMoKS50aGVuKGZ1bmN0aW9uIChrZXlzKSB7CiAgICAgIHJldHVybiBQcm9taXNlLmFsbChrZXlzLm1hcChmdW5jdGlvbiAoa2V5KSB7CiAgICAgICAgcmV0dXJuIGtleSA9PT0gQ0FDSEUgPyBudWxsIDogY2FjaGVzLmRlbGV0ZShrZXkpOwogICAgICB9KSk7CiAgICB9KS50aGVuKGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkKSB7CiAgICAgICAgcmV0dXJuIHNlbGYucmVnaXN0cmF0aW9uLm5hdmlnYXRpb25QcmVsb2FkLmVuYWJsZSgpCiAgICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgeyAvKiB1bnN1cHBvcnRlZCDigJQgcGxhaW4gZmV0Y2ggc3RpbGwgd29ya3MgKi8gfSk7CiAgICAgIH0KICAgIH0pLnRoZW4oZnVuY3Rpb24gKCkgeyByZXR1cm4gc2VsZi5jbGllbnRzLmNsYWltKCk7IH0pCiAgKTsKfSk7CgpzZWxmLmFkZEV2ZW50TGlzdGVuZXIoIm1lc3NhZ2UiLCBmdW5jdGlvbiAoZXZlbnQpIHsKICBpZiAoZXZlbnQuZGF0YSAmJiBldmVudC5kYXRhLnR5cGUgPT09ICJTS0lQX1dBSVRJTkciKSBzZWxmLnNraXBXYWl0aW5nKCk7Cn0pOwoKc2VsZi5hZGRFdmVudExpc3RlbmVyKCJmZXRjaCIsIGZ1bmN0aW9uIChldmVudCkgewogIHZhciByZXEgPSBldmVudC5yZXF1ZXN0OwogIGlmIChyZXEubWV0aG9kICE9PSAiR0VUIikgcmV0dXJuOwogIHZhciB1cmwgPSBuZXcgVVJMKHJlcS51cmwpOwogIHZhciBzYW1lT3JpZ2luID0gdXJsLm9yaWdpbiA9PT0gc2VsZi5sb2NhdGlvbi5vcmlnaW47CiAgdmFyIGlzRm9udCA9IHVybC5ob3N0bmFtZSA9PT0gImZvbnRzLmdvb2dsZWFwaXMuY29tIiB8fAogICAgdXJsLmhvc3RuYW1lID09PSAiZm9udHMuZ3N0YXRpYy5jb20iOwogIGlmICghc2FtZU9yaWdpbiAmJiAhaXNGb250KSByZXR1cm47CgogIGlmIChyZXEubW9kZSA9PT0gIm5hdmlnYXRlIikgewogICAgLyogTmV0d29yay1maXJzdCwgSFRUUCBjYWNoZSBieXBhc3NlZDogdGhlIGxhdGVzdCBwYWdlIChhbmQKICAgICAgIGFueSB0cmFuc2Zlci1saW5rIGhhc2gsIHdoaWNoIG5ldmVyIHJlYWNoZXMgdGhlIG5ldHdvcmspCiAgICAgICBhbHdheXMgd2lucyBvbmxpbmU7IHRoZSBwcmVjYWNoZWQgc2hlbGwgaXMgb25seSB0aGUKICAgICAgIG9mZmxpbmUgZmFsbGJhY2suIE5hdmlnYXRpb24gcHJlbG9hZCBpcyBza2lwcGVkIGZvciBhbgogICAgICAgVXBkYXRlLW5vdyByZWxvYWQgc28gbm90aGluZyBwcmUtZmV0Y2hlZCBjYW4gYW5zd2VyIGl0LiAqLwogICAgdmFyIGlzVXBkYXRlUmVsb2FkID0gdXJsLnNlYXJjaFBhcmFtcy5oYXMoInVwZCIpIHx8CiAgICAgIHVybC5zZWFyY2hQYXJhbXMuaGFzKCJmcmVzaCIpOwogICAgdmFyIHByZWxvYWQgPSBpc1VwZGF0ZVJlbG9hZAogICAgICA/IFByb21pc2UucmVzb2x2ZShudWxsKQogICAgICA6IChldmVudC5wcmVsb2FkUmVzcG9uc2UgfHwgUHJvbWlzZS5yZXNvbHZlKG51bGwpKTsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBwcmVsb2FkCiAgICAgICAgLnRoZW4oZnVuY3Rpb24gKHByZWxvYWRlZCkgewogICAgICAgICAgcmV0dXJuIHByZWxvYWRlZCB8fCBmZXRjaE5vU3RvcmUocmVxLnVybCk7CiAgICAgICAgfSkKICAgICAgICAudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgICBpZiAocmVzICYmIHJlcy5zdGF0dXMgPT09IDIwMCkgewogICAgICAgICAgICB2YXIgY29weSA9IHJlcy5jbG9uZSgpOwogICAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgICBjYWNoZS5wdXQoc2VsZi5yZWdpc3RyYXRpb24uc2NvcGUgKyAiaW5kZXguaHRtbCIsIGNvcHkpOwogICAgICAgICAgICB9KTsKICAgICAgICAgIH0KICAgICAgICAgIHJldHVybiByZXM7CiAgICAgICAgfSkKICAgICAgICAuY2F0Y2goZnVuY3Rpb24gKCkgewogICAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSkKICAgICAgICAgICAgLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICAgICAgICAgIHJldHVybiBjYWNoZWQgfHwgY2FjaGVzLm1hdGNoKHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlLAogICAgICAgICAgICAgICAgeyBpZ25vcmVTZWFyY2g6IHRydWUgfSk7CiAgICAgICAgICAgIH0pOwogICAgICAgIH0pCiAgICApOwogICAgcmV0dXJuOwogIH0KCiAgLyogVGhlIHBhZ2UncyB1cGRhdGUgY2hlY2sgZmV0Y2hlcyBpbmRleC5odG1sP3RzPS4uLiB3aXRoCiAgICAgbm8tc3RvcmUgdG8gY29tcGFyZSBBUFBfVkVSU0lPTi4gVGhhdCBtdXN0IHJlYWNoIHRoZSBuZXR3b3JrOgogICAgIGNhY2hlLWZpcnN0IHdpdGggaWdub3JlU2VhcmNoIHdvdWxkIGhhbmQgYmFjayB0aGUgcHJlY2FjaGVkCiAgICAgb2xkIHBhZ2UgYW5kIHRoZSBjaGVjayB3b3VsZCBuZXZlciBzZWUgYSBuZXdlciByZWxlYXNlLgogICAgIE5vLXN0b3JlIG5ldHdvcmstZmlyc3QgaGVyZSB0b28sIGZyZXNoIGNvcHkgc3RvcmVkIHVuZGVyCiAgICAgdGhlIGNhbm9uaWNhbCBrZXksIGNhY2hlZCBzaGVsbCB3aGVuIG9mZmxpbmUuICovCiAgaWYgKHNhbWVPcmlnaW4gJiYgL1wvaW5kZXhcLmh0bWwkLy50ZXN0KHVybC5wYXRobmFtZSkpIHsKICAgIGV2ZW50LnJlc3BvbmRXaXRoKAogICAgICBmZXRjaE5vU3RvcmUocmVxLnVybCkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiByZXMuc3RhdHVzID09PSAyMDApIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsKICAgICAgICAgICAgY2FjaGUucHV0KHNlbGYucmVnaXN0cmF0aW9uLnNjb3BlICsgImluZGV4Lmh0bWwiLCBjb3B5KTsKICAgICAgICAgIH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7CiAgICAgICAgcmV0dXJuIGNhY2hlcy5tYXRjaChzZWxmLnJlZ2lzdHJhdGlvbi5zY29wZSArICJpbmRleC5odG1sIiwKICAgICAgICAgIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pOwogICAgICB9KQogICAgKTsKICAgIHJldHVybjsKICB9CgogIC8qIHZlcnNpb24uanNvbjogbmV0d29yay1vbmx5IChzZWUgaGVhZGVyKS4gT2ZmbGluZSBpdCBtdXN0CiAgICAgZmFpbCwgc28gdGhlIGdhdGUgYmxvY2tzIG5ldyBzY29yaW5nIHdpdGggYSByZXRyeSBpbnN0ZWFkCiAgICAgb2YgdHJ1c3RpbmcgYSBzdGFsZSBtYW5pZmVzdC4gKi8KICBpZiAoc2FtZU9yaWdpbiAmJiAvXC92ZXJzaW9uXC5qc29uJC8udGVzdCh1cmwucGF0aG5hbWUpKSB7CiAgICBldmVudC5yZXNwb25kV2l0aChmZXRjaE5vU3RvcmUocmVxLnVybCkpOwogICAgcmV0dXJuOwogIH0KCiAgLyogQ2FjaGUtZmlyc3QgZm9yIGljb25zL21hbmlmZXN0L2ZvbnRzLCByZWZyZXNoZWQgaW4gdGhlIGJhY2tncm91bmQKICAgICBzbyB0aGUgbmV4dCBsYXVuY2ggcGlja3MgdXAgYW55IGNoYW5nZS4gKi8KICBldmVudC5yZXNwb25kV2l0aCgKICAgIGNhY2hlcy5tYXRjaChyZXEsIHsgaWdub3JlU2VhcmNoOiB0cnVlIH0pLnRoZW4oZnVuY3Rpb24gKGNhY2hlZCkgewogICAgICB2YXIgbmV0d29yayA9IGZldGNoKHJlcSkudGhlbihmdW5jdGlvbiAocmVzKSB7CiAgICAgICAgaWYgKHJlcyAmJiAocmVzLnN0YXR1cyA9PT0gMjAwIHx8IHJlcy50eXBlID09PSAib3BhcXVlIikpIHsKICAgICAgICAgIHZhciBjb3B5ID0gcmVzLmNsb25lKCk7CiAgICAgICAgICBjYWNoZXMub3BlbihDQUNIRSkudGhlbihmdW5jdGlvbiAoY2FjaGUpIHsgY2FjaGUucHV0KHJlcSwgY29weSk7IH0pOwogICAgICAgIH0KICAgICAgICByZXR1cm4gcmVzOwogICAgICB9KS5jYXRjaChmdW5jdGlvbiAoKSB7IHJldHVybiBjYWNoZWQ7IH0pOwogICAgICByZXR1cm4gY2FjaGVkIHx8IG5ldHdvcms7CiAgICB9KQogICk7Cn0pOwo=",
           { scope: "./", updateViaCache: "none" })
         .then(watchSwRegistration)
         .catch(function () { /* scoring still works; shell just won't cache */ });
@@ -27879,6 +29055,16 @@ document.addEventListener("click", function (e) {
     case "backup-restore-pick":
       if (ui.backup && isAdminUnlocked()) {
         ui.backup.confirmKey = el.getAttribute("data-key");
+        ui.backup.confirmLogRow = 0;
+        ui.backup.error = "";
+        render();
+      }
+      break;
+    case "backup-log-pick":
+      if (ui.backup && isAdminUnlocked()) {
+        ui.backup.confirmLogRow =
+          Number(el.getAttribute("data-row")) || 0;
+        ui.backup.confirmKey = "";
         ui.backup.error = "";
         render();
       }
@@ -27886,11 +29072,15 @@ document.addEventListener("click", function (e) {
     case "backup-restore-cancel":
       if (ui.backup) {
         ui.backup.confirmKey = "";
+        ui.backup.confirmLogRow = 0;
         render();
       }
       break;
     case "backup-restore-confirm":
       restoreFromBackup(el.getAttribute("data-key")); break;
+    case "backup-log-confirm":
+      restoreFromActionLog(
+        Number(el.getAttribute("data-row")) || 0); break;
     case "backup-clean":
       if (!isAdminUnlocked()) { render(); break; }
       ui.backupCleanConfirm = true;
@@ -28645,6 +29835,9 @@ function loadTransferred(payload, fromPaste) {
 
 function init() {
   setupPwa(); // sets freshSyncPending on an update reload
+  /* Catch-up: append any action-log rows left unsent by
+     an offline spell / refresh / tab-kill (v3.18). */
+  resumePendingActionLogs();
   var loaded = loadLocalState();
   persistenceReady = true;
   if (freshSyncPending) {
