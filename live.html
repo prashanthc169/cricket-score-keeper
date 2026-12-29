@@ -1850,7 +1850,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.46";
+  var APP_VERSION = "v1.47";
   var APP_VERSION_DATE = "Dec 28, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -3179,6 +3179,123 @@
     freshRetryTimer = setTimeout(function () { load(true); }, 1500);
   }
 
+  /* ---------- score-regression guard ----------
+     A stale copy of the scorer (an extra tab left open at an old
+     score) can republish that old score with a FRESH updatedAt,
+     so the timestamp floor above cannot tell it from the real
+     scorer — the payload flips current <-> stale every few
+     seconds and the screen (and its popups) flip with it. So the
+     score itself is the floor: remember the furthest progress
+     accepted for this match (innings, total legal balls, total
+     runs) and discard any payload that goes materially
+     backwards from it, whatever its updatedAt says. The screen
+     keeps the current score and polling continues, so the next
+     genuine publish lands as usual. A small step back is a
+     legitimate scorer undo/correction and is accepted (and
+     re-baselines the guard): up to 2 balls and up to 12 runs.
+     Anything bigger — the stale flip was 33 balls / 50 runs —
+     is rejected untouched: no render, no view count, no
+     effects, and the updatedAt floor is NOT advanced, so the
+     stale copy's fresh timestamp can never lock out the real
+     scorer's next publish. The guard is kept in sessionStorage
+     (this tab only) so the automatic update reload and a manual
+     refresh mid-flip can't reset it and let the stale copy in
+     as a "first" load; it also carries the newest event
+     timestamps already celebrated, so no popup replays across
+     that reload either. Nothing is written to the sheet. */
+  var maxProgress = null; // {key, innings, balls, runs, lastInnBalls}
+  var progressGuardRestored = false;
+
+  function progressKeyOf(payload) {
+    var match = obj(payload && payload.match);
+    return String(MATCH_ID || (payload && payload.matchId) ||
+      match.matchId ||
+      ("legacy|" + (match.teamA || "") + "|" + (match.teamB || "")));
+  }
+  function inningsBalls(inn) {
+    if (inn && inn.balls != null && inn.balls !== "" &&
+        isFinite(Number(inn.balls)) && Number(inn.balls) >= 0) {
+      return Number(inn.balls);
+    }
+    var m = /^(\d+)(?:\.(\d))?$/.exec(String((inn && inn.oversText) || ""));
+    return m ? Number(m[1]) * 6 + Number(m[2] || 0) : 0;
+  }
+  function progressOf(payload) {
+    var innings = arr(payload && payload.innings).map(obj);
+    if (!innings.length) return null;
+    var balls = 0, runs = 0;
+    innings.forEach(function (inn) {
+      balls += inningsBalls(inn);
+      runs += num(inn.runs);
+    });
+    return {
+      key: progressKeyOf(payload),
+      innings: innings.length,
+      balls: balls,
+      runs: runs,
+      lastInnBalls: inningsBalls(innings[innings.length - 1])
+    };
+  }
+  function progressGuardStoreKey(key) {
+    return "fc-progress-guard:" + APP_ENV + ":" + key;
+  }
+  function restoreProgressGuard(key) {
+    if (progressGuardRestored) return;
+    progressGuardRestored = true;
+    try {
+      var raw = window.sessionStorage.getItem(progressGuardStoreKey(key));
+      if (!raw) return;
+      var saved = JSON.parse(raw);
+      if (!saved || saved.key !== key) return;
+      /* Same tab, same match, same day: trust it. Anything older
+         than 12h is a different session's match — ignore it. */
+      if (!(Date.now() - num(saved.at) < 12 * 60 * 60 * 1000)) return;
+      maxProgress = {
+        key: key,
+        innings: num(saved.innings),
+        balls: num(saved.balls),
+        runs: num(saved.runs),
+        lastInnBalls: num(saved.lastInnBalls)
+      };
+      if (isFinite(num(saved.lastEventTs, NaN)) && num(saved.lastEventTs) > 0) {
+        lastEventTs = num(saved.lastEventTs);
+      }
+      if (isFinite(num(saved.bndPopupEventTs, NaN)) &&
+          num(saved.bndPopupEventTs) > 0) {
+        bndPopupEventTs = num(saved.bndPopupEventTs);
+      }
+    } catch (e) { /* sessionStorage unavailable: in-memory guard only */ }
+  }
+  function saveProgressGuard() {
+    if (!maxProgress) return;
+    try {
+      window.sessionStorage.setItem(progressGuardStoreKey(maxProgress.key),
+        JSON.stringify({
+          key: maxProgress.key,
+          innings: maxProgress.innings,
+          balls: maxProgress.balls,
+          runs: maxProgress.runs,
+          lastInnBalls: maxProgress.lastInnBalls,
+          lastEventTs: lastEventTs || 0,
+          bndPopupEventTs: bndPopupEventTs || 0,
+          at: Date.now()
+        }));
+    } catch (e) { /* in-memory guard still applies this load */ }
+  }
+  /* True when `prog` is materially behind the furthest progress
+     already shown for this match — a stale republish, not an undo. */
+  function isScoreRegression(prog) {
+    if (!prog || !maxProgress || prog.key !== maxProgress.key) return false;
+    if (maxProgress.balls - prog.balls > 2) return true;
+    if (maxProgress.runs - prog.runs > 12) return true;
+    /* Earlier innings than shown, once that innings had really
+       started (undoing a just-started innings is within the
+       small-step allowance above). */
+    if (prog.innings < maxProgress.innings &&
+        maxProgress.lastInnBalls > 2) return true;
+    return false;
+  }
+
   function load(forceFresh) {
     if (MATCH_ID === "") {
       // Malformed match id in the URL: no such match, don't poll.
@@ -3249,6 +3366,26 @@
         retryFreshSoon();
         return;
       }
+      /* Score-regression guard (see above): a payload materially
+         behind the furthest score already shown is a stale scorer
+         copy republishing with a fresh timestamp. Discard it
+         untouched — screen, updatedAt floor, popups and view
+         count all stay exactly as they are — and fetch again
+         soon; the normal poll keeps applying the same guard. */
+      var prog = (payload && payload.match &&
+        payload.status !== "ended") ? progressOf(payload) : null;
+      if (payload && payload.match && payload.status !== "ended") {
+        restoreProgressGuard(progressKeyOf(payload));
+        /* No innings at all after balls have been shown is the
+           same stale flip in pre-match clothing. */
+        if (isScoreRegression(prog) ||
+            (!prog && maxProgress &&
+             maxProgress.key === progressKeyOf(payload) &&
+             maxProgress.balls > 2)) {
+          retryFreshSoon();
+          return;
+        }
+      }
       state.stale = false;
       state.lastOkAt = Date.now();
       state.everLoaded = true;
@@ -3270,9 +3407,16 @@
         state.data = payload;
         state.phase = "live";
       }
+      if (prog && state.phase === "live") {
+        /* Accepted (forward progress, or a small undo within the
+           allowance): this is the new furthest-shown baseline. */
+        maxProgress = prog;
+        saveProgressGuard();
+      }
       if (state.phase === "live") noteMatchView(payload);
       render();
       maybeTriggerFx(payload);
+      saveProgressGuard(); // event timestamps may have advanced
     }
 
     window[cb] = function (resp) {
@@ -4742,15 +4886,26 @@
 
     if (!fxPrimed) {
       // First successful load: remember where we are, never replay an
-      // event that happened before this page was opened.
+      // event that happened before this page was opened. Keep any
+      // newer timestamp restored from sessionStorage (update reload
+      // / refresh), so an already-celebrated event stays celebrated.
       fxPrimed = true;
-      if (isFinite(ts)) lastEventTs = ts;
+      if (isFinite(ts) && (lastEventTs == null || ts > lastEventTs)) {
+        lastEventTs = ts;
+      }
       seenTossKey = tossKey;
       seenResultKey = resultKey;
     } else {
       if (ev && (FX[kind] || EVENT_SOUND[kind]) && isFinite(ts) &&
           (lastEventTs == null || ts > lastEventTs)) {
-        lastEventTs = ts;
+        lastEventTs = Math.min(ts, Date.now());
+        /* An event that is new to this page but happened minutes
+           ago (reconnect / catch-up jump after a stale flip) is
+           consumed silently: advance the guard, but no splash
+           and no sound for a ball nobody just saw. Man of the
+           Match keeps its own once-per-device rule below. */
+        var celebrate = kind === "motm" ||
+          Date.now() - ts < 150000;
         /* A new 4/6 already popped the boundary meter up (render()
            runs before this on a poll) — that card is the FOUR!/SIX!
            celebration, so skip the duplicate splash; the crowd
@@ -4772,10 +4927,10 @@
               String(motmEv.summary || "");
           }
         }
-        if (FX[kind] && !bndCovered && !motmRepeat) {
+        if (celebrate && FX[kind] && !bndCovered && !motmRepeat) {
           showFx(kind, ev.text || "");
         }
-        if (!motmRepeat) playEventSound(kind, ev.text || "");
+        if (celebrate && !motmRepeat) playEventSound(kind, ev.text || "");
         if (kind === "toss") handledToss = true;
         if (kind === "result") handledResult = true;
         if (kind === "motm") handledMotm = true;
@@ -6867,19 +7022,30 @@
   /* Boundary meter: total 4s and 6s for the match, split by
      innings/team, boundary runs as a share of all runs, and a
      scrolling ticker. Counts come from each innings (published
-     boundaries, else the batters' 4s/6s). A count increase between
-     polls flashes FOUR!/SIX! and pops the counter in the card, and
-     the meter itself pops up as an overlay for 5 seconds: it opens
-     on the old totals, the counter ticks up to the new total, then
-     it closes by itself (tap dismisses it sooner; several new
-     boundaries queue one after another). The first load only primes
-     the baseline, and a decrease (undo, new match) quietly
-     re-baselines. Re-renders happen every few seconds, so the
+     boundaries, else the batters' 4s/6s). A genuinely new boundary
+     ball (a four/six lastEvent newer than any already celebrated,
+     just bowled) flashes FOUR!/SIX!, pops the counter in the card,
+     and pops the meter itself up as an overlay for 5 seconds: it
+     opens on the old total, the counter ticks up by one, then it
+     closes by itself (tap dismisses it sooner). A count increase
+     without such an event — catch-up after reconnecting, a stale
+     flip recovering, a correction — updates the totals silently.
+     The first load only primes the baseline, and a decrease
+     (undo, new match) quietly re-baselines. Re-renders happen every few seconds, so the
      ticker and pop carry a negative animation-delay computed from
      the clock — motion stays continuous instead of restarting on
      every render. */
   var bndPrev = null;   // {key, fours, sixes} at the last poll
   var bndFlash = null;  // {df, ds, at} for the latest new boundary
+  /* Newest lastEvent timestamp a boundary popup has already
+     celebrated (or silently consumed). The popup fires only for
+     a four/six lastEvent strictly newer than this — never for a
+     count jump by itself — so a stale-score flip, a catch-up
+     jump after reconnecting, or a data correction can update
+     the totals without replaying FOUR!/SIX!. Restored from
+     sessionStorage with the score-regression guard, so the
+     automatic update reload can't replay it either. */
+  var bndPopupEventTs = null;
 
   /* ---------- boundary popup queue ----------
      One popup per new boundary (a big jump between polls — a data
@@ -7138,22 +7304,65 @@
     var key = [MATCH_ID || "legacy", match.teamA || "", match.teamB || "",
       toss.at || "", d.matchId || match.matchId || ""].join("|");
     var nowMs = Date.now();
+    var bndEv = obj(d.lastEvent);
+    var bndEvKind = normalizeKind(bndEv.kind);
+    var bndEvTs = parseTs(bndEv.ts);
     if (!bndPrev || bndPrev.key !== key) {
+      /* First load (or a new match): prime the baseline and the
+         celebrated-event timestamp — history never pops up. On a
+         first load keep any newer timestamp restored from
+         sessionStorage (update reload / refresh mid-match). */
+      if (bndPrev && bndPrev.key !== key) {
+        bndPopupEventTs = bndEvTs;
+      } else if (bndEvTs &&
+          (bndPopupEventTs == null || bndEvTs > bndPopupEventTs)) {
+        bndPopupEventTs = bndEvTs;
+      }
       bndPrev = { key: key, fours: fours, sixes: sixes };
       bndFlash = null;
       clearBoundaryPopups(); // a new match never inherits popups
     } else {
       var df = fours - bndPrev.fours, ds = sixes - bndPrev.sixes;
       if (df > 0 || ds > 0) {
-        bndFlash = { df: df, ds: ds, at: nowMs };
-        /* Pop the meter up: old totals in, count up, auto-close.
-           A mixed change with one side corrected down still pops for
-           the side that rose, from its own old total. */
-        queueBoundaryPopups(
-          df > 0 ? bndPrev.fours : fours,
-          ds > 0 ? bndPrev.sixes : sixes,
-          Math.max(df, 0), Math.max(ds, 0),
-          String(obj(d.lastEvent).kind || "").toLowerCase());
+        /* Pop up ONLY for a genuinely new boundary ball: the
+           payload's lastEvent is that four/six, its timestamp is
+           newer than every event already celebrated, and it just
+           happened (not a catch-up jump on reconnect, where the
+           latest ball may be minutes old). One popup for that
+           ball, stepping the match total up by one — however far
+           the counts jumped. Any other increase (stale flip
+           recovering, correction, several boundaries while away)
+           updates the meter silently. */
+        var evIsThisBoundary =
+          (bndEvKind === "four" && df > 0) ||
+          (bndEvKind === "six" && ds > 0);
+        /* lastEventTs is the effects guard: if the FOUR!/SIX!
+           splash already fired for this event on an earlier poll
+           (counts lagging the event), don't celebrate it twice. */
+        var evIsNew = bndEvTs != null &&
+          (bndPopupEventTs == null || bndEvTs > bndPopupEventTs) &&
+          (lastEventTs == null || bndEvTs > lastEventTs) &&
+          nowMs - bndEvTs < 150000;
+        if (evIsThisBoundary && evIsNew) {
+          bndPopupEventTs = Math.min(bndEvTs, nowMs);
+          bndFlash = {
+            df: bndEvKind === "four" ? 1 : 0,
+            ds: bndEvKind === "six" ? 1 : 0,
+            at: nowMs
+          };
+          queueBoundaryPopups(
+            fours - (bndEvKind === "four" ? 1 : 0),
+            sixes - (bndEvKind === "six" ? 1 : 0),
+            bndFlash.df, bndFlash.ds, bndEvKind);
+          saveProgressGuard();
+        } else {
+          bndFlash = null;
+          if (bndEvTs != null &&
+              (bndPopupEventTs == null || bndEvTs > bndPopupEventTs)) {
+            bndPopupEventTs = Math.min(bndEvTs, nowMs);
+            saveProgressGuard();
+          }
+        }
       } else if (df < 0 || ds < 0) {
         clearBoundaryPopups(); // undo / correction: no stale popup
       }
