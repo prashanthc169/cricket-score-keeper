@@ -296,6 +296,23 @@
     background:rgba(11,99,229,.13);border:1px solid rgba(11,99,229,.4);
   }
   .need b{color:var(--accent)}
+  /* Winning equation (v1.48): the chase in one prominent line
+     inside the score card, directly under the score/rates —
+     runs needed, balls left and required run rate, with the
+     target and overs left beneath. */
+  .need-eq{
+    padding:13px 14px;text-align:center;
+    background:rgba(11,99,229,.18);border-color:rgba(11,99,229,.55);
+  }
+  .need-eq-main{
+    font-size:clamp(17px,4.8vw,21px);font-weight:750;line-height:1.35;
+    font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+  }
+  .need-eq-main b{font-weight:900}
+  .need-eq-sub{
+    margin-top:3px;font-size:13px;color:var(--muted);
+    font-variant-numeric:tabular-nums;
+  }
   /* Live ticker along the bottom edge of the score tile: last
      wicket, current partnership, milestones and (in a chase) the
      required rate, scrolling horizontally on a navy strip flush
@@ -1850,8 +1867,8 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.47";
-  var APP_VERSION_DATE = "Dec 28, 2026";
+  var APP_VERSION = "v1.48";
+  var APP_VERSION_DATE = "Dec 31, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
   /* The one uniform logo, embedded in the page itself: the approved
@@ -3790,15 +3807,26 @@
   }
 
   /* ---------- DLS (Duckworth-Lewis-Stern) ----------
-     Shown when overs are cut mid-game (low light, weather). The scorer
-     may publish the answer outright — a dls{} object or top-level
-     revisedTarget / parScore fields, read tolerantly below — and that
-     always wins. Otherwise, when the chase is plainly shorter than the
-     first innings actually batted, the revised target and the live par
-     score are worked out here from the standard DLS resource model:
-     resources depend on overs left and wickets lost, the revised
-     target is first-innings runs scaled by the resource ratio, and
-     par is the score that ties the match if no more play is possible. */
+     Shown only when overs were actually cut mid-game (low light,
+     weather) or DLS was explicitly applied — never merely because a
+     second innings has started (v1.48). Evidence, in the tolerant
+     reading below: an explicit applied/active flag, a recorded
+     interruption, an innings allocation differing from the scheduled
+     overs, a chase plainly shorter than the first innings batted, or
+     a revised target that genuinely differs from the normal target.
+     A parScore on its own is NOT evidence: the scorer published a
+     linear par score on every chase before v3.23 (with
+     dls.active:false, equal allocations, no interruptions), and
+     treating its presence as a reduction put the "DLS · Overs
+     reduced" tile on every normal second innings. Explicit
+     enabled:false (DLS switched off) and active:false (no cut yet)
+     verdicts from the scorer always win over every heuristic. Once DLS
+     is established, the scorer's published revised target / par
+     score win; otherwise they are worked out here from the standard
+     DLS resource model: resources depend on overs left and wickets
+     lost, the revised target is first-innings runs scaled by the
+     resource ratio, and par is the score that ties the match if no
+     more play is possible. */
   function dlsResource(oversLeft, wicketsLost) {
     // Standard-edition resource curve Z(u,w) = Z0(w)·(1 − e^(−b(w)·u)).
     var Z0 = [235, 229, 211, 193, 167, 137, 105, 74, 44, 17];
@@ -3842,8 +3870,28 @@
     }) || d.dlsApplied === true || match.dlsApplied === true ||
       d.oversReduced === true || match.oversReduced === true ||
       d.dls === true || match.dls === true;
+    // DLS switched off in the scorer: overs may still have been cut,
+    // but the target stays the normal one — no DLS tile, ever.
+    var dlsOff = dlsObjs.some(function (o) {
+      return o.enabled === false;
+    }) || d.dlsEnabled === false || match.dlsEnabled === false;
+    if (dlsOff) return null;
+    // The scorer's explicit "not active" verdict is decisive: it
+    // publishes a dls block (par score included) on every chase,
+    // with active:false until overs are actually cut. No heuristic
+    // below — par score, allocation fields, a method string — may
+    // resurrect the tile over that verdict; only an explicit
+    // active/applied true elsewhere overrides it.
+    var dlsInactive = dlsObjs.some(function (o) {
+      return o.active === false || o.applied === false;
+    }) && !dlsObjs.some(function (o) {
+      return o.active === true || o.applied === true;
+    }) && d.dlsApplied !== true && match.dlsApplied !== true;
+    if (dlsInactive) return null;
     var explicitTarget = pickNum(dlsObjs.concat([d, match, second || {}]),
       ["revisedTarget", "dlsTarget", "newTarget", "targetAfterReduction"]);
+    // Read for display once DLS is established by real evidence
+    // below; a par score alone never establishes it (see header).
     var explicitPar = pickNum(dlsObjs.concat([d, match]),
       ["parScore", "parScoreNow", "currentPar", "dlsPar", "par"]);
     var originalOvers = pickNum(dlsObjs.concat([d, match, first]),
@@ -3855,9 +3903,41 @@
        "oversAfterReduction", "oversAfter", "toOvers", "newOvers",
        "newOversPerInnings", "reducedOvers", "chaseOvers",
        "allocatedOvers", "oversAllocated"]);
-    var alloc = revisedOvers != null && revisedOvers > 0
-      ? revisedOvers
-      : (num(match.oversPerInnings) > 0 ? num(match.oversPerInnings) : null);
+    // Per-innings allocations vs the scheduled overs: any difference
+    // (a cut to either innings, or an innings closed early) is DLS
+    // in play; equal allocations are a normal match, however far
+    // into the chase it is.
+    var scheduledOvers = pickNum(dlsObjs.concat([d, match]),
+      ["scheduledOvers"]);
+    var alloc1 = pickNum(dlsObjs, ["alloc1", "allocation1", "innings1Overs"]);
+    var alloc2 = pickNum(dlsObjs, ["alloc2", "allocation2", "innings2Overs"]);
+    var inningsOvers = Array.isArray(match.inningsOvers)
+      ? match.inningsOvers
+      : (Array.isArray(d.inningsOvers) ? d.inningsOvers : null);
+    if (alloc1 == null && inningsOvers &&
+        isFinite(Number(inningsOvers[0]))) alloc1 = Number(inningsOvers[0]);
+    if (alloc2 == null && inningsOvers &&
+        isFinite(Number(inningsOvers[1]))) alloc2 = Number(inningsOvers[1]);
+    var allocDiffers = scheduledOvers != null &&
+      ((alloc1 != null && Math.abs(alloc1 - scheduledOvers) > 0.001) ||
+       (alloc2 != null && Math.abs(alloc2 - scheduledOvers) > 0.001));
+    var hasInterruption = dlsObjs.concat([d, match]).some(function (o) {
+      return (Array.isArray(o.interruptions) && o.interruptions.length > 0) ||
+        (Array.isArray(o.dlsInterruptions) && o.dlsInterruptions.length > 0);
+    });
+    // Allocation the panel should quote: the chase allocation in the
+    // second innings; in the first, its own allocation — or the
+    // reduced chase allocation when only that was cut.
+    var curNumEarly = num(d.currentInnings, innings.length || 1);
+    var alloc = null;
+    if (revisedOvers != null && revisedOvers > 0) alloc = revisedOvers;
+    else if (curNumEarly >= 2 && alloc2 != null && alloc2 > 0) alloc = alloc2;
+    else if (curNumEarly < 2 && alloc2 != null && alloc2 > 0 &&
+        scheduledOvers != null && alloc2 < scheduledOvers - 0.001 &&
+        (alloc1 == null || Math.abs(alloc1 - scheduledOvers) <= 0.001)) {
+      alloc = alloc2;
+    } else if (curNumEarly < 2 && alloc1 != null && alloc1 > 0) alloc = alloc1;
+    else if (num(match.oversPerInnings) > 0) alloc = num(match.oversPerInnings);
     var firstFaced = num(first.balls) / 6;
     // No explicit original: if the first innings batted more overs than
     // the chase now gets, overs were plainly cut between innings.
@@ -3869,8 +3949,20 @@
         ["oversLost", "oversCut", "oversRemoved"]);
       if (oversLost != null && oversLost > 0) originalOvers = alloc + oversLost;
     }
-    var reduced = applied || explicitTarget != null || explicitPar != null ||
-      (originalOvers != null && alloc != null && originalOvers > alloc);
+    // A "revised target" equal to the normal target (first-innings
+    // runs + 1) is not a revision and proves nothing on its own.
+    var knownOriginalTarget = pickNum(dlsObjs.concat([d, match]),
+      ["originalTarget", "targetBeforeReduction"]);
+    if (knownOriginalTarget == null && second) {
+      knownOriginalTarget = num(first.runs) + 1;
+    }
+    var targetRevised = explicitTarget != null &&
+      (knownOriginalTarget == null ||
+       explicitTarget !== knownOriginalTarget);
+    var reduced = applied || hasInterruption || allocDiffers ||
+      targetRevised ||
+      (originalOvers != null && alloc != null &&
+       originalOvers > alloc + 0.001);
     if (!reduced) return null;
 
     var reason = pickStr(dlsObjs.concat([d, match]),
@@ -3934,7 +4026,9 @@
     if (!info) return "";
     var cut = info.originalOvers != null && info.alloc != null &&
         info.originalOvers !== info.alloc
-      ? "Overs reduced " + info.originalOvers + " → " + info.alloc
+      ? (info.alloc < info.originalOvers
+          ? "Overs reduced " : "Overs changed ") +
+        info.originalOvers + " → " + info.alloc
       : "Overs reduced";
     var head = '<div class="dls-head">🌧 DLS · ' + esc(cut) +
       (info.reason ? ' <span class="dls-reason">· ' + esc(info.reason) + "</span>" : "") +
@@ -3971,7 +4065,8 @@
       }
     }
     var oversSub = info.originalOvers != null && info.originalOvers !== info.alloc
-      ? "reduced from " + info.originalOvers
+      ? (info.alloc < info.originalOvers
+          ? "reduced from " : "changed from ") + info.originalOvers
       : "for the chase";
     var note = finished
       ? "Final DLS par score was " + (info.par != null ? info.par : "—") + "."
@@ -7490,13 +7585,28 @@
 
     var dls = dlsInfo(d, match, innings);
     var effTarget = dls && dls.revisedTarget != null ? dls.revisedTarget
-      : (d.target != null ? num(d.target) : null);
+      : (d.target != null ? num(d.target)
+        : (innings.length >= 2 && innings[0]
+            ? num(innings[0].runs) + 1 : null));
+    // Chase allocation for the score/equation: the DLS allocation
+    // when DLS is in play, else this innings' own allocation from
+    // the match configuration (inningsOvers), else the scheduled
+    // overs a side — so the winning equation's balls/overs left
+    // always follow the overs this innings actually gets.
+    var inningsOversCfg = Array.isArray(match.inningsOvers)
+      ? match.inningsOvers
+      : (Array.isArray(d.inningsOvers) ? d.inningsOvers : null);
+    var cfgAlloc = inningsOversCfg &&
+        isFinite(Number(inningsOversCfg[curIdx])) &&
+        Number(inningsOversCfg[curIdx]) > 0
+      ? Number(inningsOversCfg[curIdx]) : null;
     var effAlloc = dls && dls.alloc != null ? dls.alloc
-      : (match.oversPerInnings ? num(match.oversPerInnings) : null);
+      : (cfgAlloc != null ? cfgAlloc
+        : (match.oversPerInnings ? num(match.oversPerInnings) : null));
     var formatBits = [];
     if (effAlloc) {
       formatBits.push(effAlloc + " overs a side" +
-        (dls && dls.originalOvers != null && dls.originalOvers !== effAlloc
+        (dls && dls.originalOvers != null && dls.originalOvers > effAlloc
           ? " (reduced from " + dls.originalOvers + " · DLS)" : ""));
     }
     if (match.playersPerTeam) formatBits.push(num(match.playersPerTeam) + " players a side");
@@ -7540,15 +7650,44 @@
       rates += "<span>Required <b>" + fmt2(num(d.requiredRunRate)) + "</b></span>";
     }
 
+    /* Winning equation (v1.48): prominent inside the score card
+       for the whole chase — "Rohit8 need 14 runs in 23 balls ·
+       RRR 3.65", target and overs left beneath. Balls/RRR are
+       omitted rather than invented when the allocation is unknown,
+       and there is no RRR once no balls are left. */
     var need = "";
-    if (!finished && effTarget != null && num(d.currentInnings) >= 2) {
+    var inChase = num(cur.number, num(d.currentInnings, 1)) >= 2;
+    if (!finished && effTarget != null && inChase) {
       var runsNeeded = Math.max(0, effTarget - num(cur.runs));
-      var ballsLeft = ballsLeftNow != null ? ballsLeftNow : 0;
-      need = '<div class="need"><b>' + esc(teamName(match, cur.battingTeam)) + "</b> need <b>" +
-        runsNeeded + (runsNeeded === 1 ? " run" : " runs") + "</b> off <b>" +
-        ballsLeft + (ballsLeft === 1 ? " ball" : " balls") + "</b> · " +
-        (dls ? "DLS revised target " : "target ") + effTarget + "</div>";
-    } else if (effTarget != null && num(d.currentInnings) >= 2) {
+      var ballsLeft = ballsLeftNow != null ? Math.round(ballsLeftNow) : null;
+      var chasing = esc(teamName(match, cur.battingTeam));
+      var eqMain;
+      if (runsNeeded === 0) {
+        eqMain = "<b>" + chasing + "</b> have reached the target";
+      } else if (ballsLeft === null) {
+        eqMain = "<b>" + chasing + "</b> need <b>" + runsNeeded +
+          (runsNeeded === 1 ? " run" : " runs") + "</b> to win";
+      } else if (ballsLeft === 0) {
+        eqMain = "<b>" + chasing + "</b> need <b>" + runsNeeded +
+          (runsNeeded === 1 ? " run" : " runs") +
+          "</b> · no balls left";
+      } else {
+        eqMain = "<b>" + chasing + "</b> need <b>" + runsNeeded +
+          (runsNeeded === 1 ? " run" : " runs") + "</b> in <b>" +
+          ballsLeft + (ballsLeft === 1 ? " ball" : " balls") +
+          "</b> · RRR <b>" +
+          fmt2(runsNeeded / (ballsLeft / 6)) + "</b>";
+      }
+      var eqSub = (dls ? "DLS revised target " : "Target ") + effTarget;
+      if (ballsLeft !== null && ballsLeft >= 6) {
+        var ovLeft = Math.floor(ballsLeft / 6) +
+          (ballsLeft % 6 ? "." + (ballsLeft % 6) : "");
+        eqSub += " · " + ovLeft + " ov left";
+      }
+      need = '<div class="need need-eq"><div class="need-eq-main">' +
+        eqMain + '</div><div class="need-eq-sub">' + eqSub +
+        "</div></div>";
+    } else if (effTarget != null && inChase) {
       need = '<div class="need">' + (dls ? "DLS revised target " : "Target ") +
         "<b>" + effTarget + "</b></div>";
     }
@@ -7645,8 +7784,9 @@
       '<div class="big-score"><span class="score">' + num(cur.runs) + "/" + num(cur.wickets) + "</span>" +
       '<span class="overs">(' + esc(oversText(cur)) + (effAlloc ? " / " + effAlloc : "") + " ov)</span></div>" +
       '<div class="rates">' + rates + "</div>" +
+      need +
       heroCrease +
-      dlsPanel(dls, d, match, cur, finished) + need +
+      dlsPanel(dls, d, match, cur, finished) +
       heroTicker(d, cur, atCrease, bowlers, finished, effTarget, ballsLeftNow) +
       "</section>";
 
