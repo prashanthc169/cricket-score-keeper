@@ -348,10 +348,14 @@ input[type="search"].text-input::-webkit-search-results-decoration{
 .pad .extras{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}
 .pad .extras button{border-radius:var(--radius);border:1px solid var(--border);background:var(--surface-2);
   padding:14px 2px;font-family:var(--font-display);font-weight:800;min-height:52px}
-/* Wicket / overthrow / Undo / Redo share one row (v2.69) so the
-   pad height — and the one-screen portrait layout — is unchanged. */
-.pad .row3{display:grid;grid-template-columns:1.1fr 1.15fr .8fr .8fr;gap:8px;margin-top:8px}
+/* Wicket / overthrow share one row (v3.29); Undo, Edit last
+   ball and Redo get their own handy row directly under the
+   keypad, always visible while scoring — everything else that
+   used to pile up below the pad lives in Match options. */
+.pad .row3{display:grid;grid-template-columns:1.1fr 1.15fr;gap:8px;margin-top:8px}
 .pad .row3 button{border-radius:var(--radius);padding:16px 2px;font-family:var(--font-display);font-weight:800;min-height:56px;line-height:1.15}
+.pad .handy-row{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:8px;margin-top:8px}
+.pad .handy-row button{border-radius:var(--radius);padding:12px 4px;font-family:var(--font-display);font-weight:800;min-height:52px;line-height:1.15;font-size:15px}
 .pad .wicket-btn{background:var(--wicket);color:#fff;font-size:17px}
 .pad .plain-btn{border:1px solid var(--border);background:var(--surface);font-size:14.5px}
 .pad .plain-btn:disabled{opacity:.4}
@@ -424,6 +428,30 @@ input[type="search"].text-input::-webkit-search-results-decoration{
 .settings-btn{width:100%;margin-top:16px;border:2px solid var(--sky);border-radius:var(--radius);
   padding:14px;font-family:var(--font-display);font-weight:800;color:var(--text);
   background:var(--surface);min-height:52px}
+/* Match options (v3.29): one button below the keypad opens the
+   grouped sheet that replaced the pile of footer buttons —
+   share / transfer, overs, players, end innings / match,
+   scoring tools and admin, each with its old guard intact. */
+.match-options-btn{width:100%;margin-top:16px;border:2px solid var(--border);border-radius:var(--radius);
+  padding:14px;font-family:var(--font-display);font-weight:800;font-size:16px;color:var(--text);
+  background:var(--surface);min-height:56px}
+.match-options-btn:active{filter:brightness(.96)}
+.opt-group{margin-top:18px}
+.opt-group:first-of-type{margin-top:6px}
+.opt-group h3{margin:0 0 6px;font-size:13px;font-weight:800;letter-spacing:.04em;
+  text-transform:uppercase;color:var(--dim)}
+.opt-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;
+  border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);
+  padding:12px 14px;min-height:56px;margin-top:8px;color:var(--text)}
+.opt-item:active{filter:brightness(.96)}
+.opt-item .opt-main{flex:1;min-width:0}
+.opt-item .opt-label{display:block;font-family:var(--font-display);font-weight:800;font-size:16px;line-height:1.2}
+.opt-item .opt-desc{display:block;font-size:13px;color:var(--dim);margin-top:2px;line-height:1.35}
+.opt-item .opt-chev{flex-shrink:0;color:var(--dim);font-size:20px;font-weight:800}
+.opt-item.danger .opt-label{color:var(--wicket)}
+.opt-note{font-size:13px;color:var(--dim);margin:8px 2px 0;line-height:1.4}
+.opt-handback .handback-btn{margin-top:8px}
+.opt-handback .handback-confirm{margin-top:8px}
 .scorebug .dls-line{color:var(--sky);font-weight:800;font-size:14px;margin:4px 0 0}
 .cfg-preview{border:2px solid var(--sky);border-radius:var(--radius);
   background:var(--surface);padding:12px 14px;margin-top:16px}
@@ -1187,7 +1215,7 @@ td,th{overflow-wrap:anywhere}
   .pad .extras{gap:8px;margin-top:8px}
   .pad .extras button{height:clamp(48px,7svh,60px);min-height:48px;padding:0 2px;font-size:15px}
   .pad .row3{gap:8px;margin-top:8px}
-  .pad .row3 button{height:clamp(50px,7.5svh,64px);min-height:50px;padding:0 4px}
+  .pad .row3 button,.pad .handy-row button{height:clamp(50px,7.5svh,64px);min-height:50px;padding:0 4px}
   .retire-btn,.penalty-btn{height:50px;min-height:48px;padding:6px 3px;font-size:14px}
   /* Over done: the picker is a popup; behind it a compact card
      takes the keypad's place so it can be reopened anytime. */
@@ -1210,7 +1238,7 @@ td,th{overflow-wrap:anywhere}
   .tabs{margin-top:8px;margin-bottom:10px}
   .run-btn{height:clamp(48px,8.8svh,64px);min-height:48px;font-size:23px}
   .pad .extras button{height:clamp(46px,6.5svh,54px);min-height:46px}
-  .pad .row3 button{height:clamp(50px,7svh,58px);min-height:50px}
+  .pad .row3 button,.pad .handy-row button{height:clamp(50px,7svh,58px);min-height:50px}
   .retire-btn,.penalty-btn{height:48px;min-height:48px}
 }
 
@@ -1435,14 +1463,14 @@ select.text-input{font:inherit;color:var(--text);min-height:48px;
   .winbar-cap{margin-top:2px;font-size:11px}
   .run-btn{height:clamp(50px,9svh,76px);min-height:50px}
   .pad .extras button{height:clamp(44px,6.1svh,58px);min-height:44px}
-  .pad .row3 button{height:clamp(48px,6.6svh,62px);min-height:48px}
+  .pad .row3 button,.pad .handy-row button{height:clamp(48px,6.6svh,62px);min-height:48px}
   .retire-btn,.penalty-btn{height:52px}
 }
 @media (max-width:699px) and (orientation:portrait) and (max-height:740px){
   .winbar-track{height:20px}
   .run-btn{height:clamp(48px,8.8svh,64px);min-height:48px}
   .pad .extras button{height:clamp(42px,5.8svh,50px);min-height:42px}
-  .pad .row3 button{height:clamp(46px,6.4svh,54px);min-height:46px}
+  .pad .row3 button,.pad .handy-row button{height:clamp(46px,6.4svh,54px);min-height:46px}
 }
 
 /* Scorer handoff lock: spectator / handed-back / checking banner
@@ -2185,7 +2213,7 @@ function oversText(legalBalls) {
 }
 
 /* App version — bump BOTH values on every release, together with
-   version.json (data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjI4IiwKICAiZGF0ZSI6ICJEZWMgMzEsIDIwMjYiCn0K here; published beside
+   version.json (data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjI5IiwKICAiZGF0ZSI6ICJEZWMgMzEsIDIwMjYiCn0K here; published beside
    index.html on GitHub Pages) and the service-worker CACHE.
    Shown in the home + scoring footers, the PDF footer and the
    live payload. The v3.13 always-latest gate compares this
@@ -2193,7 +2221,7 @@ function oversText(legalBalls) {
    and from v3.14 every bridge (API) call carries it top-level
    as appVersion so the API itself can reject an outdated
    phone (see the API version gate below). */
-var APP_VERSION = "v3.28";
+var APP_VERSION = "v3.29";
 var APP_VERSION_DATE = "Dec 31, 2026";
 function appVersionText() {
   return APP_VERSION + " \u00b7 " + APP_VERSION_DATE;
@@ -7578,7 +7606,8 @@ function restoreUiSnapshot(snap) {
   var kind = isPlainObject(snap.sheet) ? snap.sheet.kind : "none";
   var kinds = ["none", "wide", "noball", "bye", "legbye", "custom",
     "wicket", "bowler", "retire", "penalty", "declare", "join", "end",
-    "transfer", "share", "shot", "settings", "deleteMatch", "history"];
+    "transfer", "share", "shot", "settings", "deleteMatch", "history",
+    "matchOptions"];
   ui.sheet = { kind: kinds.indexOf(kind) !== -1 ? kind : "none" };
   restoreTransferSheet = ui.sheet.kind === "transfer";
   ui.confirmNew = !!snap.confirmNew;
@@ -15163,7 +15192,7 @@ function installSheetHtml() {
         pushes as usual so nothing scored/registered offline
         is lost.
    Always latest before scoring (v3.13): version.json, published
-   beside index.html on every release (data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjI4IiwKICAiZGF0ZSI6ICJEZWMgMzEsIDIwMjYiCn0K on
+   beside index.html on every release (data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjI5IiwKICAiZGF0ZSI6ICJEZWMgMzEsIDIwMjYiCn0K on
    assets-only hosts), names the latest version. Before a new
    match, a takeover/claim, a transfer open, or resuming/opening
    as scorer, ensureLatestBeforeScoring fetches it cache-busted
@@ -15305,7 +15334,7 @@ function versionGateDecision(opts) {
 }
 function versionManifestUrl() {
   var url = new URL(PWA.rootHost
-    ? "version.json" : "data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjI4IiwKICAiZGF0ZSI6ICJEZWMgMzEsIDIwMjYiCn0K", location.href);
+    ? "version.json" : "data:application/json;base64,ewogICJ2ZXJzaW9uIjogInYzLjI5IiwKICAiZGF0ZSI6ICJEZWMgMzEsIDIwMjYiCn0K", location.href);
   url.searchParams.set("ts", String(Date.now()));
   return url.href;
 }
@@ -26163,10 +26192,21 @@ function scoringPadHtml(current, totalEvents) {
     '<button type="button" data-act="sheet" data-sheet="legbye">Leg bye</button></div>';
   h += '<div class="row3">' +
     '<button type="button" class="wicket-btn" data-act="sheet" data-sheet="wicket">WICKET</button>' +
-    '<button type="button" class="plain-btn" data-act="sheet" data-sheet="custom">Overthrow / 7+…</button>' +
+    '<button type="button" class="plain-btn" data-act="sheet" data-sheet="custom">Overthrow / 7+…</button></div>';
+  /* Handy row (v3.29): Undo and Edit last ball always in reach
+     directly under the keypad, Redo beside them for an
+     accidental undo. Edit last ball is the existing map/edit
+     sheet for the most recent ball. */
+  var hasBall = match.innings.some(function (inn) {
+    return inn.events.some(function (ev) { return ev && !ev.type; });
+  });
+  h += '<div class="handy-row">' +
     '<button type="button" class="plain-btn" data-act="undo" aria-haspopup="dialog" ' +
     'aria-label="Undo last ball or penalty award"' +
     (totalEvents > 0 ? "" : " disabled") + ">↩ Undo</button>" +
+    '<button type="button" class="plain-btn" data-act="open-shot-last" aria-haspopup="dialog" ' +
+    'aria-label="Edit last ball — map where it went, wagon wheel and pitch map"' +
+    (hasBall ? "" : " disabled") + ">✏️ Edit last ball</button>" +
     redoBtnHtml("plain-btn") + "</div>";
   h += "</section>";
   return h;
@@ -28983,9 +29023,15 @@ function matchHtml() {
   }
   h += "</div></div>";
 
-  /* Footer area below the fold: match meta plus small text
-     buttons. The live URL itself only appears in the share
-     sheet (tap the ● Live indicator up top). */
+  /* Below the keypad (v3.29): match meta, then ONE Match
+     options button. Share live, transfer, overs/DLS, players,
+     end innings/match, hand back, history, toggles and admin
+     all live grouped in that sheet (matchOptionsSheetHtml) with
+     their old visibility guards — the scoring screen itself is
+     batsmen, bowler, this over and the keypad, with Undo and
+     Edit last ball in the pad's handy row. The live URL itself
+     only appears in the share sheet (tap the ● Live
+     indicator up top). */
   h += '<div class="head-extra">' +
     '<p class="small dim" style="margin:4px 0 0">' +
     esc(teamName(state, "A")) + " " + teamPlayerCount(state, "A") +
@@ -29003,94 +29049,20 @@ function matchHtml() {
     (d.dls.active ? " · DLS on" : "") +
     (state.toss ? " · " + esc(teamName(state, state.toss.winnerTeam)) +
       " won the toss and chose to " + state.toss.decision : "") +
-    scorerIdPinHtml(state) + "</p>" +
-    '<div class="small-actions">' +
-    (!locked && !archiveFinished && state.phase !== "finished"
-      ? transferBtnHtml() : "") +
-    (locked || (state.phase === "finished" &&
-        !isAdminUnlocked()) ? "" :
-      '<button type="button" class="text-btn" data-act="open-settings">🌧️ Overs / DLS settings</button>') +
-    '<button type="button" class="text-btn" data-act="open-share">📡 Share live</button>' +
-    '<button type="button" class="text-btn" data-act="open-history">\u{1F558} Scoring history' +
-    (redoCount(state) > 0
-      ? " (\u21AA " + redoCount(state) + " to redo)" : "") + "</button>" +
-    '<button type="button" class="text-btn" data-act="open-players">👥 Fun Cricket players</button>' +
-    '<button type="button" class="text-btn share-scorer-btn" data-act="share-scorer">' +
-    brandMarkHtml() + "<span>Share scorer app</span></button>" +
-    (hapticsSupported
-      ? '<button type="button" class="text-btn" data-act="toggle-haptics" ' +
-        'aria-pressed="' + (ui.hapticsOn !== false) + '">' +
-        (ui.hapticsOn !== false ? "📳 Haptics on" : "📳 Haptics off") +
-        "</button>"
-      : '<span class="small dim" style="align-self:center">📳 Haptics not ' +
-        "supported on this device — iPhone Safari has no vibration API</span>") +
-    (locked ? "" :
-      '<button type="button" class="text-btn" data-act="toggle-shot-prompt">' +
-      (ui.shotPrompt !== false ? "🎯 Shot prompts on" : "🎯 Shot prompts off") +
-      "</button>" +
-      (state.phase === "finished" && !isAdminUnlocked() ? "" :
-        '<button type="button" class="text-btn" data-act="open-shot-last">' +
-        "✏️ Map last ball</button>")) +
-    "</div></div>";
+    scorerIdPinHtml(state) + "</p></div>";
 
-  h += '<div class="controls-extra">';
-  if (!locked && state.phase !== "finished" && !archiveFinished) h += handbackHtml();
-  if (!locked && state.phase !== "finished" && !archiveFinished) {
-    h += '<button type="button" class="settings-btn" data-act="open-settings" ' +
-      'aria-label="Match settings — reduce overs for rain or low light, DLS revised target and par score">' +
-      "🌧️ Match settings — overs &amp; DLS…</button>" +
-      '<p class="small dim" style="text-align:center;margin:6px 0 0">Rain or low light? ' +
-      "Reduce overs mid-match and the DLS target / par score update at once.</p>";
-  }
-  if (!locked && !archiveFinished && state.phase !== "finished" &&
-      !d.tiePending) {
-    h += '<button type="button" class="declare-btn" data-act="open-join" ' +
-      'aria-label="Players — add a mid-game joiner or adjust player counts">' +
-      "👥 Players / add joiner…</button>" +
-      '<p class="small dim" style="text-align:center;margin:6px 0 0">' +
-      esc(teamSizesText(state)) +
-      " · wickets limit is batting players - 1 (" +
-      current.maxWickets + " this innings). Joiners can bat, " +
-      "bowl and field for either side.</p>";
-  }
-  if (!locked && !archiveFinished && state.phase === "live" &&
-      !current.complete && !d.tiePending) {
-    h += '<button type="button" class="declare-btn" data-act="open-declare" ' +
-      'aria-label="End innings — all out, overs done, declare, time up or players left">' +
-      "📣 End innings…</button>" +
-      '<p class="small dim" style="text-align:center;margin:6px 0 0">' +
-      "Close this innings now at " + current.runs + "/" +
-      current.wickets + " — all out, overs done, declare, " +
-      "time up or players left.</p>";
-  }
-  if (!locked && state.phase !== "finished" && !archiveFinished &&
-      !d.tiePending) {
-    h += '<button type="button" class="end-match-btn" data-act="open-end" ' +
-      'aria-label="End match early — bad weather, bad light, time up and other reasons">' +
-      "🏁 End match early / declare winner…</button>" +
-      '<p class="small dim" style="text-align:center;margin:6px 0 0">' +
-      "Abandoned or incomplete — declare a winner (scorer/admin) " +
-      "with a reason, or no result / draw. You can resume if " +
-      "it's a mistake.</p>";
-  }
+  h += '<div class="controls-extra">' +
+    '<button type="button" class="match-options-btn" ' +
+    'data-act="open-match-options" aria-haspopup="dialog" ' +
+    'aria-label="Match options — share live, transfer scoring, ' +
+    'overs and DLS settings, players, end innings, end match, ' +
+    'scoring history and admin">\u2699\uFE0F Match options</button>';
   h += '<div data-log-warning="' + esc(state.matchId || "") +
     '">' + actionLogWarningHtml(state.matchId) + "</div>";
   h += '<p class="small dim tnum" data-backup-status="' +
     esc(state.matchId || "") + '" role="status" ' +
     'style="text-align:center;margin:14px 0 0">' +
-    esc(backupStatusText(state.matchId)) + "</p>" +
-    '<div class="small-actions center" style="margin-top:6px">' +
-    '<button type="button" class="text-btn" ' +
-    'data-act="open-backup-restore" ' +
-    'data-id="' + esc(state.matchId || "") + '" ' +
-    'aria-haspopup="dialog" ' +
-    'aria-label="Restore this match from its ball-by-ball ' +
-    'backup \u2014 admin only">' +
-    "\u{1F6DF} Restore from backup (admin only)</button>" +
-    '<button type="button" class="text-btn" data-act="delete-match" ' +
-    'data-id="' + esc(state.matchId || "") + '" ' +
-    'aria-label="Delete this match \u2014 admin only">' +
-    "\u{1F5D1} Delete match (admin only)</button></div>";
+    esc(backupStatusText(state.matchId)) + "</p>";
   h += appVersionFooterHtml() + '</div>' +
     '<aside class="pane pane-side" aria-label="Scorecard and player stats">' +
     scorecardHtml(d) + playerStatsHtml(d) + analysisHtml(d) +
@@ -30731,8 +30703,128 @@ function historySheetHtml() {
   return sheetShell("Scoring history", h, "", true);
 }
 
+/* Match options sheet (v3.29): everything that used to pile up
+   below the keypad, grouped — Share & transfer / Match /
+   Scoring tools / Players / Admin. Every item keeps its exact
+   old data-act and visibility guard, so no flow changes; the
+   sheet simply replaces the button it was tapped from (share,
+   settings, declare, join, end, history, shot map, backup,
+   delete each open their own sheet as before). */
+function matchOptionsSheetHtml() {
+  var state = match;
+  if (!state) return "";
+  var d = derivedNow();
+  var current = currentInn(d);
+  var locked = isLockedOut() || scorerLock.mode === "checking";
+  var archiveFinished = state.phase !== "finished" &&
+    !!finishedArchiveFor(state.matchId);
+  var canScore = !locked && !archiveFinished &&
+    state.phase !== "finished";
+  function item(act, label, desc, extra) {
+    return '<button type="button" class="opt-item' +
+      (extra && extra.cls ? " " + extra.cls : "") +
+      '" data-act="' + act + '"' +
+      (extra && extra.id
+        ? ' data-id="' + esc(extra.id) + '"' : "") +
+      (extra && extra.pressed != null
+        ? ' aria-pressed="' + extra.pressed + '"' : "") +
+      (extra && extra.label
+        ? ' aria-label="' + esc(extra.label) + '"' : "") +
+      '><span class="opt-main"><span class="opt-label">' + label +
+      '</span><span class="opt-desc">' + desc + "</span></span>" +
+      '<span class="opt-chev" aria-hidden="true">›</span></button>';
+  }
+  function group(title, items) {
+    return items
+      ? '<div class="opt-group"><h3>' + title + "</h3>" + items + "</div>"
+      : "";
+  }
+  var share = item("open-share", "📡 Share live",
+      "Live score link for everyone watching") +
+    (canScore
+      ? item("open-transfer", "Transfer scoring",
+          "Hand scoring to another phone — QR, link, or Match ID + PIN")
+      : "") +
+    item("share-scorer", "Share scorer app",
+      "Send the Fun Cricket scorer link to the group");
+  var matchItems = "";
+  if (!(locked || (state.phase === "finished" &&
+      !isAdminUnlocked()))) {
+    matchItems += item("open-settings", "🌧️ Overs / DLS settings",
+      "Rain or low light? Reduce overs mid-match and the DLS " +
+      "target / par score update at once");
+  }
+  if (canScore && !d.tiePending) {
+    matchItems += item("open-join", "👥 Players / add joiner",
+      esc(teamSizesText(state)) +
+      " · wickets limit is batting players - 1 (" +
+      (current ? current.maxWickets : "—") +
+      " this innings). Joiners can bat, bowl and field for either side");
+  }
+  if (canScore && state.phase === "live" && current &&
+      !current.complete && !d.tiePending) {
+    matchItems += item("open-declare", "📣 End innings",
+      "Close this innings now at " + current.runs + "/" +
+      current.wickets + " — all out, overs done, declare, " +
+      "time up or players left");
+  }
+  if (canScore && !d.tiePending) {
+    matchItems += item("open-end",
+      "🏁 End match early / declare winner",
+      "Abandoned or incomplete — declare a winner (scorer/admin) " +
+      "with a reason, or no result / draw. You can resume if " +
+      "it's a mistake");
+  }
+  if (canScore) {
+    /* Hand back keeps its inline confirmation, inside the sheet. */
+    matchItems += '<div class="opt-handback">' + handbackHtml() + "</div>";
+  }
+  var tools = "";
+  if (!locked && !(state.phase === "finished" &&
+      !isAdminUnlocked())) {
+    tools += item("open-shot-last", "✏️ Map / edit last ball",
+      "Wagon wheel and pitch map for the most recent ball");
+  }
+  tools += item("open-history", "\u{1F558} Scoring history" +
+      (redoCount(state) > 0
+        ? " (\u21AA " + redoCount(state) + " to redo)" : ""),
+      "Every ball, undo and change, newest first");
+  if (!locked) {
+    tools += item("toggle-shot-prompt",
+      ui.shotPrompt !== false
+        ? "🎯 Shot prompts on" : "🎯 Shot prompts off",
+      "Map each ball's shot right after scoring it",
+      { pressed: ui.shotPrompt !== false });
+  }
+  if (hapticsSupported) {
+    tools += item("toggle-haptics",
+      ui.hapticsOn !== false ? "📳 Haptics on" : "📳 Haptics off",
+      "Feel each ball, boundary, wicket and over",
+      { pressed: ui.hapticsOn !== false });
+  } else {
+    tools += '<p class="opt-note">📳 Haptics not supported on ' +
+      "this device — iPhone Safari has no vibration API</p>";
+  }
+  var players = item("open-players", "👥 Fun Cricket players",
+    "Registered players, career stats and the Points leaderboard");
+  var admin = item("open-backup-restore",
+      "\u{1F6DF} Restore from backup",
+      "Admin only — restore this match from its ball-by-ball backup",
+      { id: state.matchId || "" }) +
+    item("delete-match", "\u{1F5D1} Delete match",
+      "Admin only — delete this match everywhere",
+      { id: state.matchId || "", cls: "danger" });
+  return sheetShell("Match options",
+    group("Share & transfer", share) +
+    group("Match", matchItems) +
+    group("Scoring tools", tools) +
+    group("Players", players) +
+    group("Admin", admin), "", true);
+}
+
 function sheetHtml() {
   switch (ui.sheet.kind) {
+    case "matchOptions": return matchOptionsSheetHtml();
     case "wide": case "noball": case "bye": case "legbye":
       return extrasSheetHtml(ui.sheet.kind);
     case "custom": return customSheetHtml();
@@ -31812,7 +31904,7 @@ document.addEventListener("keydown", function (e) {
   if (e.key === "Escape" &&
       (ui.sheet.kind === "privacy" || ui.sheet.kind === "install" ||
        ui.sheet.kind === "points" || ui.sheet.kind === "menu" ||
-       ui.sheet.kind === "swap" ||
+       ui.sheet.kind === "swap" || ui.sheet.kind === "matchOptions" ||
        ui.sheet.kind === "backupRestore" ||
        ui.sheet.kind === "deleteMatch")) {
     ui.sheet = { kind: "none" }; render(); return;
@@ -33130,6 +33222,9 @@ document.addEventListener("click", function (e) {
     }
     case "redo": redo(false); break;
     case "redo-all": redo(true); break;
+    case "open-match-options":
+      ui.sheet = { kind: "matchOptions" };
+      haptic(HAPTIC.popup); render(); break;
     case "open-history":
       ui.sheet = { kind: "history" }; render(); break;
     case "sheet": {
@@ -33502,7 +33597,8 @@ document.addEventListener("click", function (e) {
       scorerLock.confirmHandback = true; render(); break;
     case "handback-cancel":
       scorerLock.confirmHandback = false; render(); break;
-    case "handback-confirm": handBackScoring(); break;
+    case "handback-confirm":
+      ui.sheet = { kind: "none" }; handBackScoring(); break;
     case "resume-scoring": resumeScoring(false); break;
     case "server-check-retry": retryServerGate(); break;
     case "version-refresh":
