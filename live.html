@@ -365,6 +365,38 @@
   .dls-sub.level{color:var(--accent);font-weight:750}
   .dls-note{margin-top:10px;color:var(--muted);font-size:13px;line-height:1.5}
   @media(max-width:420px){.dls-tiles{gap:7px}.dls-tile{padding:8px 5px}.dls-tile .dls-sub{font-size:11.5px}}
+  /* Tie pending / Super Over panel (v1.49): amber, so a tied match
+     and its decider read differently from the blue chase equation
+     and the teal DLS tile. Config (overs · wickets) sits in the
+     head; each Super Over innings gets a score line. */
+  .super-over,.flex-panel{
+    margin-top:12px;padding:13px 14px;border-radius:14px;
+    background:linear-gradient(160deg,rgba(217,119,6,.16),rgba(217,119,6,.06));
+    border:1px solid rgba(217,119,6,.55);
+  }
+  .so-head,.flex-head{font-weight:850;font-size:15px;color:#b45309;overflow-wrap:anywhere}
+  .so-head .so-config{color:var(--muted);font-weight:700}
+  .so-lines{margin-top:9px;display:grid;gap:6px}
+  .so-line{
+    display:flex;justify-content:space-between;align-items:baseline;gap:4px 14px;flex-wrap:wrap;
+    padding:7px 10px;border-radius:10px;background:var(--tile);
+    border:1px solid rgba(217,119,6,.3);font-size:14.5px;
+  }
+  .so-line .so-team{font-weight:750;min-width:0;overflow-wrap:anywhere}
+  .so-line .so-tag{color:var(--muted);font-size:12.5px;font-weight:650}
+  .so-line .so-score{font-weight:850;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .so-line .so-score span{color:var(--muted);font-weight:600;font-size:13px}
+  .so-note,.flex-note{margin-top:10px;color:var(--muted);font-size:13.5px;line-height:1.5}
+  .so-note b,.flex-note b{color:var(--ink)}
+  .flex-panel .flex-note{margin-top:6px}
+  .result-sub{margin-top:5px;font-size:14px;font-weight:650;color:var(--muted);line-height:1.45}
+  .innings-end-note{
+    margin:0 2px 10px;padding:9px 12px;border-radius:12px;font-size:13.5px;line-height:1.45;
+    background:rgba(217,119,6,.12);border:1px solid rgba(217,119,6,.45);color:var(--ink);
+  }
+  .innings-end-note b{color:#b45309}
+  .pill.tie{border-color:rgba(217,119,6,.6);color:#b45309;font-weight:700}
+  .pill.tie .dot{background:#d97706}
   .result-banner{
     margin-top:16px;padding:16px;border-radius:16px;text-align:center;
     background:linear-gradient(160deg,rgba(11,99,229,.22),rgba(11,99,229,.1));
@@ -1653,6 +1685,10 @@
     .hero-ticker{background:linear-gradient(90deg,#081c3d,#0d2f66 50%,#081c3d)}
     .freehit{background:#c81e1e;color:#ffffff}
     .dls-head,.dls-tile .dls-k{color:#4cc3e6}
+    .so-head,.flex-head{color:#fbbf24}
+    .innings-end-note b{color:#fbbf24}
+    .pill.tie{color:#fbbf24;border-color:rgba(251,191,36,.55)}
+    .pill.tie .dot{background:#fbbf24}
     .dls-sub.ahead{color:#6db0ff}
     .dls-sub.behind{color:#ff8a7a}
     /* Ball pills: four keeps a deep fill (white numeral), six
@@ -1867,7 +1903,7 @@
   var SHEET_ID = IS_PPE ? PPE_SHEET_ID : LIVE_SHEET_ID;
   /* App version — bump both on every release; shown in the footer
      so viewers can tell at a glance which build they are looking at. */
-  var APP_VERSION = "v1.48";
+  var APP_VERSION = "v1.49";
   var APP_VERSION_DATE = "Dec 31, 2026";
   var BASE_TITLE = (IS_PPE ? "🧪 TEST/PPE · " : "") +
     "🏏 Check out live scoring · Cricket Live Scoreboard";
@@ -3858,7 +3894,181 @@
     }
     return "";
   }
+  /* ---------- flexible fun-cricket match (v1.49) ----------
+     The scorer can vary players per side (unequal teams), end an
+     innings manually with a reason, declare a winner with a
+     reason, and choose whether a cut-short match is decided
+     as-is (original target stands) or by DLS. All read tolerantly
+     from whatever fields the scorer publishes; nothing shows
+     when the fields are absent, so a normal match is unchanged. */
+  function playersForTeam(match, teamKey, inn) {
+    match = obj(match);
+    var countOf = function (v) {
+      if (Array.isArray(v)) return v.length > 1 ? v.length : null;
+      var n = Number(v);
+      return isFinite(n) && n > 1 ? n : null;
+    };
+    if (inn) {
+      var innCount = pickNum([inn],
+        ["playerCount", "playersCount", "teamSize", "squadSize",
+         "battingPlayerCount", "playersPerTeam"]);
+      if (innCount != null && innCount > 1) return innCount;
+    }
+    var flat = teamKey === "B"
+      ? ["playersPerTeamB", "teamBPlayerCount", "teamBPlayers",
+         "playersB", "playersPerSideB"]
+      : ["playersPerTeamA", "teamAPlayerCount", "teamAPlayers",
+         "playersA", "playersPerSideA"];
+    for (var i = 0; i < flat.length; i++) {
+      var c = countOf(match[flat[i]]);
+      if (c != null) return c;
+    }
+    var ppt = match.playersPerTeam != null ? match.playersPerTeam
+      : (match.playersPerSide != null ? match.playersPerSide
+        : match.teamSize);
+    if (Array.isArray(ppt)) {
+      return countOf(ppt[teamKey === "B" ? 1 : 0]);
+    }
+    if (ppt && typeof ppt === "object") {
+      var keys = teamKey === "B"
+        ? ["B", "b", "teamB", "second"] : ["A", "a", "teamA", "first"];
+      for (var j = 0; j < keys.length; j++) {
+        var oc = countOf(ppt[keys[j]]);
+        if (oc != null) return oc;
+      }
+      return null;
+    }
+    return countOf(ppt);
+  }
+  function maxWicketsFor(match, teamKey, inn) {
+    var p = playersForTeam(match, teamKey, inn);
+    return p != null && p > 1 ? p - 1 : 10;
+  }
+  function playersFormatText(match) {
+    var a = playersForTeam(match, "A"), b = playersForTeam(match, "B");
+    if (a != null && b != null) {
+      return a === b ? a + " players a side"
+        : teamName(match, "A") + " " + a + " · " +
+          teamName(match, "B") + " " + b + " players";
+    }
+    var only = a != null ? a : b;
+    return only != null ? only + " players a side" : "";
+  }
+  /* Result basis choice: "as-is" (original target/scores stand,
+     no DLS) vs "dls" (revised target/par). Null when the scorer
+     published no choice — the existing DLS evidence rules then
+     decide, exactly as before. */
+  function dlsChoice(d, match) {
+    var objs = [obj(d.dls), obj(match.dls), obj(d.duckworthLewis),
+      obj(match.duckworthLewis)];
+    var sources = objs.concat([d, match]);
+    var asIsFlag = sources.some(function (o) {
+      return o.resultAsIs === true || o.asIs === true ||
+        o.dlsIgnored === true || o.ignoreDls === true ||
+        o.useDls === false;
+    });
+    if (asIsFlag) return "as-is";
+    var raw = pickStr(sources,
+      ["choice", "mode", "decision", "resultMode", "resultBasis",
+       "dlsChoice", "dlsMode", "targetMode", "methodChoice",
+       "basis"]).toLowerCase();
+    if (!raw) return null;
+    if (/as[-_ ]?is|original|no[-_ ]?dls|without[-_ ]?dls|ignore|unchanged|keep[-_ ]?target|scores?[-_ ]?stand/.test(raw)) {
+      return "as-is";
+    }
+    if (/dls|duckworth|revised/.test(raw)) return "dls";
+    return null;
+  }
+  /* Evidence overs were cut, for the as-is explanation panel:
+     scheduled vs the chase allocation, or a recorded interruption. */
+  function oversCutInfo(d, match, innings) {
+    var objs = [obj(d.dls), obj(match.dls)];
+    var scheduled = pickNum(objs.concat([d, match]),
+      ["scheduledOvers", "originalOvers", "oversBeforeReduction",
+       "oversBefore", "fromOvers"]) ||
+      (num(match.oversPerInnings) > 0 ? num(match.oversPerInnings) : null);
+    var inningsOvers = Array.isArray(match.inningsOvers)
+      ? match.inningsOvers
+      : (Array.isArray(d.inningsOvers) ? d.inningsOvers : null);
+    var chaseAlloc = inningsOvers &&
+        isFinite(Number(inningsOvers[1])) && Number(inningsOvers[1]) > 0
+      ? Number(inningsOvers[1])
+      : pickNum(objs.concat([d, match, innings[1] || {}]),
+          ["revisedOvers", "oversAfterReduction", "oversAfter",
+           "toOvers", "newOvers", "reducedOvers", "chaseOvers",
+           "allocatedOvers"]);
+    var interrupted = objs.concat([d, match]).some(function (o) {
+      return (Array.isArray(o.interruptions) && o.interruptions.length > 0) ||
+        (Array.isArray(o.dlsInterruptions) &&
+          o.dlsInterruptions.length > 0);
+    });
+    if (scheduled != null && chaseAlloc != null &&
+        chaseAlloc < scheduled - 0.001) {
+      return { from: scheduled, to: chaseAlloc };
+    }
+    if (interrupted) return { from: scheduled, to: chaseAlloc };
+    return null;
+  }
+  function inningsEndInfo(inn, d, match, isCurrent) {
+    inn = obj(inn);
+    var reason = pickStr([inn],
+      ["endReason", "endedReason", "closeReason", "closedReason",
+       "inningsEndReason", "manualEndReason", "reasonEnded",
+       "endNote", "manualReason"]);
+    if (!reason && isCurrent) {
+      reason = pickStr([obj(d), obj(match)],
+        ["inningsEndReason", "manualInningsEndReason",
+         "inningsEndedReason"]);
+    }
+    var endTag = String(inn.endType || inn.endedHow || inn.endHow ||
+      inn.closureType || "").toLowerCase();
+    var manual = inn.endedManually === true || inn.manualEnd === true ||
+      inn.manuallyEnded === true || inn.endedByScorer === true ||
+      /manual|scorer|agreement|early/.test(endTag);
+    var declaredInn = inn.declared === true || /declar/.test(endTag);
+    if (!manual && !declaredInn && !reason) return null;
+    return {
+      reason: reason,
+      label: declaredInn ? "Innings declared"
+        : manual ? "Innings ended manually" : "Innings ended"
+    };
+  }
+  function declaredWinnerInfo(d, match) {
+    var objs = [obj(d.declared), obj(match.declared),
+      obj(d.declaration), obj(match.declaration)];
+    var sources = objs.concat([d, match]);
+    var winnerRaw = pickStr(sources,
+      ["declaredWinner", "declaredWinnerTeam", "winnerDeclaredTeam"]);
+    var statusText = [d.status, match.status, d.phase, match.phase,
+      d.resultType, match.resultType].concat(objs.map(function (o) {
+        return o.status || o.state;
+      })).map(function (s) { return String(s || "").toLowerCase(); })
+      .join(" ");
+    var declaredFlag = sources.some(function (o) {
+      return o.matchDeclared === true || o.declaredResult === true ||
+        o.winnerDeclared === true || o.declaredWinnerDeclared === true;
+    }) || /declared/.test(statusText) ||
+      d.declared === true || match.declared === true ||
+      objs.some(function (o) { return Object.keys(o).length > 0; });
+    if (!winnerRaw && declaredFlag) {
+      winnerRaw = pickStr(sources, ["winnerTeam", "winner", "team"]);
+    }
+    if (!winnerRaw) return null;
+    if (!declaredFlag && !pickStr(sources,
+        ["declaredWinner", "declaredWinnerTeam"])) return null;
+    var reason = pickStr(sources,
+      ["declaredReason", "declarationReason", "declaredWinnerReason",
+       "winnerReason", "resultReason"]) || pickStr(objs, ["reason"]);
+    return {
+      winner: (winnerRaw === "A" || winnerRaw === "B")
+        ? teamName(match, winnerRaw) : winnerRaw,
+      reason: reason
+    };
+  }
   function dlsInfo(d, match, innings) {
+    /* Result as-is chosen: no DLS revised target/par, whatever
+       else was published — the original target stands. */
+    if (dlsChoice(d, match) === "as-is") return null;
     var first = innings[0] || {};
     var second = innings[1] || null;
     var dlsObjs = [obj(d.dls), obj(match.dls), obj(d.duckworthLewis),
@@ -3983,7 +4193,7 @@
     var baseOvers = originalOvers != null ? originalOvers
       : Math.max(alloc || 0, Math.ceil(firstFaced));
     var R1 = baseOvers > 0 ? dlsResource(baseOvers, 0) : 0;
-    var maxWkts = num(match.playersPerTeam) > 1 ? num(match.playersPerTeam) - 1 : 10;
+    var maxWkts = maxWicketsFor(match, first.battingTeam, first);
     if (R1 > 0 && firstFaced > 0 && firstFaced < baseOvers - 0.001 &&
         num(first.wickets) < maxWkts && !first.declared &&
         (applied || explicitTarget != null)) {
@@ -4090,6 +4300,357 @@
         '<span class="dls-sub">' + esc(oversSub) + "</span></div>" +
       "</div>" +
       '<div class="dls-note">' + esc(note) + "</div></section>";
+  }
+
+  /* ---------- tied match / Super Over (v1.49) ----------
+     A tied match no longer just ends: the scorer holds it as
+     tie-pending while the teams decide — end it as a tie, or play
+     a Super Over with configurable overs and wickets — then scores
+     the Super Over as further innings (3rd, 4th, …) appended after
+     the main match. This reads that state tolerantly, the same way
+     dlsInfo reads DLS: an explicit superOver block / tiePending
+     flag / status string when the scorer publishes one, innings
+     flagged or numbered past the main pair, and — so an older
+     scorer still reads correctly — a chase that has plainly ended
+     level (overs used up or all out, scores equal, match not
+     finished) as tie-pending. The Super Over target is the first
+     Super Over innings + 1 unless the scorer publishes its own;
+     overs/wickets come from the published config and are never
+     assumed (no config, no balls-left/RRR invented). */
+  function isSuperOverInnings(inn, idx) {
+    inn = obj(inn);
+    if (inn.superOver === true || inn.isSuperOver === true ||
+        inn.tieBreak === true || inn.tieBreaker === true) return true;
+    var tag = String(inn.kind || inn.type || inn.phase || inn.label ||
+      inn.stage || "").toLowerCase();
+    if (/super[-_ ]?over|tie[-_ ]?break/.test(tag)) return true;
+    return idx >= 2 || num(inn.number) >= 3;
+  }
+  function superOverInfo(d, match, innings, curIdx) {
+    /* A declared winner ends the match too — no tie decision is
+       pending once the scorer has declared one. */
+    var finished = d.status === "finished" ||
+      !!declaredWinnerInfo(d, match);
+    var objs = [obj(d.superOver), obj(match.superOver),
+      obj(d.super_over), obj(match.super_over),
+      obj(d.tieBreak), obj(match.tieBreak),
+      obj(d.tieBreaker), obj(match.tieBreaker)];
+    /* Config may sit one level down (superOver.config). */
+    var cfgObjs = objs.concat(objs.map(function (o) { return obj(o.config); }));
+    var statusText = [d.status, match.status, d.phase, match.phase,
+      d.state, match.state].concat(objs.map(function (o) {
+        return o.status || o.state || o.phase;
+      })).map(function (s) { return String(s || "").toLowerCase(); })
+      .join(" ");
+    var flag = function (fields) {
+      return objs.concat([d, match]).some(function (o) {
+        return fields.some(function (f) { return o[f] === true; });
+      });
+    };
+    var explicitTiePending = flag(["tiePending", "tiedPending",
+        "awaitingDecision", "decisionPending", "pendingDecision"]) ||
+      /tie[-_ ]?pending|tied[-_ ]?pending|awaiting[-_ ]?(decision|super)|decision[-_ ]?pending/
+        .test(statusText) ||
+      (!finished && /(^|\s)(tied|tie)(\s|$)/.test(statusText));
+    var explicitSuperOver = flag(["superOverActive", "superOverStarted",
+        "superOverInProgress"]) ||
+      objs.some(function (o) {
+        return o.active === true || o.started === true ||
+          o.inProgress === true;
+      }) || /super[-_ ]?over/.test(statusText) ||
+      d.superOver === true || match.superOver === true;
+
+    var soIdx = [];
+    innings.forEach(function (inn, i) {
+      if (isSuperOverInnings(inn, i)) soIdx.push(i);
+    });
+    /* A scorer may instead nest the decider innings inside the
+       superOver block rather than appending them to the match
+       innings — read those too, for the panel at least. */
+    var soObjInnings = [];
+    objs.forEach(function (o) {
+      arr(o.innings).forEach(function (x) { soObjInnings.push(obj(x)); });
+    });
+    var cur = innings[curIdx] || {};
+    var curIsSO = soIdx.indexOf(curIdx) >= 0;
+
+    /* Config: published overs/wickets for the decider. */
+    var overs = pickNum(cfgObjs,
+      ["overs", "oversPerInnings", "oversPerSide", "maxOvers",
+       "oversEach", "inningsOvers"]);
+    if (overs == null) {
+      overs = pickNum([d, match],
+        ["superOverOvers", "super_over_overs", "tieBreakOvers"]);
+    }
+    if (overs == null && soIdx.length) {
+      var inningsOvers = Array.isArray(match.inningsOvers)
+        ? match.inningsOvers
+        : (Array.isArray(d.inningsOvers) ? d.inningsOvers : null);
+      var cfgAt = inningsOvers && isFinite(Number(inningsOvers[soIdx[0]]))
+        ? Number(inningsOvers[soIdx[0]]) : null;
+      if (cfgAt != null && cfgAt > 0) overs = cfgAt;
+    }
+    if (overs == null && curIsSO) {
+      overs = pickNum([cur],
+        ["allocatedOvers", "oversAllocated", "maxOvers", "oversLimit",
+         "allocation"]);
+    }
+    if (!(overs > 0)) overs = null;
+    var wickets = pickNum(cfgObjs,
+      ["wickets", "maxWickets", "wicketsPerInnings", "wicketsPerSide",
+       "wicketsAllowed", "maxWicketsPerInnings"]);
+    if (wickets == null) {
+      wickets = pickNum([d, match],
+        ["superOverWickets", "super_over_wickets", "tieBreakWickets"]);
+    }
+    if (wickets == null && curIsSO) {
+      wickets = pickNum([cur],
+        ["allocatedWickets", "maxWickets", "wicketsLimit",
+         "wicketsAllowed"]);
+    }
+    if (!(wickets > 0)) wickets = null;
+
+    /* Innings come in pairs: main match (0,1), Super Over (2,3),
+       a second Super Over (4,5) if that is tied too. The chase of
+       a pair is its second innings. */
+    var pairOf = function (idx) { return Math.floor(idx / 2); };
+    var isChaseIdx = function (idx) { return idx % 2 === 1; };
+    /* Variable players: all-out depends on the batting side. */
+    var inningsEnded = function (inn, idx) {
+      if (!inn) return false;
+      if (inn.complete === true || inn.completed === true ||
+          inn.finished === true || inn.ended === true ||
+          inn.closed === true || inn.allOut === true ||
+          inn.endedManually === true || inn.manualEnd === true ||
+          inn.manuallyEnded === true || inn.declared === true ||
+          !!pickStr([inn], ["endReason", "endedReason",
+            "inningsEndReason", "manualEndReason"])) return true;
+      var alloc = idx >= 2 ? overs
+        : (Array.isArray(match.inningsOvers) &&
+            isFinite(Number(match.inningsOvers[idx]))
+            ? Number(match.inningsOvers[idx])
+            : (num(match.oversPerInnings) > 0
+                ? num(match.oversPerInnings) : null));
+      if (alloc != null && num(inn.balls) >= alloc * 6) return true;
+      var maxWk = idx >= 2 && wickets != null ? wickets
+        : maxWicketsFor(match, inn.battingTeam, inn);
+      return num(inn.wickets) >= maxWk;
+    };
+    /* Latest complete pair, and whether it finished level. A DLS
+       chase ties at revisedTarget − 1, not at the first total. */
+    var lastPair = innings.length >= 2
+      ? pairOf(Math.min(innings.length - 1, curIdx)) : -1;
+    var pairFirst = lastPair >= 0 ? innings[lastPair * 2] : null;
+    var pairChase = lastPair >= 0 ? innings[lastPair * 2 + 1] : null;
+    var dlsTieScore = null;
+    if (lastPair === 0) {
+      var dls = dlsInfo(d, match, innings);
+      if (dls && dls.revisedTarget != null) {
+        dlsTieScore = dls.revisedTarget - 1;
+      }
+    }
+    var pairLevel = !!(pairFirst && pairChase &&
+      num(pairChase.runs) === (dlsTieScore != null
+        ? dlsTieScore : num(pairFirst.runs)));
+    var pairComplete = !!(pairChase &&
+      inningsEnded(pairChase, lastPair * 2 + 1));
+    var resultText = String(d.result || "");
+    var resultSaysTie = /\b(tied|tie)\b/i.test(resultText) &&
+      !/super[-_ ]?over/i.test(resultText);
+
+    /* Super Over under way = current innings is a decider innings
+       whose pair has not finished level (that is tie-pending
+       again, awaiting another decision). */
+    var soInProgress = curIsSO && !(pairLevel && pairComplete &&
+      pairOf(curIdx) === lastPair && isChaseIdx(curIdx));
+    /* An explicitly started Super Over with no decider innings
+       published yet is a decision made, not one pending; nested
+       decider innings likewise, unless they too finished level. */
+    var soChosen = explicitSuperOver && soIdx.length === 0 &&
+      soObjInnings.length === 0;
+    var soObjLevelDone = soObjInnings.length >= 2 &&
+      num(soObjInnings[1].runs) === num(soObjInnings[0].runs) &&
+      inningsEnded(soObjInnings[1], 3);
+    var tiePending = !finished && !soInProgress && !soChosen &&
+      !(soObjInnings.length > 0 && !soObjLevelDone) &&
+      (explicitTiePending ||
+        (pairLevel && pairComplete && curIdx >= lastPair * 2 + 1) ||
+        (resultSaysTie && pairLevel) || soObjLevelDone);
+    var active = curIsSO || soIdx.length > 0 || explicitSuperOver ||
+      soObjInnings.length > 0;
+    var finalTie = finished && !active &&
+      !declaredWinnerInfo(d, match) &&
+      (resultSaysTie || (pairLevel && pairComplete));
+    if (!active && !tiePending && !finalTie) return null;
+
+    var round = curIsSO ? pairOf(curIdx)
+      : (soIdx.length ? pairOf(soIdx[0]) : 1);
+    var label = pickStr(objs, ["label", "name", "title"]) ||
+      ("Super Over" + (round > 1 ? " " + round : ""));
+    var isChase = curIsSO && isChaseIdx(curIdx);
+    var target = pickNum(cfgObjs,
+      ["target", "chaseTarget", "targetRuns", "runsToWin"]);
+    if (target == null) {
+      target = pickNum([d, match], ["superOverTarget", "tieBreakTarget"]);
+    }
+    if (target == null && isChase && innings[curIdx - 1]) {
+      target = num(innings[curIdx - 1].runs) + 1;
+    }
+    if (target == null && soObjInnings.length >= 2) {
+      target = num(soObjInnings[0].runs) + 1;
+    }
+    if (!(target > 0)) target = null;
+
+    /* Derived result, only as a fallback when the scorer finished
+       the match without publishing one. */
+    var derivedResult = "";
+    if (finished && soIdx.length >= 2) {
+      var soFirst = innings[soIdx[soIdx.length - 2]];
+      var soChase = innings[soIdx[soIdx.length - 1]];
+      if (num(soChase.runs) > num(soFirst.runs)) {
+        var wkLeft = wickets != null
+          ? Math.max(0, wickets - num(soChase.wickets)) : null;
+        derivedResult = teamName(match, soChase.battingTeam) +
+          " won the " + label +
+          (wkLeft != null && wkLeft > 0
+            ? " by " + wkLeft + (wkLeft === 1 ? " wicket" : " wickets")
+            : "");
+      } else if (num(soFirst.runs) > num(soChase.runs)) {
+        var margin = num(soFirst.runs) - num(soChase.runs);
+        derivedResult = teamName(match, soFirst.battingTeam) +
+          " won the " + label + " by " + margin +
+          (margin === 1 ? " run" : " runs");
+      } else {
+        derivedResult = label + " tied — match tied";
+      }
+    } else if (finalTie) {
+      derivedResult = "Match tied";
+    }
+
+    return {
+      label: label, round: round, overs: overs, wickets: wickets,
+      target: target, curIsSO: curIsSO, isChase: isChase,
+      tiePending: tiePending, finalTie: finalTie, active: active,
+      soIdx: soIdx, soObjInnings: soObjInnings,
+      pairFirst: pairFirst, pairChase: pairChase,
+      lastPair: lastPair,
+      pairLevel: pairLevel, derivedResult: derivedResult,
+      configText: [
+        overs != null ? overs + (overs === 1 ? " over" : " overs") : "",
+        wickets != null
+          ? wickets + (wickets === 1 ? " wicket" : " wickets") : ""
+      ].filter(Boolean).join(" · ")
+    };
+  }
+  function superOverPanel(so, d, match, innings, curIdx, finished) {
+    if (!so) return "";
+    /* A plain tied finish already has the result banner; the panel
+       only repeats it when no result was published. */
+    if (so.finalTie && d.result) return "";
+    var scoreLine = function (inn, tag) {
+      return '<div class="so-line"><span class="so-team">' +
+        esc(teamName(match, inn.battingTeam)) +
+        (tag ? ' <span class="so-tag">· ' + esc(tag) + "</span>" : "") +
+        '</span><span class="so-score">' + num(inn.runs) + "/" +
+        num(inn.wickets) + " <span>(" + esc(oversText(inn)) +
+        " ov)</span></span></div>";
+    };
+    var head, note = "", lines = "";
+    if (so.tiePending) {
+      head = so.lastPair >= 1
+        ? "🤝 " + esc(so.label) + " tied — decision pending"
+        : "🤝 Match tied — decision pending";
+      if (so.pairFirst && so.pairChase) {
+        lines = '<div class="so-lines">' +
+          scoreLine(so.pairFirst, so.pairFirst === innings[0] ? "" : so.label) +
+          scoreLine(so.pairChase, so.pairChase === innings[1] ? "" : so.label) +
+          "</div>";
+      }
+      note = "Scores finished level. Waiting for the scorer to " +
+        "<b>end the match as a tie</b> or start " +
+        (so.lastPair >= 1 ? "another " : "a ") + "<b>Super Over</b>" +
+        (so.configText ? " (" + esc(so.configText) + ")" : "") + ".";
+    } else if (so.finalTie) {
+      head = "🤝 Match tied";
+      note = "The match ended as a tie — no Super Over was played.";
+    } else {
+      head = "⚡ " + esc(so.label) +
+        (so.configText
+          ? ' <span class="so-config">· ' + esc(so.configText) + "</span>"
+          : "");
+      if (so.soIdx.length) {
+        lines = '<div class="so-lines">' + so.soIdx.map(function (i) {
+          var tag = i === curIdx && !finished
+            ? (i % 2 === 1 ? "chasing" : "batting first")
+            : (i % 2 === 1 ? "chase" : "batted first");
+          return scoreLine(innings[i], tag);
+        }).join("") + "</div>";
+      } else if (so.soObjInnings && so.soObjInnings.length) {
+        lines = '<div class="so-lines">' +
+          so.soObjInnings.map(function (inn, i) {
+            return scoreLine(inn, i % 2 === 1
+              ? (finished ? "chase" : "chasing")
+              : (finished ? "batted first" : "batting first"));
+          }).join("") + "</div>";
+      }
+      if (finished) {
+        note = so.derivedResult && !d.result
+          ? esc(so.derivedResult) + "."
+          : "The main match finished level; the " + esc(so.label) +
+            " decided it.";
+      } else if (so.curIsSO && so.isChase && so.target != null) {
+        note = "Target <b>" + so.target + "</b> for <b>" +
+          esc(teamName(match, innings[curIdx].battingTeam)) +
+          "</b> to win the " + esc(so.label) + " and the match.";
+      } else if (so.curIsSO) {
+        note = "<b>" + esc(teamName(match, innings[curIdx].battingTeam)) +
+          "</b> batting first in the " + esc(so.label) +
+          " — the other side chases whatever they set.";
+      } else if (so.soObjInnings && so.soObjInnings.length >= 2 &&
+          so.target != null) {
+        /* Nested decider innings: the chase equation is computed
+           here from the nested chase and the configured overs,
+           exactly as the hero equation does for appended innings. */
+        var chaseInn = so.soObjInnings[1];
+        var runsNeeded = Math.max(0, so.target - num(chaseInn.runs));
+        var ballsLeft = so.overs != null
+          ? Math.max(0, Math.round(so.overs * 6 - num(chaseInn.balls)))
+          : null;
+        var chaseTeam = "<b>" +
+          esc(teamName(match, chaseInn.battingTeam)) + "</b>";
+        if (runsNeeded === 0) {
+          note = chaseTeam + " have reached the " + esc(so.label) +
+            " target of <b>" + so.target + "</b>.";
+        } else if (ballsLeft === null) {
+          note = chaseTeam + " need <b>" + runsNeeded +
+            (runsNeeded === 1 ? " run" : " runs") + "</b> to win the " +
+            esc(so.label) + " · target <b>" + so.target + "</b>.";
+        } else if (ballsLeft === 0) {
+          note = chaseTeam + " need <b>" + runsNeeded +
+            (runsNeeded === 1 ? " run" : " runs") +
+            "</b> · no balls left · " + esc(so.label) +
+            " target <b>" + so.target + "</b>.";
+        } else {
+          note = chaseTeam + " need <b>" + runsNeeded +
+            (runsNeeded === 1 ? " run" : " runs") + "</b> in <b>" +
+            ballsLeft + (ballsLeft === 1 ? " ball" : " balls") +
+            "</b> · RRR <b>" + fmt2(runsNeeded / (ballsLeft / 6)) +
+            "</b> · " + esc(so.label) + " target <b>" + so.target +
+            "</b>" + (so.wickets != null
+              ? " · " + Math.max(0, so.wickets - num(chaseInn.wickets)) +
+                " wkts in hand" : "") + ".";
+        }
+      } else {
+        note = "The main match finished level — a <b>" + esc(so.label) +
+          "</b> will decide it.";
+      }
+    }
+    return '<section class="super-over" aria-label="' +
+      (so.tiePending ? "Match tied, decision pending"
+        : esc(so.label) + (so.configText ? ", " + esc(so.configText) : "")) +
+      '"><div class="so-head">' + head + "</div>" + lines +
+      (note ? '<div class="so-note">' + note + "</div>" : "") +
+      "</section>";
   }
 
   /* ---------- render pieces ---------- */
@@ -4571,12 +5132,29 @@
   }
 
   function inningsBlock(match, inn, d, players) {
+    /* Super Over innings (3rd, 4th, …) are labelled as the decider,
+       not "innings 3" — batting first vs the chase. */
+    var innIdx = arr(d && d.innings).indexOf(inn);
+    var soTitle = isSuperOverInnings(inn, innIdx >= 0 ? innIdx : num(inn.number) - 1)
+      ? " · Super Over" +
+        (num(inn.number) > 4 ? " " + Math.floor((num(inn.number) - 1) / 2) : "") +
+        ((innIdx >= 0 ? innIdx : num(inn.number) - 1) % 2 === 1
+          ? " chase" : " innings")
+      : null;
     var title = esc(teamName(match, inn.battingTeam)) +
-      " innings" + (num(inn.number) > 1 ? " " + num(inn.number) : "");
+      (soTitle || (" innings" + (num(inn.number) > 1 ? " " + num(inn.number) : "")));
+    var endInfo = inningsEndInfo(inn, d || {}, match,
+      innIdx >= 0 && innIdx === num((d || {}).currentInnings, 1) - 1);
+    var endNote = endInfo
+      ? '<div class="innings-end-note">⏹ <b>' + esc(endInfo.label) +
+        "</b>" + (endInfo.reason ? " — " + esc(endInfo.reason) : "") +
+        "</div>"
+      : "";
     return '<section class="innings-block">' +
       '<div class="innings-head"><h2>' + title + "</h2>" +
       '<div class="total">' + num(inn.runs) + "/" + num(inn.wickets) +
       " <span>(" + esc(oversText(inn)) + " ov)</span></div></div>" +
+      endNote +
       '<div class="tables">' +
       battingTable(inn, yetToBatNames(d || {}, inn, players || [])) +
       bowlingTable(inn) + "</div></section>";
@@ -4585,7 +5163,11 @@
   /* ---------- live commentary ---------- */
   var COMM_KIND_LABEL = {
     four: "Four", six: "Six", wicket: "Wicket", milestone: "Milestone",
-    dls: "DLS", ai: "✨ AI commentary"
+    dls: "DLS", ai: "✨ AI commentary", result: "Result",
+    tie: "Match tied", tied: "Match tied", declared: "Declared",
+    "innings-end": "Innings ended", manual: "Innings ended",
+    "super-over": "Super Over", superOver: "Super Over",
+    superover: "Super Over"
   };
   function isAiLine(c) {
     return !!(c.ai === true || c.isAI === true || c.kind === "ai" ||
@@ -4805,7 +5387,9 @@
       var ai = isAiLine(c);
       var kind = ai ? "ai"
         : (["ball", "four", "six", "wicket", "milestone", "over",
-            "innings", "result", "dls"].indexOf(c.kind) >= 0
+            "innings", "result", "dls", "tie", "tied",
+            "super-over", "superOver", "superover", "declared",
+            "innings-end", "manual"].indexOf(c.kind) >= 0
           ? c.kind : "ball");
       freshSpeechLines.push({ c: c, kind: kind });
     });
@@ -4824,7 +5408,9 @@
     var rows = visible.map(function (c, idx) {
       var ai = isAiLine(c);
       var kind = ai ? "ai"
-        : (["ball", "four", "six", "wicket", "milestone", "over", "innings", "result", "dls"]
+        : (["ball", "four", "six", "wicket", "milestone", "over", "innings",
+           "result", "dls", "tie", "tied", "super-over", "superOver",
+           "superover", "declared", "innings-end", "manual"]
           .indexOf(c.kind) >= 0 ? c.kind : "ball");
       var mainText = ai && c.aiText ? c.aiText : c.text;
       var key = commKey(c);
@@ -4858,7 +5444,7 @@
       : "";
     return '<section class="commentary" aria-label="Live commentary">' +
       '<div class="commentary-head"><h2>Live Commentary</h2>' +
-      (d.status === "finished" ? ""
+      (d.status === "finished" || declaredWinnerInfo(d, match || obj(d.match)) ? ""
         : '<span class="live-tag">' +
           (soundOn ? "🔊 Reading aloud" : "Ball by ball") + "</span>") +
       '</div><div class="commentary-list">' + rows + moreBtn + "</div></section>";
@@ -5080,7 +5666,7 @@
   }
 
   function motmSection(d, match) {
-    if (d.status !== "finished") return "";
+    if (d.status !== "finished" && !declaredWinnerInfo(d, match)) return "";
     var m = obj(d.manOfTheMatch);
     if (!m.name) return "";
     var fullTeam = m.teamName || (m.team ? teamName(match, m.team) : "");
@@ -5105,7 +5691,7 @@
      full card above takes over and the leader is hidden. Older
      payloads without motmLeader simply show nothing. */
   function motmLeaderSection(d, match) {
-    if (d.status === "finished") return "";
+    if (d.status === "finished" || declaredWinnerInfo(d, match)) return "";
     if (obj(d.manOfTheMatch).name) return "";
     var m = obj(d.motmLeader);
     if (!m.name && !m.label) return "";
@@ -5867,9 +6453,12 @@
       }
     });
     var dls = dlsInfo(d, match, arr(d.innings).map(obj));
-    var target = mode === "worm" && num(d.currentInnings) >= 2
+    var graphInnings = arr(d.innings).map(obj);
+    var target = mode === "worm" && num(d.currentInnings) === 2
       ? (dls && dls.revisedTarget != null ? dls.revisedTarget
-        : (d.target != null ? num(d.target) : null))
+        : dlsChoice(d, match) === "as-is" && graphInnings[0]
+          ? num(graphInnings[0].runs) + 1
+          : (d.target != null ? num(d.target) : null))
       : null;
     if (target != null && target > maxY) maxY = target;
     var formatOvers = dls && dls.alloc != null ? dls.alloc
@@ -6584,7 +7173,9 @@
     return null;
   }
   function comparisonSection(d, match, innings, cur, curIdx, finished) {
-    if (curIdx < 1 || innings.length < 2) return "";
+    /* Main chase only: a Super Over innings has no same-stage
+       comparison against the main first innings. */
+    if (curIdx !== 1 || innings.length < 2) return "";
     var first = innings[0];
     var balls = num(cur.balls);
     if (balls < 1 || num(first.balls) < 1) return "";
@@ -6666,12 +7257,12 @@
      reasoning lines quote the numbers that drove the prediction.
      Hidden once the match is finished or the innings is over. */
   function nextOverPredictionSection(d, match, cur, curIdx, atCrease,
-      bowler, finished, effTarget, effAlloc, ballsLeft) {
+      bowler, finished, effTarget, effAlloc, ballsLeft, maxWkOverride) {
     if (finished) return "";
     var balls = num(cur.balls), runs = num(cur.runs),
       wickets = num(cur.wickets);
-    var maxWk = match.playersPerTeam
-      ? Math.max(1, num(match.playersPerTeam) - 1) : 10;
+    var maxWk = maxWkOverride != null && maxWkOverride > 0
+      ? maxWkOverride : maxWicketsFor(match, cur.battingTeam, cur);
     if (wickets >= maxWk) return "";
     if (ballsLeft != null && ballsLeft <= 0) return "";
     var inOver = balls % 6;
@@ -7550,7 +8141,9 @@
 
     var rows = per.map(function (p) {
       return '<div class="bnd-row"><span class="bnd-team">' + esc(p.team) +
-        ' <span class="bnd-inn">' + ordinal(p.idx + 1) + " innings</span></span>" +
+        ' <span class="bnd-inn">' + (p.idx >= 2
+          ? "Super Over" + (p.idx % 2 === 1 ? " chase" : "")
+          : ordinal(p.idx + 1) + " innings") + "</span></span>" +
         '<span class="bnd-fig"><span class="f">' + p.fours + "×4</span> · " +
         '<span class="s">' + p.sixes + "×6</span> " +
         '<span class="detail">· ' + p.bRuns + " boundary runs (" +
@@ -7581,13 +8174,38 @@
     var innings = arr(d.innings).map(obj);
     var curIdx = Math.min(Math.max(num(d.currentInnings, 1) - 1, 0), Math.max(innings.length - 1, 0));
     var cur = innings[curIdx] || {};
-    var finished = d.status === "finished";
-
+    /* Flexible match: a declared winner finishes the match even
+       if the chase never completed; the as-is/DLS choice decides
+       which target the equation follows. */
+    var declared = declaredWinnerInfo(d, match);
+    var finished = d.status === "finished" || !!declared;
+    var choice = dlsChoice(d, match);
     var dls = dlsInfo(d, match, innings);
-    var effTarget = dls && dls.revisedTarget != null ? dls.revisedTarget
-      : (d.target != null ? num(d.target)
-        : (innings.length >= 2 && innings[0]
-            ? num(innings[0].runs) + 1 : null));
+    /* Tie pending / Super Over (v1.49): in a decider innings the
+       target and allocation are the Super Over's own (first Super
+       Over innings + 1; configured overs), never the main match's;
+       batting first in the Super Over there is no target at all. */
+    var so = superOverInfo(d, match, innings, curIdx);
+    /* While a tie decision is pending, or a Super Over is chosen /
+       nested under superOver.innings (hero still shows the main
+       chase), the main chase equation, required rate and DLS tile
+       are stale — the Super Over panel carries the live numbers. */
+    var hideMainChase = !!(so && (so.tiePending ||
+      (!so.curIsSO && so.active)));
+    var originalTarget = pickNum(
+      [obj(d.dls), obj(match.dls), d, match],
+      ["originalTarget", "targetBeforeReduction"]) ||
+      (innings.length >= 2 && innings[0]
+        ? num(innings[0].runs) + 1 : null);
+    var effTarget = so && so.curIsSO
+      ? (so.isChase ? so.target : null)
+      : (dls && dls.revisedTarget != null ? dls.revisedTarget
+        : choice === "as-is"
+          ? (originalTarget != null ? originalTarget
+            : (d.target != null ? num(d.target) : null))
+          : (d.target != null ? num(d.target)
+            : (innings.length >= 2 && innings[0]
+                ? num(innings[0].runs) + 1 : null)));
     // Chase allocation for the score/equation: the DLS allocation
     // when DLS is in play, else this innings' own allocation from
     // the match configuration (inningsOvers), else the scheduled
@@ -7600,17 +8218,33 @@
         isFinite(Number(inningsOversCfg[curIdx])) &&
         Number(inningsOversCfg[curIdx]) > 0
       ? Number(inningsOversCfg[curIdx]) : null;
-    var effAlloc = dls && dls.alloc != null ? dls.alloc
-      : (cfgAlloc != null ? cfgAlloc
-        : (match.oversPerInnings ? num(match.oversPerInnings) : null));
+    var effAlloc = so && so.curIsSO
+      ? (so.overs != null ? so.overs : cfgAlloc)
+      : (dls && dls.alloc != null ? dls.alloc
+        : (cfgAlloc != null ? cfgAlloc
+          : (match.oversPerInnings ? num(match.oversPerInnings) : null)));
     var formatBits = [];
-    if (effAlloc) {
+    if (so && so.curIsSO) {
+      formatBits.push(so.label +
+        (so.configText ? ": " + so.configText : ""));
+    } else if (effAlloc) {
+      var cutForFormat = choice === "as-is"
+        ? oversCutInfo(d, match, innings) : null;
       formatBits.push(effAlloc + " overs a side" +
         (dls && dls.originalOvers != null && dls.originalOvers > effAlloc
-          ? " (reduced from " + dls.originalOvers + " · DLS)" : ""));
+          ? " (reduced from " + dls.originalOvers + " · DLS)"
+          : cutForFormat && cutForFormat.from != null &&
+              cutForFormat.from > effAlloc
+            ? " (reduced from " + cutForFormat.from + " · result as-is)"
+            : ""));
     }
-    if (match.playersPerTeam) formatBits.push(num(match.playersPerTeam) + " players a side");
-    if (match.maxOversPerBowler) formatBits.push("max " + num(match.maxOversPerBowler) + " overs per bowler");
+    if (so && so.active && !so.curIsSO) {
+      formatBits.push(so.label +
+        (so.configText ? ": " + so.configText : ""));
+    }
+    var playersText = playersFormatText(match);
+    if (playersText) formatBits.push(playersText);
+    if (match.maxOversPerBowler && !(so && so.curIsSO)) formatBits.push("max " + num(match.maxOversPerBowler) + " overs per bowler");
 
     var tossLine = "";
     if (match.toss) {
@@ -7622,9 +8256,15 @@
     }
 
     var pill = finished
-      ? '<span class="pill finished"><span class="dot"></span>Match finished</span>'
-      : '<span class="pill live"><span class="dot pulse"></span>' +
-        "LIVE · updated " + esc(updatedAgo()) + "</span>";
+      ? '<span class="pill finished"><span class="dot"></span>' +
+        (declared ? "Winner declared" : "Match finished") + "</span>"
+      : (so && so.tiePending)
+        ? '<span class="pill tie"><span class="dot"></span>' +
+          (so.lastPair >= 1 ? esc(so.label) + " tied" : "Match tied") +
+          " — decision pending · updated " + esc(updatedAgo()) + "</span>"
+        : '<span class="pill live"><span class="dot pulse"></span>' +
+          "LIVE" + (so && so.active ? " · " + esc(so.label) : "") +
+          " · updated " + esc(updatedAgo()) + "</span>";
     pill += viewsPillHtml();
     if (MATCH_ID) {
       pill += '<span class="pill">Match ' + esc(MATCH_ID) + "</span>";
@@ -7642,11 +8282,17 @@
     // overs actually left, not the scorer's pre-cut figures.
     var ballsLeftNow = effAlloc != null
       ? Math.max(0, effAlloc * 6 - num(cur.balls)) : null;
-    if (!finished && effTarget != null && num(d.currentInnings) >= 2 &&
-        ballsLeftNow) {
+    /* A chase is the main 2nd innings or the Super Over chase —
+       batting first in the Super Over is not one, and a tie-pending
+       chase is already over. */
+    var inChase = so && so.curIsSO ? !!so.isChase
+      : num(cur.number, num(d.currentInnings, 1)) >= 2;
+    if (!finished && !hideMainChase && effTarget != null &&
+        inChase && ballsLeftNow) {
       rates += "<span>Required <b>" +
         fmt2(Math.max(0, effTarget - num(cur.runs)) / (ballsLeftNow / 6)) + "</b></span>";
-    } else if (d.requiredRunRate != null) {
+    } else if (d.requiredRunRate != null && inChase &&
+        !hideMainChase && !finished) {
       rates += "<span>Required <b>" + fmt2(num(d.requiredRunRate)) + "</b></span>";
     }
 
@@ -7656,8 +8302,8 @@
        omitted rather than invented when the allocation is unknown,
        and there is no RRR once no balls are left. */
     var need = "";
-    var inChase = num(cur.number, num(d.currentInnings, 1)) >= 2;
-    if (!finished && effTarget != null && inChase) {
+    if (!finished && !hideMainChase &&
+        effTarget != null && inChase) {
       var runsNeeded = Math.max(0, effTarget - num(cur.runs));
       var ballsLeft = ballsLeftNow != null ? Math.round(ballsLeftNow) : null;
       var chasing = esc(teamName(match, cur.battingTeam));
@@ -7678,17 +8324,25 @@
           "</b> · RRR <b>" +
           fmt2(runsNeeded / (ballsLeft / 6)) + "</b>";
       }
-      var eqSub = (dls ? "DLS revised target " : "Target ") + effTarget;
+      var eqSub = (so && so.curIsSO ? esc(so.label) + " target "
+        : dls ? "DLS revised target " : "Target ") + effTarget;
       if (ballsLeft !== null && ballsLeft >= 6) {
         var ovLeft = Math.floor(ballsLeft / 6) +
           (ballsLeft % 6 ? "." + (ballsLeft % 6) : "");
         eqSub += " · " + ovLeft + " ov left";
       }
+      if (so && so.curIsSO && so.wickets != null) {
+        var wkInHand = Math.max(0, so.wickets - num(cur.wickets));
+        eqSub += " · " + wkInHand +
+          (wkInHand === 1 ? " wkt" : " wkts") + " in hand";
+      }
       need = '<div class="need need-eq"><div class="need-eq-main">' +
         eqMain + '</div><div class="need-eq-sub">' + eqSub +
         "</div></div>";
-    } else if (effTarget != null && inChase) {
-      need = '<div class="need">' + (dls ? "DLS revised target " : "Target ") +
+    } else if (effTarget != null && inChase && !hideMainChase) {
+      need = '<div class="need">' +
+        (so && so.curIsSO ? esc(so.label) + " target "
+          : dls ? "DLS revised target " : "Target ") +
         "<b>" + effTarget + "</b></div>";
     }
 
@@ -7775,23 +8429,83 @@
     var heroCrease = (heroBatRows || heroBowler || heroOver)
       ? '<div class="hero-crease">' + heroBatRows + heroBowler + heroOver + "</div>" : "";
 
+    /* Flexible-match panels: result as-is after an overs cut (the
+       original target stands, no DLS tile), and a manually ended
+       current innings with its reason. */
+    var flexPanels = "";
+    if (choice === "as-is" && !(so && so.curIsSO)) {
+      var cut = oversCutInfo(d, match, innings);
+      var curEndForBasis = inningsEndInfo(cur, d, match, true);
+      if (cut || finished || curEndForBasis) {
+        flexPanels += '<section class="flex-panel" aria-label="' +
+          'Result as-is, original target stands">' +
+          '<div class="flex-head">🌧 ' +
+          (cut && cut.from != null && cut.to != null
+            ? "Overs reduced " + cut.from + " → " + cut.to + " · "
+            : "") + "Result as-is</div>" +
+          '<div class="flex-note">' +
+          (effTarget != null && inChase
+            ? "Original target <b>" + effTarget + "</b> stands"
+            : "Scores stand as-is") +
+          " — no DLS revised target or par score.</div></section>";
+      }
+    }
+    var curEndInfo = inningsEndInfo(cur, d, match, true);
+    if (curEndInfo && !finished && !(so && so.curIsSO)) {
+      flexPanels += '<section class="flex-panel" aria-label="' +
+        esc(curEndInfo.label) + '">' +
+        '<div class="flex-head">⏹ ' + esc(curEndInfo.label) + "</div>" +
+        (curEndInfo.reason
+          ? '<div class="flex-note">' + esc(curEndInfo.reason) + "</div>"
+          : "") + "</section>";
+    }
+
     var hero =
       '<section class="hero"><div class="hero-top"><div>' +
       '<div class="batting-team">' + esc(teamName(match, cur.battingTeam)) + "</div>" +
-      '<div class="innings-label">' + (num(cur.number, num(d.currentInnings, 1)) === 1 ? "1st" : "2nd") + " innings</div></div>" +
+      '<div class="innings-label">' + (so && so.curIsSO
+        ? esc(so.label) + (so.isChase ? " · chase" : " · batting first") +
+          (so.configText ? " · " + esc(so.configText) : "")
+        : (num(cur.number, num(d.currentInnings, 1)) === 1 ? "1st" : "2nd") +
+          " innings" +
+          (so && so.tiePending ? " · match tied" : "")) + "</div></div>" +
       (cur.freeHit && !finished ? '<span class="freehit">FREE HIT</span>' : "") +
       "</div>" +
       '<div class="big-score"><span class="score">' + num(cur.runs) + "/" + num(cur.wickets) + "</span>" +
       '<span class="overs">(' + esc(oversText(cur)) + (effAlloc ? " / " + effAlloc : "") + " ov)</span></div>" +
       '<div class="rates">' + rates + "</div>" +
       need +
+      superOverPanel(so, d, match, innings, curIdx, finished) +
+      flexPanels +
       heroCrease +
-      dlsPanel(dls, d, match, cur, finished) +
-      heroTicker(d, cur, atCrease, bowlers, finished, effTarget, ballsLeftNow) +
+      /* No DLS tile in the decider or while a tie decision is
+         pending — its par/target belong to the main chase. */
+      (hideMainChase || (so && so.curIsSO)
+        ? "" : dlsPanel(dls, d, match, cur, finished)) +
+      heroTicker(d, cur, atCrease, bowlers, finished,
+        hideMainChase ? null : effTarget, ballsLeftNow) +
       "</section>";
 
-    var result = finished && d.result
-      ? '<div class="result-banner">' + esc(d.result) + "</div>" : "";
+    var resultMain = d.result ||
+      (declared ? declared.winner + " declared winners" : "") ||
+      (so && so.derivedResult) || "";
+    var resultSubs = [];
+    if (declared && declared.reason &&
+        resultMain.indexOf(declared.reason) < 0) {
+      resultSubs.push(declared.reason);
+    }
+    if (finished && choice === "as-is" &&
+        !/as[-_ ]?is/i.test(resultMain)) {
+      resultSubs.push("Result as-is — original target stood, no DLS");
+    } else if (finished && choice === "dls" &&
+        !/dls|duckworth/i.test(resultMain)) {
+      resultSubs.push("Result by the DLS method");
+    }
+    var result = finished && resultMain
+      ? '<div class="result-banner">' + esc(resultMain) +
+        resultSubs.map(function (s) {
+          return '<div class="result-sub">' + esc(s) + "</div>";
+        }).join("") + "</div>" : "";
 
     /* At-the-crease + bowling cards — batsmen, atCrease, bowlers
        and bowler were worked out above for the hero score card. */
@@ -7858,7 +8572,8 @@
       (finished ? "" : result + motmSection(d, match)) +
       winProbSection(d, match) +
       nextOverPredictionSection(d, match, cur, curIdx, atCrease, bowler,
-        finished, effTarget, effAlloc, ballsLeftNow) +
+        finished, effTarget, effAlloc, ballsLeftNow,
+        so && so.curIsSO ? so.wickets : null) +
       now + boundarySection(d, match, innings, finished) +
       momentumSection(d, match, cur, curIdx, finished) +
       comparisonSection(d, match, innings, cur, curIdx, finished) +
@@ -7934,15 +8649,36 @@
     var curIdx = Math.min(Math.max(num(d.currentInnings, 1) - 1, 0), Math.max(innings.length - 1, 0));
     var cur = innings[curIdx] || {};
     var dls = dlsInfo(d, match, innings);
+    var so = superOverInfo(d, match, innings, curIdx);
     var batting = cur.battingTeam ? teamName(match, cur.battingTeam) : "";
     var scoreText = batting
       ? batting + " " + num(cur.runs) + "/" + num(cur.wickets) + " (" + oversText(cur) + " ov)"
       : "";
-    if (d.status === "finished") {
+    if (so && so.curIsSO && scoreText) {
+      scoreText = so.label + ": " + scoreText;
+    }
+    var declared = declaredWinnerInfo(d, match);
+    if (d.status === "finished" || declared) {
+      var resultText = d.result ? String(d.result)
+        : declared ? declared.winner + " declared winners" +
+            (declared.reason ? " — " + declared.reason : "")
+        : (so && so.derivedResult ? so.derivedResult : "Match finished");
+      var basis = dlsChoice(d, match);
       setPageMeta(
-        "🏏 " + match.teamA + " vs " + match.teamB + " — " + (d.result ? String(d.result) : "Match finished"),
-        (d.result ? String(d.result) + ". " : "") +
+        "🏏 " + match.teamA + " vs " + match.teamB + " — " + resultText,
+        resultText + ". " +
+          (basis === "as-is" ? "Result as-is, no DLS. "
+            : basis === "dls" ? "Result by the DLS method. " : "") +
           "Full scorecard, commentary and stats for " + match.teamA + " vs " + match.teamB + "."
+      );
+    } else if (so && so.tiePending) {
+      setPageMeta(
+        "🏏 " + match.teamA + " vs " + match.teamB +
+          " — Match tied, decision pending",
+        "Match tied" + (scoreText ? " (" + scoreText + ")" : "") +
+          " — waiting on the decision: end as a tie or play a Super Over" +
+          (so.configText ? " (" + so.configText + ")" : "") +
+          ". Follow it live."
       );
     } else {
       setPageMeta(
@@ -7950,11 +8686,18 @@
           (scoreText ? " — " + scoreText : " — Live"),
         "Check out live ball-by-ball scoring for " + match.teamA + " vs " + match.teamB + "." +
           (scoreText ? " " + scoreText + "." : "") +
-          (num(d.currentInnings) >= 2 && dls && dls.revisedTarget != null
-            ? " DLS revised target " + dls.revisedTarget +
-              (dls.par != null ? ", par score " + dls.par : "") + "."
-            : d.target != null && num(d.currentInnings) >= 2
-              ? " Target " + num(d.target) + "." : "") +
+          (so && so.target != null && (so.isChase ||
+              (so.soObjInnings && so.soObjInnings.length >= 2))
+            ? " " + so.label + " target " + so.target + "."
+            : num(d.currentInnings) === 2 && dls && dls.revisedTarget != null
+              ? " DLS revised target " + dls.revisedTarget +
+                (dls.par != null ? ", par score " + dls.par : "") + "."
+              : dlsChoice(d, match) === "as-is" &&
+                  num(d.currentInnings) === 2 && innings[0]
+                ? " Result as-is — original target " +
+                  (num(innings[0].runs) + 1) + " stands, no DLS."
+                : d.target != null && num(d.currentInnings) === 2
+                  ? " Target " + num(d.target) + "." : "") +
           " Follow the commentary, scorecard and stats live."
       );
     }
